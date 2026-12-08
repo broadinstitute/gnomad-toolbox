@@ -88,3 +88,37 @@ def get_single_variant_ancestry_callstats(
     ht = get_single_variant(**kwargs)
 
     return get_ancestry_callstats(gen_ancs, ht=ht)
+
+
+def filter_by_max_af(
+    max_af: float,
+    freq_key: str = "adj",
+    include_missing: bool = False,
+    **kwargs,
+) -> hl.Table:
+    """
+    Keep variants whose allele frequency in one frequency group is at most `max_af`.
+
+    The group is looked up in the Table's `freq_index_dict`, so `freq_key` can be any
+    of its keys, e.g. "adj" (all high-quality genotypes, the default), "afr_adj", or
+    "non_ukb_adj". AF is missing when AN is 0; those variants are dropped unless
+    `include_missing` is True.
+
+    .. note::
+
+        The joint Table has no top-level `freq`; use the exomes or genomes Table.
+
+    :param max_af: Maximum allele frequency to keep (inclusive).
+    :param freq_key: Key of `freq_index_dict` for the frequency group. Default is
+        "adj".
+    :param include_missing: Whether to keep variants with a missing AF. Default is
+        False.
+    :param kwargs: Keyword arguments to pass to `_get_dataset`.
+    :return: Table with variants at or below the frequency cutoff.
+    """
+    ht = _get_dataset(dataset="variant", **kwargs)
+    keep = ht.freq[ht.freq_index_dict[freq_key]].AF <= max_af
+    if include_missing:
+        keep = hl.or_else(keep, True)
+
+    return ht.filter(keep)

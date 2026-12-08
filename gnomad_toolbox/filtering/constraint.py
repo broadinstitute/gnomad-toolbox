@@ -1,5 +1,7 @@
 """Functions to filter gnomAD sites HT by constraint metrics."""
 
+from typing import Optional
+
 import hail as hl
 
 from gnomad_toolbox.filtering.vep import (
@@ -103,6 +105,58 @@ def get_observed_plofs_for_gene_constraint(
     )
 
     return variant_ht
+
+
+def get_gene_constraint(
+    gene_symbol: str,
+    transcript: Optional[str] = None,
+    mane_select_or_canonical_only: bool = True,
+    ensembl_only: bool = True,
+    version: Optional[str] = None,
+    constraint_ht: Optional[hl.Table] = None,
+) -> hl.Table:
+    """
+    Get the gene constraint metrics (pLI, LOEUF, missense Z, obs/exp) for one gene.
+
+    The constraint Table has one row per gene and transcript, for both Ensembl and
+    RefSeq transcripts. By default this keeps the Ensembl MANE Select and canonical
+    transcripts, which are the transcripts the gnomAD browser shows constraint for
+    (MANE Select first, then canonical).
+
+    Key metrics in the returned rows:
+
+        - LOEUF: `lof.oe_ci.upper` (percentile in `lof.oe_ci.upper_bin_percentile`)
+        - pLI: `lof.pLI`
+        - Missense Z: `mis.z_score`
+        - Observed / expected: `{lof,mis,syn}.obs`, `.exp`, `.oe`
+        - Flags: `constraint_flags` (do not interpret flagged transcripts)
+
+    :param gene_symbol: GENCODE gene symbol, matched exactly (e.g. "PCSK9").
+    :param transcript: Optional Ensembl transcript ID (without version) to keep
+        instead of the MANE Select and canonical transcripts.
+    :param mane_select_or_canonical_only: Whether to keep only the MANE Select and
+        canonical transcripts when `transcript` is not given. Default is True.
+    :param ensembl_only: Whether to keep only Ensembl (ENST) transcripts, dropping the
+        RefSeq rows. Default is True.
+    :param version: Optional gnomAD dataset version. If not provided, uses the gnomAD
+        session version. The constraint version compatible with it is loaded.
+    :param constraint_ht: Optional constraint Hail Table. If not provided, the
+        constraint Table compatible with `version` is loaded.
+    :return: Constraint Table filtered to the gene.
+    """
+    constraint_version = get_compatible_dataset_versions("constraint", version)
+    ht = _get_dataset(
+        dataset="constraint", ht=constraint_ht, version=constraint_version
+    )
+    ht = ht.filter(ht.gene == gene_symbol)
+    if transcript:
+        ht = ht.filter(ht.transcript == transcript.split(".")[0])
+    elif mane_select_or_canonical_only:
+        ht = ht.filter(ht.mane_select | ht.canonical)
+    if ensembl_only:
+        ht = ht.filter(ht.transcript.startswith("ENST"))
+
+    return ht
 
 
 # noqa: D104, D100
