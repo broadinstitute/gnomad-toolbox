@@ -4,9 +4,12 @@ import http.client
 import json
 import os
 import re
+import socket
+import stat
 import subprocess
 import threading
 from http.server import ThreadingHTTPServer
+from pathlib import Path
 
 import pytest
 
@@ -170,6 +173,31 @@ def test_token_not_logged(server, capsys) -> None:
     assert TOKEN not in out
 
 
+def test_log_escapes_control_characters(server, capsys) -> None:
+    """A request line with terminal escape codes is logged with them escaped."""
+    with socket.create_connection(("127.0.0.1", server), timeout=10) as conn:
+        conn.sendall(b"GET /\x1b[2K\x1b[1Afake\x07 HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
+        conn.recv(1024)
+    out = capsys.readouterr().out
+    assert "\x1b" not in out and "\x07" not in out
+    assert "GET /\\x1b[2K\\x1b[1Afake\\x07 404" in out
+
+
+def test_browser_opens_private_redirect(monkeypatch) -> None:
+    """The browser gets a file only the user can read, not the URL with the token."""
+    opened = []
+    monkeypatch.setattr(web.webbrowser, "open", opened.append)
+    url = f"http://127.0.0.1:8765/?token={TOKEN}"
+    path = web.open_in_browser(url)
+    try:
+        assert opened == [Path(path).as_uri()] and TOKEN not in opened[0]
+        assert stat.S_IMODE(os.stat(path).st_mode) == 0o600
+        with open(path, encoding="utf-8") as f:
+            assert f'url={url}"' in f.read()
+    finally:
+        os.remove(path)
+
+
 def test_port_in_use(server) -> None:
     """A second server on the same port stops with a message, not a traceback."""
     with pytest.raises(SystemExit, match="--port"):
@@ -187,3 +215,7 @@ def test_container_ui_files() -> None:
         text = f.read()
     assert "127.0.0.1:$port:8765" in text
     assert "GNOMAD_TOOLBOX_UI_TOKEN" in text and web.TOKEN_ENV in text
+    # The token stays off command lines: copied from the environment by name, and
+    # the browser opens a private redirect file rather than the token URL.
+    assert f"-e {web.TOKEN_ENV} " in text and f'-e {web.TOKEN_ENV}="' not in text
+    assert 'open "$page"' in text and 'open "$url"' not in text

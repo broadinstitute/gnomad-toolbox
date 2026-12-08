@@ -6,15 +6,19 @@ Jupyter does), and the API only accepts JSON requests that carry the token and a
 local ``Host`` header, so other websites open in the browser cannot run code.
 """
 
+import contextlib
 import errno
 import hmac
+import html
 import json
 import os
 import secrets
+import tempfile
 import webbrowser
 from dataclasses import asdict
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 from typing import Any, Callable, Dict, Optional, Tuple
 from urllib.parse import parse_qs, urlparse
 
@@ -31,6 +35,17 @@ PAGE_PATH = os.path.join(os.path.dirname(__file__), "data", "ui.html")
 TOKEN_ENV = "GNOMAD_TOOLBOX_UI_TOKEN"
 LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1"}
 MAX_BODY = 1_000_000
+# Control characters in a request line are logged escaped, so a client cannot send
+# terminal escape sequences to the terminal running the server.
+CONTROL_CHARS = str.maketrans(
+    {c: f"\\x{c:02x}" for c in [*range(0x20), *range(0x7F, 0xA0)]}
+)
+REDIRECT_PAGE = """<!doctype html>
+<meta charset="utf-8">
+<meta http-equiv="refresh" content="0; url={url}">
+<title>gnomad-toolbox</title>
+<p>Opening the gnomad-toolbox page. If nothing happens, <a href="{url}">open it</a>.</p>
+"""
 
 
 def _flag(payload: Dict[str, Any], key: str, default: bool = False) -> bool:
@@ -294,9 +309,29 @@ def make_handler(token: str, page: str, bind_host: str = "") -> type:
             """Log requests without the query string, which holds the token."""
             path = urlparse(getattr(self, "path", "")).path
             status = args[1] if len(args) > 1 else ""
-            print(f"{getattr(self, 'command', '-')} {path} {status}", flush=True)
+            line = f"{getattr(self, 'command', '-')} {path} {status}"
+            print(line.translate(CONTROL_CHARS), flush=True)
 
     return Handler
+
+
+def open_in_browser(url: str) -> str:
+    """
+    Open the page through a redirect file that only the current user can read.
+
+    Browsers are started with the address they open as a command-line argument,
+    which other users of the computer can read from the process list. Opening a
+    private file that redirects to the address keeps the token off command lines,
+    as Jupyter does.
+
+    :param url: Page address, with its token.
+    :return: Path of the redirect file, to delete when the server stops.
+    """
+    fd, path = tempfile.mkstemp(prefix="gnomad-toolbox-ui-", suffix=".html")
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        f.write(REDIRECT_PAGE.format(url=html.escape(url)))
+    webbrowser.open(Path(path).as_uri())
+    return path
 
 
 def serve(
@@ -330,11 +365,13 @@ def serve(
     shown = "127.0.0.1" if host in ("0.0.0.0", "::") else host
     url = f"http://{shown}:{server.server_address[1]}/?token={token}"
     print(f"gnomad-toolbox UI: {url}\nStop it with Ctrl-C.", flush=True)
-    if open_browser:
-        webbrowser.open(url)
+    redirect = open_in_browser(url) if open_browser else None
     try:
         server.serve_forever()
     except KeyboardInterrupt:
         pass
     finally:
         server.server_close()
+        if redirect:
+            with contextlib.suppress(OSError):
+                os.remove(redirect)

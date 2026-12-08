@@ -293,6 +293,8 @@ docker/open-ui.sh          # image: starts it in Podman and opens the page
 
 - The page is only on your computer (127.0.0.1). Its URL has a random token, and the
   server refuses requests without it, so other websites cannot run code through it.
+  The browser opens the page through a file only you can read, so the token never
+  appears on a command line that other users of the computer could see.
 - With the image, rebuild after pulling changes (`podman build -t gnomad-toolbox .`).
   Stop it with `podman stop gnomad-toolbox-ui`. For another tool or port:
   `CONTAINER_TOOL=docker PORT=9000 docker/open-ui.sh`.

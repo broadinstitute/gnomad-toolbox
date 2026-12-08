@@ -421,6 +421,12 @@ main and are not fixed here unless noted.
     "4.1.2"`, and the browser's v4 dataset is labeled v4.1.2 (2026-12-08), but PR 34's
     `load_data` and the constraint recipe use v4.1.1. Exome and genome releases are
     still 4.1.1 in gnomad_methods. Should the toolbox move to constraint 4.1.2?
+13. **`jupyter-server<2.0.0` (on main, from a security scan).** `requirements.txt` keeps
+    users of `gnomad-toolbox-jupyter` on jupyter-server 1.x. Fixes for its later
+    advisories, such as CVE-2023-39968 (open redirect) and CVE-2023-40170 (cross-site
+    inclusion of files), shipped only in 2.7.2+. The pin was added in `306daf7` to avoid
+    a notebook 403 error, and the launcher uses classic notebook extensions, so lifting
+    it needs a test of the launcher. Left as is on this branch.
 
 ## Known limitations
 
@@ -431,9 +437,13 @@ main and are not fixed here unless noted.
   laptop. The tools say so and give the code to run on a cluster.
 - **Recipes** cover three question types; everything else goes through
   `run_toolbox_code`, whose answers depend on the model writing correct Hail.
-- **The runner's guard is not a sandbox.** It refuses writes, exports, shell-outs, and
-  non-toolbox imports, but the MCP server should only run where you would run the code
-  yourself.
+- **The runner's guard is not a sandbox.** It refuses writes, exports, shell-outs,
+  non-toolbox imports, and the known routes into the JVM (`spark_context`, `_gateway`,
+  `Env`), but it is an AST check, built to catch mistakes. So
+  `run_toolbox_code` is marked as not read-only and destructive, and clients should ask
+  before each run. Run the MCP server only where you would run the code yourself (the
+  container image keeps it away from your files). A real sandbox would be a separate
+  process with no file writes or network beyond the bucket.
 - **Container image coverage.** Built and checked (`doctor --live`, all three recipes,
   MCP through `podman run -i`) only with Podman on Apple silicon (arm64). Not yet built for amd64, or with Colima, Apple's `container`,
   or Docker. The build runs `gnomad-toolbox doctor --offline`, so a wrong Java or
@@ -458,7 +468,17 @@ main and are not fixed here unless noted.
 - **Constraint values** for PCSK9 and DRD2 also equal the released v4.1.1 TSV rows.
 - **Hail grader.** Its handling of locus intervals and NaN in max/min matches what
   `hl.eval` gives in Hail 0.2.135 on the JVM, case by case.
-- **Offline tests (352).**
+- **Security scan** (Claude Security, whole repository, medium effort, 2026-12-08):
+  5 findings, all fixed on this branch except the last.
+  - The web page's token stays off command lines. `gnomad-toolbox ui` and
+    `docker/open-ui.sh` open the browser through a redirect file only the user can
+    read, and the script passes the token to the container by variable name.
+    Opening the file in Chrome lands on the page with its token accepted.
+  - The request log escapes control characters.
+  - The Hail session runs with no Spark web UI, and Spark's driver listens on
+    127.0.0.1 only (checked live).
+  - The `jupyter-server<2.0.0` pin is finding 13.
+- **Offline tests (365).**
   - Every recipe's code is black-formatted and passes the runner's guard.
   - Every recipe's code builds against stand-in tables with the real v4.1.1/v4.1
     schemas, so every field path exists.
