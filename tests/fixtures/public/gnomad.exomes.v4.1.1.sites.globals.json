@@ -1,0 +1,7740 @@
+{
+ "source": "https://storage.googleapis.com/gcp-public-data--gnomad/release/4.1.1/ht/exomes/gnomad.exomes.v4.1.1.sites.ht/globals",
+ "decoded_with": "dev/decode_hail_globals.py (pure Python, no Java)",
+ "globals": {
+  "freq_meta": [
+   [
+    {
+     "key": "group",
+     "value": "adj"
+    }
+   ],
+   [
+    {
+     "key": "group",
+     "value": "raw"
+    }
+   ],
+   [
+    {
+     "key": "gen_anc",
+     "value": "afr"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    }
+   ],
+   [
+    {
+     "key": "gen_anc",
+     "value": "amr"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    }
+   ],
+   [
+    {
+     "key": "gen_anc",
+     "value": "asj"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    }
+   ],
+   [
+    {
+     "key": "gen_anc",
+     "value": "eas"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    }
+   ],
+   [
+    {
+     "key": "gen_anc",
+     "value": "fin"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    }
+   ],
+   [
+    {
+     "key": "gen_anc",
+     "value": "mid"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    }
+   ],
+   [
+    {
+     "key": "gen_anc",
+     "value": "nfe"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    }
+   ],
+   [
+    {
+     "key": "gen_anc",
+     "value": "remaining"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    }
+   ],
+   [
+    {
+     "key": "gen_anc",
+     "value": "sas"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    }
+   ],
+   [
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "sex",
+     "value": "XX"
+    }
+   ],
+   [
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "sex",
+     "value": "XY"
+    }
+   ],
+   [
+    {
+     "key": "gen_anc",
+     "value": "afr"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "sex",
+     "value": "XX"
+    }
+   ],
+   [
+    {
+     "key": "gen_anc",
+     "value": "afr"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "sex",
+     "value": "XY"
+    }
+   ],
+   [
+    {
+     "key": "gen_anc",
+     "value": "amr"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "sex",
+     "value": "XX"
+    }
+   ],
+   [
+    {
+     "key": "gen_anc",
+     "value": "amr"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "sex",
+     "value": "XY"
+    }
+   ],
+   [
+    {
+     "key": "gen_anc",
+     "value": "asj"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "sex",
+     "value": "XX"
+    }
+   ],
+   [
+    {
+     "key": "gen_anc",
+     "value": "asj"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "sex",
+     "value": "XY"
+    }
+   ],
+   [
+    {
+     "key": "gen_anc",
+     "value": "eas"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "sex",
+     "value": "XX"
+    }
+   ],
+   [
+    {
+     "key": "gen_anc",
+     "value": "eas"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "sex",
+     "value": "XY"
+    }
+   ],
+   [
+    {
+     "key": "gen_anc",
+     "value": "fin"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "sex",
+     "value": "XX"
+    }
+   ],
+   [
+    {
+     "key": "gen_anc",
+     "value": "fin"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "sex",
+     "value": "XY"
+    }
+   ],
+   [
+    {
+     "key": "gen_anc",
+     "value": "mid"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "sex",
+     "value": "XX"
+    }
+   ],
+   [
+    {
+     "key": "gen_anc",
+     "value": "mid"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "sex",
+     "value": "XY"
+    }
+   ],
+   [
+    {
+     "key": "gen_anc",
+     "value": "nfe"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "sex",
+     "value": "XX"
+    }
+   ],
+   [
+    {
+     "key": "gen_anc",
+     "value": "nfe"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "sex",
+     "value": "XY"
+    }
+   ],
+   [
+    {
+     "key": "gen_anc",
+     "value": "remaining"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "sex",
+     "value": "XX"
+    }
+   ],
+   [
+    {
+     "key": "gen_anc",
+     "value": "remaining"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "sex",
+     "value": "XY"
+    }
+   ],
+   [
+    {
+     "key": "gen_anc",
+     "value": "sas"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "sex",
+     "value": "XX"
+    }
+   ],
+   [
+    {
+     "key": "gen_anc",
+     "value": "sas"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "sex",
+     "value": "XY"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "10"
+    },
+    {
+     "key": "gen_anc",
+     "value": "afr"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "10"
+    },
+    {
+     "key": "gen_anc",
+     "value": "amr"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "10"
+    },
+    {
+     "key": "gen_anc",
+     "value": "asj"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "10"
+    },
+    {
+     "key": "gen_anc",
+     "value": "eas"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "10"
+    },
+    {
+     "key": "gen_anc",
+     "value": "fin"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "10"
+    },
+    {
+     "key": "gen_anc",
+     "value": "mid"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "10"
+    },
+    {
+     "key": "gen_anc",
+     "value": "nfe"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "10"
+    },
+    {
+     "key": "gen_anc",
+     "value": "remaining"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "10"
+    },
+    {
+     "key": "gen_anc",
+     "value": "sas"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "10"
+    },
+    {
+     "key": "gen_anc",
+     "value": "global"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "100"
+    },
+    {
+     "key": "gen_anc",
+     "value": "afr"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "100"
+    },
+    {
+     "key": "gen_anc",
+     "value": "amr"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "100"
+    },
+    {
+     "key": "gen_anc",
+     "value": "asj"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "100"
+    },
+    {
+     "key": "gen_anc",
+     "value": "eas"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "100"
+    },
+    {
+     "key": "gen_anc",
+     "value": "fin"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "100"
+    },
+    {
+     "key": "gen_anc",
+     "value": "mid"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "100"
+    },
+    {
+     "key": "gen_anc",
+     "value": "nfe"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "100"
+    },
+    {
+     "key": "gen_anc",
+     "value": "remaining"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "100"
+    },
+    {
+     "key": "gen_anc",
+     "value": "sas"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "100"
+    },
+    {
+     "key": "gen_anc",
+     "value": "global"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "500"
+    },
+    {
+     "key": "gen_anc",
+     "value": "afr"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "500"
+    },
+    {
+     "key": "gen_anc",
+     "value": "amr"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "500"
+    },
+    {
+     "key": "gen_anc",
+     "value": "asj"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "500"
+    },
+    {
+     "key": "gen_anc",
+     "value": "eas"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "500"
+    },
+    {
+     "key": "gen_anc",
+     "value": "fin"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "500"
+    },
+    {
+     "key": "gen_anc",
+     "value": "mid"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "500"
+    },
+    {
+     "key": "gen_anc",
+     "value": "nfe"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "500"
+    },
+    {
+     "key": "gen_anc",
+     "value": "remaining"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "500"
+    },
+    {
+     "key": "gen_anc",
+     "value": "sas"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "500"
+    },
+    {
+     "key": "gen_anc",
+     "value": "global"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "1000"
+    },
+    {
+     "key": "gen_anc",
+     "value": "afr"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "1000"
+    },
+    {
+     "key": "gen_anc",
+     "value": "amr"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "1000"
+    },
+    {
+     "key": "gen_anc",
+     "value": "asj"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "1000"
+    },
+    {
+     "key": "gen_anc",
+     "value": "eas"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "1000"
+    },
+    {
+     "key": "gen_anc",
+     "value": "fin"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "1000"
+    },
+    {
+     "key": "gen_anc",
+     "value": "mid"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "1000"
+    },
+    {
+     "key": "gen_anc",
+     "value": "nfe"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "1000"
+    },
+    {
+     "key": "gen_anc",
+     "value": "remaining"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "1000"
+    },
+    {
+     "key": "gen_anc",
+     "value": "sas"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "1000"
+    },
+    {
+     "key": "gen_anc",
+     "value": "global"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "2000"
+    },
+    {
+     "key": "gen_anc",
+     "value": "afr"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "2000"
+    },
+    {
+     "key": "gen_anc",
+     "value": "amr"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "2000"
+    },
+    {
+     "key": "gen_anc",
+     "value": "asj"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "2000"
+    },
+    {
+     "key": "gen_anc",
+     "value": "eas"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "2000"
+    },
+    {
+     "key": "gen_anc",
+     "value": "fin"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "2000"
+    },
+    {
+     "key": "gen_anc",
+     "value": "mid"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "2000"
+    },
+    {
+     "key": "gen_anc",
+     "value": "nfe"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "2000"
+    },
+    {
+     "key": "gen_anc",
+     "value": "remaining"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "2000"
+    },
+    {
+     "key": "gen_anc",
+     "value": "sas"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "2000"
+    },
+    {
+     "key": "gen_anc",
+     "value": "global"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "2884"
+    },
+    {
+     "key": "gen_anc",
+     "value": "afr"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "2884"
+    },
+    {
+     "key": "gen_anc",
+     "value": "amr"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "2884"
+    },
+    {
+     "key": "gen_anc",
+     "value": "asj"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "2884"
+    },
+    {
+     "key": "gen_anc",
+     "value": "eas"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "2884"
+    },
+    {
+     "key": "gen_anc",
+     "value": "fin"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "2884"
+    },
+    {
+     "key": "gen_anc",
+     "value": "mid"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "2884"
+    },
+    {
+     "key": "gen_anc",
+     "value": "nfe"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "2884"
+    },
+    {
+     "key": "gen_anc",
+     "value": "remaining"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "2884"
+    },
+    {
+     "key": "gen_anc",
+     "value": "sas"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "2884"
+    },
+    {
+     "key": "gen_anc",
+     "value": "global"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "5000"
+    },
+    {
+     "key": "gen_anc",
+     "value": "afr"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "5000"
+    },
+    {
+     "key": "gen_anc",
+     "value": "amr"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "5000"
+    },
+    {
+     "key": "gen_anc",
+     "value": "asj"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "5000"
+    },
+    {
+     "key": "gen_anc",
+     "value": "eas"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "5000"
+    },
+    {
+     "key": "gen_anc",
+     "value": "fin"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "5000"
+    },
+    {
+     "key": "gen_anc",
+     "value": "nfe"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "5000"
+    },
+    {
+     "key": "gen_anc",
+     "value": "remaining"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "5000"
+    },
+    {
+     "key": "gen_anc",
+     "value": "sas"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "5000"
+    },
+    {
+     "key": "gen_anc",
+     "value": "global"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "10000"
+    },
+    {
+     "key": "gen_anc",
+     "value": "afr"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "10000"
+    },
+    {
+     "key": "gen_anc",
+     "value": "amr"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "10000"
+    },
+    {
+     "key": "gen_anc",
+     "value": "asj"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "10000"
+    },
+    {
+     "key": "gen_anc",
+     "value": "eas"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "10000"
+    },
+    {
+     "key": "gen_anc",
+     "value": "fin"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "10000"
+    },
+    {
+     "key": "gen_anc",
+     "value": "nfe"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "10000"
+    },
+    {
+     "key": "gen_anc",
+     "value": "remaining"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "10000"
+    },
+    {
+     "key": "gen_anc",
+     "value": "sas"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "10000"
+    },
+    {
+     "key": "gen_anc",
+     "value": "global"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "13068"
+    },
+    {
+     "key": "gen_anc",
+     "value": "afr"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "13068"
+    },
+    {
+     "key": "gen_anc",
+     "value": "amr"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "13068"
+    },
+    {
+     "key": "gen_anc",
+     "value": "asj"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "13068"
+    },
+    {
+     "key": "gen_anc",
+     "value": "eas"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "13068"
+    },
+    {
+     "key": "gen_anc",
+     "value": "fin"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "13068"
+    },
+    {
+     "key": "gen_anc",
+     "value": "nfe"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "13068"
+    },
+    {
+     "key": "gen_anc",
+     "value": "remaining"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "13068"
+    },
+    {
+     "key": "gen_anc",
+     "value": "sas"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "13068"
+    },
+    {
+     "key": "gen_anc",
+     "value": "global"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "16740"
+    },
+    {
+     "key": "gen_anc",
+     "value": "afr"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "16740"
+    },
+    {
+     "key": "gen_anc",
+     "value": "amr"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "16740"
+    },
+    {
+     "key": "gen_anc",
+     "value": "eas"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "16740"
+    },
+    {
+     "key": "gen_anc",
+     "value": "fin"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "16740"
+    },
+    {
+     "key": "gen_anc",
+     "value": "nfe"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "16740"
+    },
+    {
+     "key": "gen_anc",
+     "value": "remaining"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "16740"
+    },
+    {
+     "key": "gen_anc",
+     "value": "sas"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "16740"
+    },
+    {
+     "key": "gen_anc",
+     "value": "global"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "19850"
+    },
+    {
+     "key": "gen_anc",
+     "value": "amr"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "19850"
+    },
+    {
+     "key": "gen_anc",
+     "value": "eas"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "19850"
+    },
+    {
+     "key": "gen_anc",
+     "value": "fin"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "19850"
+    },
+    {
+     "key": "gen_anc",
+     "value": "nfe"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "19850"
+    },
+    {
+     "key": "gen_anc",
+     "value": "remaining"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "19850"
+    },
+    {
+     "key": "gen_anc",
+     "value": "sas"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "19850"
+    },
+    {
+     "key": "gen_anc",
+     "value": "global"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "20000"
+    },
+    {
+     "key": "gen_anc",
+     "value": "amr"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "20000"
+    },
+    {
+     "key": "gen_anc",
+     "value": "fin"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "20000"
+    },
+    {
+     "key": "gen_anc",
+     "value": "nfe"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "20000"
+    },
+    {
+     "key": "gen_anc",
+     "value": "remaining"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "20000"
+    },
+    {
+     "key": "gen_anc",
+     "value": "sas"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "20000"
+    },
+    {
+     "key": "gen_anc",
+     "value": "global"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "22362"
+    },
+    {
+     "key": "gen_anc",
+     "value": "amr"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "22362"
+    },
+    {
+     "key": "gen_anc",
+     "value": "fin"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "22362"
+    },
+    {
+     "key": "gen_anc",
+     "value": "nfe"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "22362"
+    },
+    {
+     "key": "gen_anc",
+     "value": "remaining"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "22362"
+    },
+    {
+     "key": "gen_anc",
+     "value": "sas"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "22362"
+    },
+    {
+     "key": "gen_anc",
+     "value": "global"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "26710"
+    },
+    {
+     "key": "gen_anc",
+     "value": "fin"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "26710"
+    },
+    {
+     "key": "gen_anc",
+     "value": "nfe"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "26710"
+    },
+    {
+     "key": "gen_anc",
+     "value": "remaining"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "26710"
+    },
+    {
+     "key": "gen_anc",
+     "value": "sas"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "26710"
+    },
+    {
+     "key": "gen_anc",
+     "value": "global"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "30198"
+    },
+    {
+     "key": "gen_anc",
+     "value": "nfe"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "30198"
+    },
+    {
+     "key": "gen_anc",
+     "value": "remaining"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "30198"
+    },
+    {
+     "key": "gen_anc",
+     "value": "sas"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "30198"
+    },
+    {
+     "key": "gen_anc",
+     "value": "global"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "43129"
+    },
+    {
+     "key": "gen_anc",
+     "value": "nfe"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "43129"
+    },
+    {
+     "key": "gen_anc",
+     "value": "sas"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "43129"
+    },
+    {
+     "key": "gen_anc",
+     "value": "global"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "50000"
+    },
+    {
+     "key": "gen_anc",
+     "value": "nfe"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "50000"
+    },
+    {
+     "key": "gen_anc",
+     "value": "global"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "100000"
+    },
+    {
+     "key": "gen_anc",
+     "value": "nfe"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "100000"
+    },
+    {
+     "key": "gen_anc",
+     "value": "global"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "200000"
+    },
+    {
+     "key": "gen_anc",
+     "value": "nfe"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "200000"
+    },
+    {
+     "key": "gen_anc",
+     "value": "global"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "500000"
+    },
+    {
+     "key": "gen_anc",
+     "value": "nfe"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "500000"
+    },
+    {
+     "key": "gen_anc",
+     "value": "global"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "556006"
+    },
+    {
+     "key": "gen_anc",
+     "value": "nfe"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "556006"
+    },
+    {
+     "key": "gen_anc",
+     "value": "global"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    }
+   ],
+   [
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "subset",
+     "value": "non_ukb"
+    }
+   ],
+   [
+    {
+     "key": "group",
+     "value": "raw"
+    },
+    {
+     "key": "subset",
+     "value": "non_ukb"
+    }
+   ],
+   [
+    {
+     "key": "gen_anc",
+     "value": "afr"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "subset",
+     "value": "non_ukb"
+    }
+   ],
+   [
+    {
+     "key": "gen_anc",
+     "value": "amr"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "subset",
+     "value": "non_ukb"
+    }
+   ],
+   [
+    {
+     "key": "gen_anc",
+     "value": "asj"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "subset",
+     "value": "non_ukb"
+    }
+   ],
+   [
+    {
+     "key": "gen_anc",
+     "value": "eas"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "subset",
+     "value": "non_ukb"
+    }
+   ],
+   [
+    {
+     "key": "gen_anc",
+     "value": "fin"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "subset",
+     "value": "non_ukb"
+    }
+   ],
+   [
+    {
+     "key": "gen_anc",
+     "value": "mid"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "subset",
+     "value": "non_ukb"
+    }
+   ],
+   [
+    {
+     "key": "gen_anc",
+     "value": "nfe"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "subset",
+     "value": "non_ukb"
+    }
+   ],
+   [
+    {
+     "key": "gen_anc",
+     "value": "remaining"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "subset",
+     "value": "non_ukb"
+    }
+   ],
+   [
+    {
+     "key": "gen_anc",
+     "value": "sas"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "subset",
+     "value": "non_ukb"
+    }
+   ],
+   [
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "sex",
+     "value": "XX"
+    },
+    {
+     "key": "subset",
+     "value": "non_ukb"
+    }
+   ],
+   [
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "sex",
+     "value": "XY"
+    },
+    {
+     "key": "subset",
+     "value": "non_ukb"
+    }
+   ],
+   [
+    {
+     "key": "gen_anc",
+     "value": "afr"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "sex",
+     "value": "XX"
+    },
+    {
+     "key": "subset",
+     "value": "non_ukb"
+    }
+   ],
+   [
+    {
+     "key": "gen_anc",
+     "value": "afr"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "sex",
+     "value": "XY"
+    },
+    {
+     "key": "subset",
+     "value": "non_ukb"
+    }
+   ],
+   [
+    {
+     "key": "gen_anc",
+     "value": "amr"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "sex",
+     "value": "XX"
+    },
+    {
+     "key": "subset",
+     "value": "non_ukb"
+    }
+   ],
+   [
+    {
+     "key": "gen_anc",
+     "value": "amr"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "sex",
+     "value": "XY"
+    },
+    {
+     "key": "subset",
+     "value": "non_ukb"
+    }
+   ],
+   [
+    {
+     "key": "gen_anc",
+     "value": "asj"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "sex",
+     "value": "XX"
+    },
+    {
+     "key": "subset",
+     "value": "non_ukb"
+    }
+   ],
+   [
+    {
+     "key": "gen_anc",
+     "value": "asj"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "sex",
+     "value": "XY"
+    },
+    {
+     "key": "subset",
+     "value": "non_ukb"
+    }
+   ],
+   [
+    {
+     "key": "gen_anc",
+     "value": "eas"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "sex",
+     "value": "XX"
+    },
+    {
+     "key": "subset",
+     "value": "non_ukb"
+    }
+   ],
+   [
+    {
+     "key": "gen_anc",
+     "value": "eas"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "sex",
+     "value": "XY"
+    },
+    {
+     "key": "subset",
+     "value": "non_ukb"
+    }
+   ],
+   [
+    {
+     "key": "gen_anc",
+     "value": "fin"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "sex",
+     "value": "XX"
+    },
+    {
+     "key": "subset",
+     "value": "non_ukb"
+    }
+   ],
+   [
+    {
+     "key": "gen_anc",
+     "value": "fin"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "sex",
+     "value": "XY"
+    },
+    {
+     "key": "subset",
+     "value": "non_ukb"
+    }
+   ],
+   [
+    {
+     "key": "gen_anc",
+     "value": "mid"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "sex",
+     "value": "XX"
+    },
+    {
+     "key": "subset",
+     "value": "non_ukb"
+    }
+   ],
+   [
+    {
+     "key": "gen_anc",
+     "value": "mid"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "sex",
+     "value": "XY"
+    },
+    {
+     "key": "subset",
+     "value": "non_ukb"
+    }
+   ],
+   [
+    {
+     "key": "gen_anc",
+     "value": "nfe"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "sex",
+     "value": "XX"
+    },
+    {
+     "key": "subset",
+     "value": "non_ukb"
+    }
+   ],
+   [
+    {
+     "key": "gen_anc",
+     "value": "nfe"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "sex",
+     "value": "XY"
+    },
+    {
+     "key": "subset",
+     "value": "non_ukb"
+    }
+   ],
+   [
+    {
+     "key": "gen_anc",
+     "value": "remaining"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "sex",
+     "value": "XX"
+    },
+    {
+     "key": "subset",
+     "value": "non_ukb"
+    }
+   ],
+   [
+    {
+     "key": "gen_anc",
+     "value": "remaining"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "sex",
+     "value": "XY"
+    },
+    {
+     "key": "subset",
+     "value": "non_ukb"
+    }
+   ],
+   [
+    {
+     "key": "gen_anc",
+     "value": "sas"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "sex",
+     "value": "XX"
+    },
+    {
+     "key": "subset",
+     "value": "non_ukb"
+    }
+   ],
+   [
+    {
+     "key": "gen_anc",
+     "value": "sas"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "sex",
+     "value": "XY"
+    },
+    {
+     "key": "subset",
+     "value": "non_ukb"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "10"
+    },
+    {
+     "key": "gen_anc",
+     "value": "afr"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "subset",
+     "value": "non_ukb"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "10"
+    },
+    {
+     "key": "gen_anc",
+     "value": "amr"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "subset",
+     "value": "non_ukb"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "10"
+    },
+    {
+     "key": "gen_anc",
+     "value": "asj"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "subset",
+     "value": "non_ukb"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "10"
+    },
+    {
+     "key": "gen_anc",
+     "value": "eas"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "subset",
+     "value": "non_ukb"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "10"
+    },
+    {
+     "key": "gen_anc",
+     "value": "fin"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "subset",
+     "value": "non_ukb"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "10"
+    },
+    {
+     "key": "gen_anc",
+     "value": "mid"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "subset",
+     "value": "non_ukb"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "10"
+    },
+    {
+     "key": "gen_anc",
+     "value": "nfe"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "subset",
+     "value": "non_ukb"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "10"
+    },
+    {
+     "key": "gen_anc",
+     "value": "remaining"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "subset",
+     "value": "non_ukb"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "10"
+    },
+    {
+     "key": "gen_anc",
+     "value": "sas"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "subset",
+     "value": "non_ukb"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "10"
+    },
+    {
+     "key": "gen_anc",
+     "value": "global"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "subset",
+     "value": "non_ukb"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "100"
+    },
+    {
+     "key": "gen_anc",
+     "value": "afr"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "subset",
+     "value": "non_ukb"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "100"
+    },
+    {
+     "key": "gen_anc",
+     "value": "amr"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "subset",
+     "value": "non_ukb"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "100"
+    },
+    {
+     "key": "gen_anc",
+     "value": "asj"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "subset",
+     "value": "non_ukb"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "100"
+    },
+    {
+     "key": "gen_anc",
+     "value": "eas"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "subset",
+     "value": "non_ukb"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "100"
+    },
+    {
+     "key": "gen_anc",
+     "value": "fin"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "subset",
+     "value": "non_ukb"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "100"
+    },
+    {
+     "key": "gen_anc",
+     "value": "mid"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "subset",
+     "value": "non_ukb"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "100"
+    },
+    {
+     "key": "gen_anc",
+     "value": "nfe"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "subset",
+     "value": "non_ukb"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "100"
+    },
+    {
+     "key": "gen_anc",
+     "value": "remaining"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "subset",
+     "value": "non_ukb"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "100"
+    },
+    {
+     "key": "gen_anc",
+     "value": "sas"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "subset",
+     "value": "non_ukb"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "100"
+    },
+    {
+     "key": "gen_anc",
+     "value": "global"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "subset",
+     "value": "non_ukb"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "500"
+    },
+    {
+     "key": "gen_anc",
+     "value": "afr"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "subset",
+     "value": "non_ukb"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "500"
+    },
+    {
+     "key": "gen_anc",
+     "value": "amr"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "subset",
+     "value": "non_ukb"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "500"
+    },
+    {
+     "key": "gen_anc",
+     "value": "asj"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "subset",
+     "value": "non_ukb"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "500"
+    },
+    {
+     "key": "gen_anc",
+     "value": "eas"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "subset",
+     "value": "non_ukb"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "500"
+    },
+    {
+     "key": "gen_anc",
+     "value": "fin"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "subset",
+     "value": "non_ukb"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "500"
+    },
+    {
+     "key": "gen_anc",
+     "value": "mid"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "subset",
+     "value": "non_ukb"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "500"
+    },
+    {
+     "key": "gen_anc",
+     "value": "nfe"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "subset",
+     "value": "non_ukb"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "500"
+    },
+    {
+     "key": "gen_anc",
+     "value": "remaining"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "subset",
+     "value": "non_ukb"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "500"
+    },
+    {
+     "key": "gen_anc",
+     "value": "sas"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "subset",
+     "value": "non_ukb"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "500"
+    },
+    {
+     "key": "gen_anc",
+     "value": "global"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "subset",
+     "value": "non_ukb"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "1000"
+    },
+    {
+     "key": "gen_anc",
+     "value": "afr"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "subset",
+     "value": "non_ukb"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "1000"
+    },
+    {
+     "key": "gen_anc",
+     "value": "amr"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "subset",
+     "value": "non_ukb"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "1000"
+    },
+    {
+     "key": "gen_anc",
+     "value": "asj"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "subset",
+     "value": "non_ukb"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "1000"
+    },
+    {
+     "key": "gen_anc",
+     "value": "eas"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "subset",
+     "value": "non_ukb"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "1000"
+    },
+    {
+     "key": "gen_anc",
+     "value": "fin"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "subset",
+     "value": "non_ukb"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "1000"
+    },
+    {
+     "key": "gen_anc",
+     "value": "mid"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "subset",
+     "value": "non_ukb"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "1000"
+    },
+    {
+     "key": "gen_anc",
+     "value": "nfe"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "subset",
+     "value": "non_ukb"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "1000"
+    },
+    {
+     "key": "gen_anc",
+     "value": "remaining"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "subset",
+     "value": "non_ukb"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "1000"
+    },
+    {
+     "key": "gen_anc",
+     "value": "sas"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "subset",
+     "value": "non_ukb"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "1000"
+    },
+    {
+     "key": "gen_anc",
+     "value": "global"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "subset",
+     "value": "non_ukb"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "2000"
+    },
+    {
+     "key": "gen_anc",
+     "value": "afr"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "subset",
+     "value": "non_ukb"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "2000"
+    },
+    {
+     "key": "gen_anc",
+     "value": "amr"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "subset",
+     "value": "non_ukb"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "2000"
+    },
+    {
+     "key": "gen_anc",
+     "value": "asj"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "subset",
+     "value": "non_ukb"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "2000"
+    },
+    {
+     "key": "gen_anc",
+     "value": "eas"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "subset",
+     "value": "non_ukb"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "2000"
+    },
+    {
+     "key": "gen_anc",
+     "value": "fin"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "subset",
+     "value": "non_ukb"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "2000"
+    },
+    {
+     "key": "gen_anc",
+     "value": "mid"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "subset",
+     "value": "non_ukb"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "2000"
+    },
+    {
+     "key": "gen_anc",
+     "value": "nfe"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "subset",
+     "value": "non_ukb"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "2000"
+    },
+    {
+     "key": "gen_anc",
+     "value": "remaining"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "subset",
+     "value": "non_ukb"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "2000"
+    },
+    {
+     "key": "gen_anc",
+     "value": "sas"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "subset",
+     "value": "non_ukb"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "2000"
+    },
+    {
+     "key": "gen_anc",
+     "value": "global"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "subset",
+     "value": "non_ukb"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "2074"
+    },
+    {
+     "key": "gen_anc",
+     "value": "afr"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "subset",
+     "value": "non_ukb"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "2074"
+    },
+    {
+     "key": "gen_anc",
+     "value": "amr"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "subset",
+     "value": "non_ukb"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "2074"
+    },
+    {
+     "key": "gen_anc",
+     "value": "asj"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "subset",
+     "value": "non_ukb"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "2074"
+    },
+    {
+     "key": "gen_anc",
+     "value": "eas"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "subset",
+     "value": "non_ukb"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "2074"
+    },
+    {
+     "key": "gen_anc",
+     "value": "fin"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "subset",
+     "value": "non_ukb"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "2074"
+    },
+    {
+     "key": "gen_anc",
+     "value": "mid"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "subset",
+     "value": "non_ukb"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "2074"
+    },
+    {
+     "key": "gen_anc",
+     "value": "nfe"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "subset",
+     "value": "non_ukb"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "2074"
+    },
+    {
+     "key": "gen_anc",
+     "value": "remaining"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "subset",
+     "value": "non_ukb"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "2074"
+    },
+    {
+     "key": "gen_anc",
+     "value": "sas"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "subset",
+     "value": "non_ukb"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "2074"
+    },
+    {
+     "key": "gen_anc",
+     "value": "global"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "subset",
+     "value": "non_ukb"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "5000"
+    },
+    {
+     "key": "gen_anc",
+     "value": "afr"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "subset",
+     "value": "non_ukb"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "5000"
+    },
+    {
+     "key": "gen_anc",
+     "value": "amr"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "subset",
+     "value": "non_ukb"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "5000"
+    },
+    {
+     "key": "gen_anc",
+     "value": "asj"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "subset",
+     "value": "non_ukb"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "5000"
+    },
+    {
+     "key": "gen_anc",
+     "value": "eas"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "subset",
+     "value": "non_ukb"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "5000"
+    },
+    {
+     "key": "gen_anc",
+     "value": "fin"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "subset",
+     "value": "non_ukb"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "5000"
+    },
+    {
+     "key": "gen_anc",
+     "value": "nfe"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "subset",
+     "value": "non_ukb"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "5000"
+    },
+    {
+     "key": "gen_anc",
+     "value": "remaining"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "subset",
+     "value": "non_ukb"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "5000"
+    },
+    {
+     "key": "gen_anc",
+     "value": "sas"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "subset",
+     "value": "non_ukb"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "5000"
+    },
+    {
+     "key": "gen_anc",
+     "value": "global"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "subset",
+     "value": "non_ukb"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "8847"
+    },
+    {
+     "key": "gen_anc",
+     "value": "afr"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "subset",
+     "value": "non_ukb"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "8847"
+    },
+    {
+     "key": "gen_anc",
+     "value": "amr"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "subset",
+     "value": "non_ukb"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "8847"
+    },
+    {
+     "key": "gen_anc",
+     "value": "asj"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "subset",
+     "value": "non_ukb"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "8847"
+    },
+    {
+     "key": "gen_anc",
+     "value": "eas"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "subset",
+     "value": "non_ukb"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "8847"
+    },
+    {
+     "key": "gen_anc",
+     "value": "fin"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "subset",
+     "value": "non_ukb"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "8847"
+    },
+    {
+     "key": "gen_anc",
+     "value": "nfe"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "subset",
+     "value": "non_ukb"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "8847"
+    },
+    {
+     "key": "gen_anc",
+     "value": "remaining"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "subset",
+     "value": "non_ukb"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "8847"
+    },
+    {
+     "key": "gen_anc",
+     "value": "sas"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "subset",
+     "value": "non_ukb"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "8847"
+    },
+    {
+     "key": "gen_anc",
+     "value": "global"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "subset",
+     "value": "non_ukb"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "10000"
+    },
+    {
+     "key": "gen_anc",
+     "value": "amr"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "subset",
+     "value": "non_ukb"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "10000"
+    },
+    {
+     "key": "gen_anc",
+     "value": "asj"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "subset",
+     "value": "non_ukb"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "10000"
+    },
+    {
+     "key": "gen_anc",
+     "value": "eas"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "subset",
+     "value": "non_ukb"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "10000"
+    },
+    {
+     "key": "gen_anc",
+     "value": "fin"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "subset",
+     "value": "non_ukb"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "10000"
+    },
+    {
+     "key": "gen_anc",
+     "value": "nfe"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "subset",
+     "value": "non_ukb"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "10000"
+    },
+    {
+     "key": "gen_anc",
+     "value": "remaining"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "subset",
+     "value": "non_ukb"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "10000"
+    },
+    {
+     "key": "gen_anc",
+     "value": "sas"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "subset",
+     "value": "non_ukb"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "10000"
+    },
+    {
+     "key": "gen_anc",
+     "value": "global"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "subset",
+     "value": "non_ukb"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "10492"
+    },
+    {
+     "key": "gen_anc",
+     "value": "amr"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "subset",
+     "value": "non_ukb"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "10492"
+    },
+    {
+     "key": "gen_anc",
+     "value": "asj"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "subset",
+     "value": "non_ukb"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "10492"
+    },
+    {
+     "key": "gen_anc",
+     "value": "eas"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "subset",
+     "value": "non_ukb"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "10492"
+    },
+    {
+     "key": "gen_anc",
+     "value": "fin"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "subset",
+     "value": "non_ukb"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "10492"
+    },
+    {
+     "key": "gen_anc",
+     "value": "nfe"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "subset",
+     "value": "non_ukb"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "10492"
+    },
+    {
+     "key": "gen_anc",
+     "value": "remaining"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "subset",
+     "value": "non_ukb"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "10492"
+    },
+    {
+     "key": "gen_anc",
+     "value": "sas"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "subset",
+     "value": "non_ukb"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "10492"
+    },
+    {
+     "key": "gen_anc",
+     "value": "global"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "subset",
+     "value": "non_ukb"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "16549"
+    },
+    {
+     "key": "gen_anc",
+     "value": "amr"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "subset",
+     "value": "non_ukb"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "16549"
+    },
+    {
+     "key": "gen_anc",
+     "value": "eas"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "subset",
+     "value": "non_ukb"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "16549"
+    },
+    {
+     "key": "gen_anc",
+     "value": "fin"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "subset",
+     "value": "non_ukb"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "16549"
+    },
+    {
+     "key": "gen_anc",
+     "value": "nfe"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "subset",
+     "value": "non_ukb"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "16549"
+    },
+    {
+     "key": "gen_anc",
+     "value": "remaining"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "subset",
+     "value": "non_ukb"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "16549"
+    },
+    {
+     "key": "gen_anc",
+     "value": "sas"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "subset",
+     "value": "non_ukb"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "16549"
+    },
+    {
+     "key": "gen_anc",
+     "value": "global"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "subset",
+     "value": "non_ukb"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "18035"
+    },
+    {
+     "key": "gen_anc",
+     "value": "amr"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "subset",
+     "value": "non_ukb"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "18035"
+    },
+    {
+     "key": "gen_anc",
+     "value": "eas"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "subset",
+     "value": "non_ukb"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "18035"
+    },
+    {
+     "key": "gen_anc",
+     "value": "fin"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "subset",
+     "value": "non_ukb"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "18035"
+    },
+    {
+     "key": "gen_anc",
+     "value": "nfe"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "subset",
+     "value": "non_ukb"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "18035"
+    },
+    {
+     "key": "gen_anc",
+     "value": "sas"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "subset",
+     "value": "non_ukb"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "18035"
+    },
+    {
+     "key": "gen_anc",
+     "value": "global"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "subset",
+     "value": "non_ukb"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "20000"
+    },
+    {
+     "key": "gen_anc",
+     "value": "amr"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "subset",
+     "value": "non_ukb"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "20000"
+    },
+    {
+     "key": "gen_anc",
+     "value": "fin"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "subset",
+     "value": "non_ukb"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "20000"
+    },
+    {
+     "key": "gen_anc",
+     "value": "nfe"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "subset",
+     "value": "non_ukb"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "20000"
+    },
+    {
+     "key": "gen_anc",
+     "value": "sas"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "subset",
+     "value": "non_ukb"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "20000"
+    },
+    {
+     "key": "gen_anc",
+     "value": "global"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "subset",
+     "value": "non_ukb"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "21870"
+    },
+    {
+     "key": "gen_anc",
+     "value": "amr"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "subset",
+     "value": "non_ukb"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "21870"
+    },
+    {
+     "key": "gen_anc",
+     "value": "fin"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "subset",
+     "value": "non_ukb"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "21870"
+    },
+    {
+     "key": "gen_anc",
+     "value": "nfe"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "subset",
+     "value": "non_ukb"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "21870"
+    },
+    {
+     "key": "gen_anc",
+     "value": "sas"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "subset",
+     "value": "non_ukb"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "21870"
+    },
+    {
+     "key": "gen_anc",
+     "value": "global"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "subset",
+     "value": "non_ukb"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "26572"
+    },
+    {
+     "key": "gen_anc",
+     "value": "fin"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "subset",
+     "value": "non_ukb"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "26572"
+    },
+    {
+     "key": "gen_anc",
+     "value": "nfe"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "subset",
+     "value": "non_ukb"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "26572"
+    },
+    {
+     "key": "gen_anc",
+     "value": "sas"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "subset",
+     "value": "non_ukb"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "26572"
+    },
+    {
+     "key": "gen_anc",
+     "value": "global"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "subset",
+     "value": "non_ukb"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "34899"
+    },
+    {
+     "key": "gen_anc",
+     "value": "nfe"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "subset",
+     "value": "non_ukb"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "34899"
+    },
+    {
+     "key": "gen_anc",
+     "value": "sas"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "subset",
+     "value": "non_ukb"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "34899"
+    },
+    {
+     "key": "gen_anc",
+     "value": "global"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "subset",
+     "value": "non_ukb"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "50000"
+    },
+    {
+     "key": "gen_anc",
+     "value": "nfe"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "subset",
+     "value": "non_ukb"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "50000"
+    },
+    {
+     "key": "gen_anc",
+     "value": "global"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "subset",
+     "value": "non_ukb"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "100000"
+    },
+    {
+     "key": "gen_anc",
+     "value": "nfe"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "subset",
+     "value": "non_ukb"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "100000"
+    },
+    {
+     "key": "gen_anc",
+     "value": "global"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "subset",
+     "value": "non_ukb"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "175054"
+    },
+    {
+     "key": "gen_anc",
+     "value": "nfe"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "subset",
+     "value": "non_ukb"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "175054"
+    },
+    {
+     "key": "gen_anc",
+     "value": "global"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "subset",
+     "value": "non_ukb"
+    }
+   ],
+   [
+    {
+     "key": "downsampling",
+     "value": "200000"
+    },
+    {
+     "key": "gen_anc",
+     "value": "global"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "subset",
+     "value": "non_ukb"
+    }
+   ]
+  ],
+  "freq_index_dict": [
+   {
+    "key": "100000_global_adj",
+    "value": 160
+   },
+   {
+    "key": "100000_nfe_adj",
+    "value": 159
+   },
+   {
+    "key": "10000_afr_adj",
+    "value": 100
+   },
+   {
+    "key": "10000_amr_adj",
+    "value": 101
+   },
+   {
+    "key": "10000_asj_adj",
+    "value": 102
+   },
+   {
+    "key": "10000_eas_adj",
+    "value": 103
+   },
+   {
+    "key": "10000_fin_adj",
+    "value": 104
+   },
+   {
+    "key": "10000_global_adj",
+    "value": 108
+   },
+   {
+    "key": "10000_nfe_adj",
+    "value": 105
+   },
+   {
+    "key": "10000_remaining_adj",
+    "value": 106
+   },
+   {
+    "key": "10000_sas_adj",
+    "value": 107
+   },
+   {
+    "key": "1000_afr_adj",
+    "value": 61
+   },
+   {
+    "key": "1000_amr_adj",
+    "value": 62
+   },
+   {
+    "key": "1000_asj_adj",
+    "value": 63
+   },
+   {
+    "key": "1000_eas_adj",
+    "value": 64
+   },
+   {
+    "key": "1000_fin_adj",
+    "value": 65
+   },
+   {
+    "key": "1000_global_adj",
+    "value": 70
+   },
+   {
+    "key": "1000_mid_adj",
+    "value": 66
+   },
+   {
+    "key": "1000_nfe_adj",
+    "value": 67
+   },
+   {
+    "key": "1000_remaining_adj",
+    "value": 68
+   },
+   {
+    "key": "1000_sas_adj",
+    "value": 69
+   },
+   {
+    "key": "100_afr_adj",
+    "value": 41
+   },
+   {
+    "key": "100_amr_adj",
+    "value": 42
+   },
+   {
+    "key": "100_asj_adj",
+    "value": 43
+   },
+   {
+    "key": "100_eas_adj",
+    "value": 44
+   },
+   {
+    "key": "100_fin_adj",
+    "value": 45
+   },
+   {
+    "key": "100_global_adj",
+    "value": 50
+   },
+   {
+    "key": "100_mid_adj",
+    "value": 46
+   },
+   {
+    "key": "100_nfe_adj",
+    "value": 47
+   },
+   {
+    "key": "100_remaining_adj",
+    "value": 48
+   },
+   {
+    "key": "100_sas_adj",
+    "value": 49
+   },
+   {
+    "key": "10_afr_adj",
+    "value": 31
+   },
+   {
+    "key": "10_amr_adj",
+    "value": 32
+   },
+   {
+    "key": "10_asj_adj",
+    "value": 33
+   },
+   {
+    "key": "10_eas_adj",
+    "value": 34
+   },
+   {
+    "key": "10_fin_adj",
+    "value": 35
+   },
+   {
+    "key": "10_global_adj",
+    "value": 40
+   },
+   {
+    "key": "10_mid_adj",
+    "value": 36
+   },
+   {
+    "key": "10_nfe_adj",
+    "value": 37
+   },
+   {
+    "key": "10_remaining_adj",
+    "value": 38
+   },
+   {
+    "key": "10_sas_adj",
+    "value": 39
+   },
+   {
+    "key": "13068_afr_adj",
+    "value": 109
+   },
+   {
+    "key": "13068_amr_adj",
+    "value": 110
+   },
+   {
+    "key": "13068_asj_adj",
+    "value": 111
+   },
+   {
+    "key": "13068_eas_adj",
+    "value": 112
+   },
+   {
+    "key": "13068_fin_adj",
+    "value": 113
+   },
+   {
+    "key": "13068_global_adj",
+    "value": 117
+   },
+   {
+    "key": "13068_nfe_adj",
+    "value": 114
+   },
+   {
+    "key": "13068_remaining_adj",
+    "value": 115
+   },
+   {
+    "key": "13068_sas_adj",
+    "value": 116
+   },
+   {
+    "key": "16740_afr_adj",
+    "value": 118
+   },
+   {
+    "key": "16740_amr_adj",
+    "value": 119
+   },
+   {
+    "key": "16740_eas_adj",
+    "value": 120
+   },
+   {
+    "key": "16740_fin_adj",
+    "value": 121
+   },
+   {
+    "key": "16740_global_adj",
+    "value": 125
+   },
+   {
+    "key": "16740_nfe_adj",
+    "value": 122
+   },
+   {
+    "key": "16740_remaining_adj",
+    "value": 123
+   },
+   {
+    "key": "16740_sas_adj",
+    "value": 124
+   },
+   {
+    "key": "19850_amr_adj",
+    "value": 126
+   },
+   {
+    "key": "19850_eas_adj",
+    "value": 127
+   },
+   {
+    "key": "19850_fin_adj",
+    "value": 128
+   },
+   {
+    "key": "19850_global_adj",
+    "value": 132
+   },
+   {
+    "key": "19850_nfe_adj",
+    "value": 129
+   },
+   {
+    "key": "19850_remaining_adj",
+    "value": 130
+   },
+   {
+    "key": "19850_sas_adj",
+    "value": 131
+   },
+   {
+    "key": "200000_global_adj",
+    "value": 162
+   },
+   {
+    "key": "200000_nfe_adj",
+    "value": 161
+   },
+   {
+    "key": "20000_amr_adj",
+    "value": 133
+   },
+   {
+    "key": "20000_fin_adj",
+    "value": 134
+   },
+   {
+    "key": "20000_global_adj",
+    "value": 138
+   },
+   {
+    "key": "20000_nfe_adj",
+    "value": 135
+   },
+   {
+    "key": "20000_remaining_adj",
+    "value": 136
+   },
+   {
+    "key": "20000_sas_adj",
+    "value": 137
+   },
+   {
+    "key": "2000_afr_adj",
+    "value": 71
+   },
+   {
+    "key": "2000_amr_adj",
+    "value": 72
+   },
+   {
+    "key": "2000_asj_adj",
+    "value": 73
+   },
+   {
+    "key": "2000_eas_adj",
+    "value": 74
+   },
+   {
+    "key": "2000_fin_adj",
+    "value": 75
+   },
+   {
+    "key": "2000_global_adj",
+    "value": 80
+   },
+   {
+    "key": "2000_mid_adj",
+    "value": 76
+   },
+   {
+    "key": "2000_nfe_adj",
+    "value": 77
+   },
+   {
+    "key": "2000_remaining_adj",
+    "value": 78
+   },
+   {
+    "key": "2000_sas_adj",
+    "value": 79
+   },
+   {
+    "key": "22362_amr_adj",
+    "value": 139
+   },
+   {
+    "key": "22362_fin_adj",
+    "value": 140
+   },
+   {
+    "key": "22362_global_adj",
+    "value": 144
+   },
+   {
+    "key": "22362_nfe_adj",
+    "value": 141
+   },
+   {
+    "key": "22362_remaining_adj",
+    "value": 142
+   },
+   {
+    "key": "22362_sas_adj",
+    "value": 143
+   },
+   {
+    "key": "26710_fin_adj",
+    "value": 145
+   },
+   {
+    "key": "26710_global_adj",
+    "value": 149
+   },
+   {
+    "key": "26710_nfe_adj",
+    "value": 146
+   },
+   {
+    "key": "26710_remaining_adj",
+    "value": 147
+   },
+   {
+    "key": "26710_sas_adj",
+    "value": 148
+   },
+   {
+    "key": "2884_afr_adj",
+    "value": 81
+   },
+   {
+    "key": "2884_amr_adj",
+    "value": 82
+   },
+   {
+    "key": "2884_asj_adj",
+    "value": 83
+   },
+   {
+    "key": "2884_eas_adj",
+    "value": 84
+   },
+   {
+    "key": "2884_fin_adj",
+    "value": 85
+   },
+   {
+    "key": "2884_global_adj",
+    "value": 90
+   },
+   {
+    "key": "2884_mid_adj",
+    "value": 86
+   },
+   {
+    "key": "2884_nfe_adj",
+    "value": 87
+   },
+   {
+    "key": "2884_remaining_adj",
+    "value": 88
+   },
+   {
+    "key": "2884_sas_adj",
+    "value": 89
+   },
+   {
+    "key": "30198_global_adj",
+    "value": 153
+   },
+   {
+    "key": "30198_nfe_adj",
+    "value": 150
+   },
+   {
+    "key": "30198_remaining_adj",
+    "value": 151
+   },
+   {
+    "key": "30198_sas_adj",
+    "value": 152
+   },
+   {
+    "key": "43129_global_adj",
+    "value": 156
+   },
+   {
+    "key": "43129_nfe_adj",
+    "value": 154
+   },
+   {
+    "key": "43129_sas_adj",
+    "value": 155
+   },
+   {
+    "key": "500000_global_adj",
+    "value": 164
+   },
+   {
+    "key": "500000_nfe_adj",
+    "value": 163
+   },
+   {
+    "key": "50000_global_adj",
+    "value": 158
+   },
+   {
+    "key": "50000_nfe_adj",
+    "value": 157
+   },
+   {
+    "key": "5000_afr_adj",
+    "value": 91
+   },
+   {
+    "key": "5000_amr_adj",
+    "value": 92
+   },
+   {
+    "key": "5000_asj_adj",
+    "value": 93
+   },
+   {
+    "key": "5000_eas_adj",
+    "value": 94
+   },
+   {
+    "key": "5000_fin_adj",
+    "value": 95
+   },
+   {
+    "key": "5000_global_adj",
+    "value": 99
+   },
+   {
+    "key": "5000_nfe_adj",
+    "value": 96
+   },
+   {
+    "key": "5000_remaining_adj",
+    "value": 97
+   },
+   {
+    "key": "5000_sas_adj",
+    "value": 98
+   },
+   {
+    "key": "500_afr_adj",
+    "value": 51
+   },
+   {
+    "key": "500_amr_adj",
+    "value": 52
+   },
+   {
+    "key": "500_asj_adj",
+    "value": 53
+   },
+   {
+    "key": "500_eas_adj",
+    "value": 54
+   },
+   {
+    "key": "500_fin_adj",
+    "value": 55
+   },
+   {
+    "key": "500_global_adj",
+    "value": 60
+   },
+   {
+    "key": "500_mid_adj",
+    "value": 56
+   },
+   {
+    "key": "500_nfe_adj",
+    "value": 57
+   },
+   {
+    "key": "500_remaining_adj",
+    "value": 58
+   },
+   {
+    "key": "500_sas_adj",
+    "value": 59
+   },
+   {
+    "key": "556006_global_adj",
+    "value": 166
+   },
+   {
+    "key": "556006_nfe_adj",
+    "value": 165
+   },
+   {
+    "key": "XX_adj",
+    "value": 11
+   },
+   {
+    "key": "XY_adj",
+    "value": 12
+   },
+   {
+    "key": "adj",
+    "value": 0
+   },
+   {
+    "key": "afr_XX_adj",
+    "value": 13
+   },
+   {
+    "key": "afr_XY_adj",
+    "value": 14
+   },
+   {
+    "key": "afr_adj",
+    "value": 2
+   },
+   {
+    "key": "amr_XX_adj",
+    "value": 15
+   },
+   {
+    "key": "amr_XY_adj",
+    "value": 16
+   },
+   {
+    "key": "amr_adj",
+    "value": 3
+   },
+   {
+    "key": "asj_XX_adj",
+    "value": 17
+   },
+   {
+    "key": "asj_XY_adj",
+    "value": 18
+   },
+   {
+    "key": "asj_adj",
+    "value": 4
+   },
+   {
+    "key": "eas_XX_adj",
+    "value": 19
+   },
+   {
+    "key": "eas_XY_adj",
+    "value": 20
+   },
+   {
+    "key": "eas_adj",
+    "value": 5
+   },
+   {
+    "key": "fin_XX_adj",
+    "value": 21
+   },
+   {
+    "key": "fin_XY_adj",
+    "value": 22
+   },
+   {
+    "key": "fin_adj",
+    "value": 6
+   },
+   {
+    "key": "mid_XX_adj",
+    "value": 23
+   },
+   {
+    "key": "mid_XY_adj",
+    "value": 24
+   },
+   {
+    "key": "mid_adj",
+    "value": 7
+   },
+   {
+    "key": "nfe_XX_adj",
+    "value": 25
+   },
+   {
+    "key": "nfe_XY_adj",
+    "value": 26
+   },
+   {
+    "key": "nfe_adj",
+    "value": 8
+   },
+   {
+    "key": "non_ukb_100000_global_adj",
+    "value": 325
+   },
+   {
+    "key": "non_ukb_100000_nfe_adj",
+    "value": 324
+   },
+   {
+    "key": "non_ukb_10000_amr_adj",
+    "value": 276
+   },
+   {
+    "key": "non_ukb_10000_asj_adj",
+    "value": 277
+   },
+   {
+    "key": "non_ukb_10000_eas_adj",
+    "value": 278
+   },
+   {
+    "key": "non_ukb_10000_fin_adj",
+    "value": 279
+   },
+   {
+    "key": "non_ukb_10000_global_adj",
+    "value": 283
+   },
+   {
+    "key": "non_ukb_10000_nfe_adj",
+    "value": 280
+   },
+   {
+    "key": "non_ukb_10000_remaining_adj",
+    "value": 281
+   },
+   {
+    "key": "non_ukb_10000_sas_adj",
+    "value": 282
+   },
+   {
+    "key": "non_ukb_1000_afr_adj",
+    "value": 228
+   },
+   {
+    "key": "non_ukb_1000_amr_adj",
+    "value": 229
+   },
+   {
+    "key": "non_ukb_1000_asj_adj",
+    "value": 230
+   },
+   {
+    "key": "non_ukb_1000_eas_adj",
+    "value": 231
+   },
+   {
+    "key": "non_ukb_1000_fin_adj",
+    "value": 232
+   },
+   {
+    "key": "non_ukb_1000_global_adj",
+    "value": 237
+   },
+   {
+    "key": "non_ukb_1000_mid_adj",
+    "value": 233
+   },
+   {
+    "key": "non_ukb_1000_nfe_adj",
+    "value": 234
+   },
+   {
+    "key": "non_ukb_1000_remaining_adj",
+    "value": 235
+   },
+   {
+    "key": "non_ukb_1000_sas_adj",
+    "value": 236
+   },
+   {
+    "key": "non_ukb_100_afr_adj",
+    "value": 208
+   },
+   {
+    "key": "non_ukb_100_amr_adj",
+    "value": 209
+   },
+   {
+    "key": "non_ukb_100_asj_adj",
+    "value": 210
+   },
+   {
+    "key": "non_ukb_100_eas_adj",
+    "value": 211
+   },
+   {
+    "key": "non_ukb_100_fin_adj",
+    "value": 212
+   },
+   {
+    "key": "non_ukb_100_global_adj",
+    "value": 217
+   },
+   {
+    "key": "non_ukb_100_mid_adj",
+    "value": 213
+   },
+   {
+    "key": "non_ukb_100_nfe_adj",
+    "value": 214
+   },
+   {
+    "key": "non_ukb_100_remaining_adj",
+    "value": 215
+   },
+   {
+    "key": "non_ukb_100_sas_adj",
+    "value": 216
+   },
+   {
+    "key": "non_ukb_10492_amr_adj",
+    "value": 284
+   },
+   {
+    "key": "non_ukb_10492_asj_adj",
+    "value": 285
+   },
+   {
+    "key": "non_ukb_10492_eas_adj",
+    "value": 286
+   },
+   {
+    "key": "non_ukb_10492_fin_adj",
+    "value": 287
+   },
+   {
+    "key": "non_ukb_10492_global_adj",
+    "value": 291
+   },
+   {
+    "key": "non_ukb_10492_nfe_adj",
+    "value": 288
+   },
+   {
+    "key": "non_ukb_10492_remaining_adj",
+    "value": 289
+   },
+   {
+    "key": "non_ukb_10492_sas_adj",
+    "value": 290
+   },
+   {
+    "key": "non_ukb_10_afr_adj",
+    "value": 198
+   },
+   {
+    "key": "non_ukb_10_amr_adj",
+    "value": 199
+   },
+   {
+    "key": "non_ukb_10_asj_adj",
+    "value": 200
+   },
+   {
+    "key": "non_ukb_10_eas_adj",
+    "value": 201
+   },
+   {
+    "key": "non_ukb_10_fin_adj",
+    "value": 202
+   },
+   {
+    "key": "non_ukb_10_global_adj",
+    "value": 207
+   },
+   {
+    "key": "non_ukb_10_mid_adj",
+    "value": 203
+   },
+   {
+    "key": "non_ukb_10_nfe_adj",
+    "value": 204
+   },
+   {
+    "key": "non_ukb_10_remaining_adj",
+    "value": 205
+   },
+   {
+    "key": "non_ukb_10_sas_adj",
+    "value": 206
+   },
+   {
+    "key": "non_ukb_16549_amr_adj",
+    "value": 292
+   },
+   {
+    "key": "non_ukb_16549_eas_adj",
+    "value": 293
+   },
+   {
+    "key": "non_ukb_16549_fin_adj",
+    "value": 294
+   },
+   {
+    "key": "non_ukb_16549_global_adj",
+    "value": 298
+   },
+   {
+    "key": "non_ukb_16549_nfe_adj",
+    "value": 295
+   },
+   {
+    "key": "non_ukb_16549_remaining_adj",
+    "value": 296
+   },
+   {
+    "key": "non_ukb_16549_sas_adj",
+    "value": 297
+   },
+   {
+    "key": "non_ukb_175054_global_adj",
+    "value": 327
+   },
+   {
+    "key": "non_ukb_175054_nfe_adj",
+    "value": 326
+   },
+   {
+    "key": "non_ukb_18035_amr_adj",
+    "value": 299
+   },
+   {
+    "key": "non_ukb_18035_eas_adj",
+    "value": 300
+   },
+   {
+    "key": "non_ukb_18035_fin_adj",
+    "value": 301
+   },
+   {
+    "key": "non_ukb_18035_global_adj",
+    "value": 304
+   },
+   {
+    "key": "non_ukb_18035_nfe_adj",
+    "value": 302
+   },
+   {
+    "key": "non_ukb_18035_sas_adj",
+    "value": 303
+   },
+   {
+    "key": "non_ukb_200000_global_adj",
+    "value": 328
+   },
+   {
+    "key": "non_ukb_20000_amr_adj",
+    "value": 305
+   },
+   {
+    "key": "non_ukb_20000_fin_adj",
+    "value": 306
+   },
+   {
+    "key": "non_ukb_20000_global_adj",
+    "value": 309
+   },
+   {
+    "key": "non_ukb_20000_nfe_adj",
+    "value": 307
+   },
+   {
+    "key": "non_ukb_20000_sas_adj",
+    "value": 308
+   },
+   {
+    "key": "non_ukb_2000_afr_adj",
+    "value": 238
+   },
+   {
+    "key": "non_ukb_2000_amr_adj",
+    "value": 239
+   },
+   {
+    "key": "non_ukb_2000_asj_adj",
+    "value": 240
+   },
+   {
+    "key": "non_ukb_2000_eas_adj",
+    "value": 241
+   },
+   {
+    "key": "non_ukb_2000_fin_adj",
+    "value": 242
+   },
+   {
+    "key": "non_ukb_2000_global_adj",
+    "value": 247
+   },
+   {
+    "key": "non_ukb_2000_mid_adj",
+    "value": 243
+   },
+   {
+    "key": "non_ukb_2000_nfe_adj",
+    "value": 244
+   },
+   {
+    "key": "non_ukb_2000_remaining_adj",
+    "value": 245
+   },
+   {
+    "key": "non_ukb_2000_sas_adj",
+    "value": 246
+   },
+   {
+    "key": "non_ukb_2074_afr_adj",
+    "value": 248
+   },
+   {
+    "key": "non_ukb_2074_amr_adj",
+    "value": 249
+   },
+   {
+    "key": "non_ukb_2074_asj_adj",
+    "value": 250
+   },
+   {
+    "key": "non_ukb_2074_eas_adj",
+    "value": 251
+   },
+   {
+    "key": "non_ukb_2074_fin_adj",
+    "value": 252
+   },
+   {
+    "key": "non_ukb_2074_global_adj",
+    "value": 257
+   },
+   {
+    "key": "non_ukb_2074_mid_adj",
+    "value": 253
+   },
+   {
+    "key": "non_ukb_2074_nfe_adj",
+    "value": 254
+   },
+   {
+    "key": "non_ukb_2074_remaining_adj",
+    "value": 255
+   },
+   {
+    "key": "non_ukb_2074_sas_adj",
+    "value": 256
+   },
+   {
+    "key": "non_ukb_21870_amr_adj",
+    "value": 310
+   },
+   {
+    "key": "non_ukb_21870_fin_adj",
+    "value": 311
+   },
+   {
+    "key": "non_ukb_21870_global_adj",
+    "value": 314
+   },
+   {
+    "key": "non_ukb_21870_nfe_adj",
+    "value": 312
+   },
+   {
+    "key": "non_ukb_21870_sas_adj",
+    "value": 313
+   },
+   {
+    "key": "non_ukb_26572_fin_adj",
+    "value": 315
+   },
+   {
+    "key": "non_ukb_26572_global_adj",
+    "value": 318
+   },
+   {
+    "key": "non_ukb_26572_nfe_adj",
+    "value": 316
+   },
+   {
+    "key": "non_ukb_26572_sas_adj",
+    "value": 317
+   },
+   {
+    "key": "non_ukb_34899_global_adj",
+    "value": 321
+   },
+   {
+    "key": "non_ukb_34899_nfe_adj",
+    "value": 319
+   },
+   {
+    "key": "non_ukb_34899_sas_adj",
+    "value": 320
+   },
+   {
+    "key": "non_ukb_50000_global_adj",
+    "value": 323
+   },
+   {
+    "key": "non_ukb_50000_nfe_adj",
+    "value": 322
+   },
+   {
+    "key": "non_ukb_5000_afr_adj",
+    "value": 258
+   },
+   {
+    "key": "non_ukb_5000_amr_adj",
+    "value": 259
+   },
+   {
+    "key": "non_ukb_5000_asj_adj",
+    "value": 260
+   },
+   {
+    "key": "non_ukb_5000_eas_adj",
+    "value": 261
+   },
+   {
+    "key": "non_ukb_5000_fin_adj",
+    "value": 262
+   },
+   {
+    "key": "non_ukb_5000_global_adj",
+    "value": 266
+   },
+   {
+    "key": "non_ukb_5000_nfe_adj",
+    "value": 263
+   },
+   {
+    "key": "non_ukb_5000_remaining_adj",
+    "value": 264
+   },
+   {
+    "key": "non_ukb_5000_sas_adj",
+    "value": 265
+   },
+   {
+    "key": "non_ukb_500_afr_adj",
+    "value": 218
+   },
+   {
+    "key": "non_ukb_500_amr_adj",
+    "value": 219
+   },
+   {
+    "key": "non_ukb_500_asj_adj",
+    "value": 220
+   },
+   {
+    "key": "non_ukb_500_eas_adj",
+    "value": 221
+   },
+   {
+    "key": "non_ukb_500_fin_adj",
+    "value": 222
+   },
+   {
+    "key": "non_ukb_500_global_adj",
+    "value": 227
+   },
+   {
+    "key": "non_ukb_500_mid_adj",
+    "value": 223
+   },
+   {
+    "key": "non_ukb_500_nfe_adj",
+    "value": 224
+   },
+   {
+    "key": "non_ukb_500_remaining_adj",
+    "value": 225
+   },
+   {
+    "key": "non_ukb_500_sas_adj",
+    "value": 226
+   },
+   {
+    "key": "non_ukb_8847_afr_adj",
+    "value": 267
+   },
+   {
+    "key": "non_ukb_8847_amr_adj",
+    "value": 268
+   },
+   {
+    "key": "non_ukb_8847_asj_adj",
+    "value": 269
+   },
+   {
+    "key": "non_ukb_8847_eas_adj",
+    "value": 270
+   },
+   {
+    "key": "non_ukb_8847_fin_adj",
+    "value": 271
+   },
+   {
+    "key": "non_ukb_8847_global_adj",
+    "value": 275
+   },
+   {
+    "key": "non_ukb_8847_nfe_adj",
+    "value": 272
+   },
+   {
+    "key": "non_ukb_8847_remaining_adj",
+    "value": 273
+   },
+   {
+    "key": "non_ukb_8847_sas_adj",
+    "value": 274
+   },
+   {
+    "key": "non_ukb_XX_adj",
+    "value": 178
+   },
+   {
+    "key": "non_ukb_XY_adj",
+    "value": 179
+   },
+   {
+    "key": "non_ukb_adj",
+    "value": 167
+   },
+   {
+    "key": "non_ukb_afr_XX_adj",
+    "value": 180
+   },
+   {
+    "key": "non_ukb_afr_XY_adj",
+    "value": 181
+   },
+   {
+    "key": "non_ukb_afr_adj",
+    "value": 169
+   },
+   {
+    "key": "non_ukb_amr_XX_adj",
+    "value": 182
+   },
+   {
+    "key": "non_ukb_amr_XY_adj",
+    "value": 183
+   },
+   {
+    "key": "non_ukb_amr_adj",
+    "value": 170
+   },
+   {
+    "key": "non_ukb_asj_XX_adj",
+    "value": 184
+   },
+   {
+    "key": "non_ukb_asj_XY_adj",
+    "value": 185
+   },
+   {
+    "key": "non_ukb_asj_adj",
+    "value": 171
+   },
+   {
+    "key": "non_ukb_eas_XX_adj",
+    "value": 186
+   },
+   {
+    "key": "non_ukb_eas_XY_adj",
+    "value": 187
+   },
+   {
+    "key": "non_ukb_eas_adj",
+    "value": 172
+   },
+   {
+    "key": "non_ukb_fin_XX_adj",
+    "value": 188
+   },
+   {
+    "key": "non_ukb_fin_XY_adj",
+    "value": 189
+   },
+   {
+    "key": "non_ukb_fin_adj",
+    "value": 173
+   },
+   {
+    "key": "non_ukb_mid_XX_adj",
+    "value": 190
+   },
+   {
+    "key": "non_ukb_mid_XY_adj",
+    "value": 191
+   },
+   {
+    "key": "non_ukb_mid_adj",
+    "value": 174
+   },
+   {
+    "key": "non_ukb_nfe_XX_adj",
+    "value": 192
+   },
+   {
+    "key": "non_ukb_nfe_XY_adj",
+    "value": 193
+   },
+   {
+    "key": "non_ukb_nfe_adj",
+    "value": 175
+   },
+   {
+    "key": "non_ukb_raw",
+    "value": 168
+   },
+   {
+    "key": "non_ukb_remaining_XX_adj",
+    "value": 194
+   },
+   {
+    "key": "non_ukb_remaining_XY_adj",
+    "value": 195
+   },
+   {
+    "key": "non_ukb_remaining_adj",
+    "value": 176
+   },
+   {
+    "key": "non_ukb_sas_XX_adj",
+    "value": 196
+   },
+   {
+    "key": "non_ukb_sas_XY_adj",
+    "value": 197
+   },
+   {
+    "key": "non_ukb_sas_adj",
+    "value": 177
+   },
+   {
+    "key": "raw",
+    "value": 1
+   },
+   {
+    "key": "remaining_XX_adj",
+    "value": 27
+   },
+   {
+    "key": "remaining_XY_adj",
+    "value": 28
+   },
+   {
+    "key": "remaining_adj",
+    "value": 9
+   },
+   {
+    "key": "sas_XX_adj",
+    "value": 29
+   },
+   {
+    "key": "sas_XY_adj",
+    "value": 30
+   },
+   {
+    "key": "sas_adj",
+    "value": 10
+   }
+  ],
+  "freq_meta_sample_count": [
+   730947,
+   730947,
+   16740,
+   22362,
+   13068,
+   19850,
+   26710,
+   2884,
+   556006,
+   30198,
+   43129,
+   367323,
+   363624,
+   9663,
+   7077,
+   12845,
+   9517,
+   6318,
+   6750,
+   10356,
+   9494,
+   13824,
+   12886,
+   1253,
+   1631,
+   286144,
+   269862,
+   15900,
+   14298,
+   11020,
+   32109,
+   10,
+   10,
+   10,
+   10,
+   10,
+   10,
+   10,
+   10,
+   10,
+   10,
+   100,
+   100,
+   100,
+   100,
+   100,
+   100,
+   100,
+   100,
+   100,
+   100,
+   500,
+   500,
+   500,
+   500,
+   500,
+   500,
+   500,
+   500,
+   500,
+   500,
+   1000,
+   1000,
+   1000,
+   1000,
+   1000,
+   1000,
+   1000,
+   1000,
+   1000,
+   1000,
+   2000,
+   2000,
+   2000,
+   2000,
+   2000,
+   2000,
+   2000,
+   2000,
+   2000,
+   2000,
+   2884,
+   2884,
+   2884,
+   2884,
+   2884,
+   2884,
+   2884,
+   2884,
+   2884,
+   2884,
+   5000,
+   5000,
+   5000,
+   5000,
+   5000,
+   5000,
+   5000,
+   5000,
+   5000,
+   10000,
+   10000,
+   10000,
+   10000,
+   10000,
+   10000,
+   10000,
+   10000,
+   10000,
+   13068,
+   13068,
+   13068,
+   13068,
+   13068,
+   13068,
+   13068,
+   13068,
+   13068,
+   16740,
+   16740,
+   16740,
+   16740,
+   16740,
+   16740,
+   16740,
+   16740,
+   19850,
+   19850,
+   19850,
+   19850,
+   19850,
+   19850,
+   19850,
+   20000,
+   20000,
+   20000,
+   20000,
+   20000,
+   20000,
+   22362,
+   22362,
+   22362,
+   22362,
+   22362,
+   22362,
+   26710,
+   26710,
+   26710,
+   26710,
+   26710,
+   30198,
+   30198,
+   30198,
+   30198,
+   43129,
+   43129,
+   43129,
+   50000,
+   50000,
+   100000,
+   100000,
+   200000,
+   200000,
+   500000,
+   500000,
+   556006,
+   556006,
+   314392,
+   314392,
+   8847,
+   21870,
+   10492,
+   18035,
+   26572,
+   2074,
+   175054,
+   16549,
+   34899,
+   143125,
+   171267,
+   5143,
+   3704,
+   12520,
+   9350,
+   4919,
+   5573,
+   9149,
+   8886,
+   13699,
+   12873,
+   958,
+   1116,
+   81110,
+   93944,
+   8376,
+   8173,
+   7251,
+   27648,
+   10,
+   10,
+   10,
+   10,
+   10,
+   10,
+   10,
+   10,
+   10,
+   10,
+   100,
+   100,
+   100,
+   100,
+   100,
+   100,
+   100,
+   100,
+   100,
+   100,
+   500,
+   500,
+   500,
+   500,
+   500,
+   500,
+   500,
+   500,
+   500,
+   500,
+   1000,
+   1000,
+   1000,
+   1000,
+   1000,
+   1000,
+   1000,
+   1000,
+   1000,
+   1000,
+   2000,
+   2000,
+   2000,
+   2000,
+   2000,
+   2000,
+   2000,
+   2000,
+   2000,
+   2000,
+   2074,
+   2074,
+   2074,
+   2074,
+   2074,
+   2074,
+   2074,
+   2074,
+   2074,
+   2074,
+   5000,
+   5000,
+   5000,
+   5000,
+   5000,
+   5000,
+   5000,
+   5000,
+   5000,
+   8847,
+   8847,
+   8847,
+   8847,
+   8847,
+   8847,
+   8847,
+   8847,
+   8847,
+   10000,
+   10000,
+   10000,
+   10000,
+   10000,
+   10000,
+   10000,
+   10000,
+   10492,
+   10492,
+   10492,
+   10492,
+   10492,
+   10492,
+   10492,
+   10492,
+   16549,
+   16549,
+   16549,
+   16549,
+   16549,
+   16549,
+   16549,
+   18035,
+   18035,
+   18035,
+   18035,
+   18035,
+   18035,
+   20000,
+   20000,
+   20000,
+   20000,
+   20000,
+   21870,
+   21870,
+   21870,
+   21870,
+   21870,
+   26572,
+   26572,
+   26572,
+   26572,
+   34899,
+   34899,
+   34899,
+   50000,
+   50000,
+   100000,
+   100000,
+   175054,
+   175054,
+   200000
+  ],
+  "faf_meta": [
+   [
+    {
+     "key": "group",
+     "value": "adj"
+    }
+   ],
+   [
+    {
+     "key": "gen_anc",
+     "value": "afr"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    }
+   ],
+   [
+    {
+     "key": "gen_anc",
+     "value": "amr"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    }
+   ],
+   [
+    {
+     "key": "gen_anc",
+     "value": "eas"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    }
+   ],
+   [
+    {
+     "key": "gen_anc",
+     "value": "mid"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    }
+   ],
+   [
+    {
+     "key": "gen_anc",
+     "value": "nfe"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    }
+   ],
+   [
+    {
+     "key": "gen_anc",
+     "value": "sas"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    }
+   ],
+   [
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "sex",
+     "value": "XX"
+    }
+   ],
+   [
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "sex",
+     "value": "XY"
+    }
+   ],
+   [
+    {
+     "key": "gen_anc",
+     "value": "afr"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "sex",
+     "value": "XX"
+    }
+   ],
+   [
+    {
+     "key": "gen_anc",
+     "value": "afr"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "sex",
+     "value": "XY"
+    }
+   ],
+   [
+    {
+     "key": "gen_anc",
+     "value": "amr"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "sex",
+     "value": "XX"
+    }
+   ],
+   [
+    {
+     "key": "gen_anc",
+     "value": "amr"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "sex",
+     "value": "XY"
+    }
+   ],
+   [
+    {
+     "key": "gen_anc",
+     "value": "eas"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "sex",
+     "value": "XX"
+    }
+   ],
+   [
+    {
+     "key": "gen_anc",
+     "value": "eas"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "sex",
+     "value": "XY"
+    }
+   ],
+   [
+    {
+     "key": "gen_anc",
+     "value": "mid"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "sex",
+     "value": "XX"
+    }
+   ],
+   [
+    {
+     "key": "gen_anc",
+     "value": "mid"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "sex",
+     "value": "XY"
+    }
+   ],
+   [
+    {
+     "key": "gen_anc",
+     "value": "nfe"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "sex",
+     "value": "XX"
+    }
+   ],
+   [
+    {
+     "key": "gen_anc",
+     "value": "nfe"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "sex",
+     "value": "XY"
+    }
+   ],
+   [
+    {
+     "key": "gen_anc",
+     "value": "sas"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "sex",
+     "value": "XX"
+    }
+   ],
+   [
+    {
+     "key": "gen_anc",
+     "value": "sas"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "sex",
+     "value": "XY"
+    }
+   ],
+   [
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "subset",
+     "value": "non_ukb"
+    }
+   ],
+   [
+    {
+     "key": "gen_anc",
+     "value": "afr"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "subset",
+     "value": "non_ukb"
+    }
+   ],
+   [
+    {
+     "key": "gen_anc",
+     "value": "amr"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "subset",
+     "value": "non_ukb"
+    }
+   ],
+   [
+    {
+     "key": "gen_anc",
+     "value": "eas"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "subset",
+     "value": "non_ukb"
+    }
+   ],
+   [
+    {
+     "key": "gen_anc",
+     "value": "mid"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "subset",
+     "value": "non_ukb"
+    }
+   ],
+   [
+    {
+     "key": "gen_anc",
+     "value": "nfe"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "subset",
+     "value": "non_ukb"
+    }
+   ],
+   [
+    {
+     "key": "gen_anc",
+     "value": "sas"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "subset",
+     "value": "non_ukb"
+    }
+   ],
+   [
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "sex",
+     "value": "XX"
+    },
+    {
+     "key": "subset",
+     "value": "non_ukb"
+    }
+   ],
+   [
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "sex",
+     "value": "XY"
+    },
+    {
+     "key": "subset",
+     "value": "non_ukb"
+    }
+   ],
+   [
+    {
+     "key": "gen_anc",
+     "value": "afr"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "sex",
+     "value": "XX"
+    },
+    {
+     "key": "subset",
+     "value": "non_ukb"
+    }
+   ],
+   [
+    {
+     "key": "gen_anc",
+     "value": "afr"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "sex",
+     "value": "XY"
+    },
+    {
+     "key": "subset",
+     "value": "non_ukb"
+    }
+   ],
+   [
+    {
+     "key": "gen_anc",
+     "value": "amr"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "sex",
+     "value": "XX"
+    },
+    {
+     "key": "subset",
+     "value": "non_ukb"
+    }
+   ],
+   [
+    {
+     "key": "gen_anc",
+     "value": "amr"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "sex",
+     "value": "XY"
+    },
+    {
+     "key": "subset",
+     "value": "non_ukb"
+    }
+   ],
+   [
+    {
+     "key": "gen_anc",
+     "value": "eas"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "sex",
+     "value": "XX"
+    },
+    {
+     "key": "subset",
+     "value": "non_ukb"
+    }
+   ],
+   [
+    {
+     "key": "gen_anc",
+     "value": "eas"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "sex",
+     "value": "XY"
+    },
+    {
+     "key": "subset",
+     "value": "non_ukb"
+    }
+   ],
+   [
+    {
+     "key": "gen_anc",
+     "value": "mid"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "sex",
+     "value": "XX"
+    },
+    {
+     "key": "subset",
+     "value": "non_ukb"
+    }
+   ],
+   [
+    {
+     "key": "gen_anc",
+     "value": "mid"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "sex",
+     "value": "XY"
+    },
+    {
+     "key": "subset",
+     "value": "non_ukb"
+    }
+   ],
+   [
+    {
+     "key": "gen_anc",
+     "value": "nfe"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "sex",
+     "value": "XX"
+    },
+    {
+     "key": "subset",
+     "value": "non_ukb"
+    }
+   ],
+   [
+    {
+     "key": "gen_anc",
+     "value": "nfe"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "sex",
+     "value": "XY"
+    },
+    {
+     "key": "subset",
+     "value": "non_ukb"
+    }
+   ],
+   [
+    {
+     "key": "gen_anc",
+     "value": "sas"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "sex",
+     "value": "XX"
+    },
+    {
+     "key": "subset",
+     "value": "non_ukb"
+    }
+   ],
+   [
+    {
+     "key": "gen_anc",
+     "value": "sas"
+    },
+    {
+     "key": "group",
+     "value": "adj"
+    },
+    {
+     "key": "sex",
+     "value": "XY"
+    },
+    {
+     "key": "subset",
+     "value": "non_ukb"
+    }
+   ]
+  ],
+  "faf_index_dict": [
+   {
+    "key": "XX_adj",
+    "value": 7
+   },
+   {
+    "key": "XY_adj",
+    "value": 8
+   },
+   {
+    "key": "adj",
+    "value": 0
+   },
+   {
+    "key": "afr_XX_adj",
+    "value": 9
+   },
+   {
+    "key": "afr_XY_adj",
+    "value": 10
+   },
+   {
+    "key": "afr_adj",
+    "value": 1
+   },
+   {
+    "key": "amr_XX_adj",
+    "value": 11
+   },
+   {
+    "key": "amr_XY_adj",
+    "value": 12
+   },
+   {
+    "key": "amr_adj",
+    "value": 2
+   },
+   {
+    "key": "eas_XX_adj",
+    "value": 13
+   },
+   {
+    "key": "eas_XY_adj",
+    "value": 14
+   },
+   {
+    "key": "eas_adj",
+    "value": 3
+   },
+   {
+    "key": "mid_XX_adj",
+    "value": 15
+   },
+   {
+    "key": "mid_XY_adj",
+    "value": 16
+   },
+   {
+    "key": "mid_adj",
+    "value": 4
+   },
+   {
+    "key": "nfe_XX_adj",
+    "value": 17
+   },
+   {
+    "key": "nfe_XY_adj",
+    "value": 18
+   },
+   {
+    "key": "nfe_adj",
+    "value": 5
+   },
+   {
+    "key": "non_ukb_XX_adj",
+    "value": 28
+   },
+   {
+    "key": "non_ukb_XY_adj",
+    "value": 29
+   },
+   {
+    "key": "non_ukb_adj",
+    "value": 21
+   },
+   {
+    "key": "non_ukb_afr_XX_adj",
+    "value": 30
+   },
+   {
+    "key": "non_ukb_afr_XY_adj",
+    "value": 31
+   },
+   {
+    "key": "non_ukb_afr_adj",
+    "value": 22
+   },
+   {
+    "key": "non_ukb_amr_XX_adj",
+    "value": 32
+   },
+   {
+    "key": "non_ukb_amr_XY_adj",
+    "value": 33
+   },
+   {
+    "key": "non_ukb_amr_adj",
+    "value": 23
+   },
+   {
+    "key": "non_ukb_eas_XX_adj",
+    "value": 34
+   },
+   {
+    "key": "non_ukb_eas_XY_adj",
+    "value": 35
+   },
+   {
+    "key": "non_ukb_eas_adj",
+    "value": 24
+   },
+   {
+    "key": "non_ukb_mid_XX_adj",
+    "value": 36
+   },
+   {
+    "key": "non_ukb_mid_XY_adj",
+    "value": 37
+   },
+   {
+    "key": "non_ukb_mid_adj",
+    "value": 25
+   },
+   {
+    "key": "non_ukb_nfe_XX_adj",
+    "value": 38
+   },
+   {
+    "key": "non_ukb_nfe_XY_adj",
+    "value": 39
+   },
+   {
+    "key": "non_ukb_nfe_adj",
+    "value": 26
+   },
+   {
+    "key": "non_ukb_sas_XX_adj",
+    "value": 40
+   },
+   {
+    "key": "non_ukb_sas_XY_adj",
+    "value": 41
+   },
+   {
+    "key": "non_ukb_sas_adj",
+    "value": 27
+   },
+   {
+    "key": "sas_XX_adj",
+    "value": 19
+   },
+   {
+    "key": "sas_XY_adj",
+    "value": 20
+   },
+   {
+    "key": "sas_adj",
+    "value": 6
+   }
+  ],
+  "age_distribution": {
+   "bin_edges": [
+    30.0,
+    35.0,
+    40.0,
+    45.0,
+    50.0,
+    55.0,
+    60.0,
+    65.0,
+    70.0,
+    75.0,
+    80.0
+   ],
+   "bin_freq": [
+    3337,
+    3806,
+    46374,
+    60862,
+    71023,
+    83028,
+    108358,
+    83329,
+    6292,
+    2814
+   ],
+   "n_smaller": 5892,
+   "n_larger": 1950
+  },
+  "downsamplings": [
+   {
+    "key": "gnomad",
+    "value": [
+     10,
+     100,
+     500,
+     1000,
+     2000,
+     2884,
+     5000,
+     10000,
+     13068,
+     16740,
+     19850,
+     20000,
+     22362,
+     26710,
+     30198,
+     43129,
+     50000,
+     100000,
+     200000,
+     500000,
+     556006
+    ]
+   },
+   {
+    "key": "non_ukb",
+    "value": [
+     10,
+     100,
+     500,
+     1000,
+     2000,
+     2074,
+     5000,
+     8847,
+     10000,
+     10492,
+     16549,
+     18035,
+     20000,
+     21870,
+     26572,
+     34899,
+     50000,
+     100000,
+     175054,
+     200000
+    ]
+   }
+  ],
+  "filtering_model": {
+   "filter_name": "AS_VQSR",
+   "score_name": "AS_VQSLOD",
+   "snv_cutoff": {
+    "bin": 90,
+    "min_score": -1.4521
+   },
+   "indel_cutoff": {
+    "bin": 80,
+    "min_score": 0.073
+   },
+   "snv_training_variables": [
+    "AS_QD",
+    "AS_MQRankSum",
+    "AS_ReadPosRankSum",
+    "AS_FS",
+    "AS_MQ"
+   ],
+   "indel_training_variables": [
+    "AS_QD",
+    "AS_MQRankSum",
+    "AS_ReadPosRankSum",
+    "AS_FS"
+   ]
+  },
+  "inbreeding_coeff_cutoff": -0.3,
+  "interval_qc_parameters": {
+   "per_platform": false,
+   "all_platforms": true,
+   "high_qual_cutoffs": [
+    {
+     "key": "autosome_par",
+     "value": [
+      {
+       "0": "fraction_over_20x",
+       "1": "all",
+       "2": 0.85
+      }
+     ]
+    },
+    {
+     "key": "x_non_par",
+     "value": [
+      {
+       "0": "fraction_over_20x",
+       "1": "XX",
+       "2": 0.85
+      },
+      {
+       "0": "fraction_over_10x",
+       "1": "XY",
+       "2": 0.85
+      }
+     ]
+    },
+    {
+     "key": "y_non_par",
+     "value": [
+      {
+       "0": "fraction_over_10x",
+       "1": "XY",
+       "2": 0.85
+      }
+     ]
+    }
+   ],
+   "min_platform_size": 100
+  },
+  "tool_versions": {
+   "cadd_version": "v1.6",
+   "revel_version": "v1.3",
+   "spliceai_version": "v1.3",
+   "pangolin_version": [
+    "v1.3.12",
+    "v1.4.4"
+   ],
+   "phylop_version": "v2",
+   "dbsnp_version": "b156",
+   "sift_version": "5.2.2",
+   "polyphen_version": "2.2.2"
+  },
+  "vrs_versions": {
+   "vrs_schema_version": "2.0.1",
+   "vrs_python_version": "2.2.0",
+   "seqrepo_version": "2024-12-20"
+  },
+  "vep_globals": {
+   "vep_version": "v105",
+   "vep_help": "#----------------------------------#\n# ENSEMBL VARIANT EFFECT PREDICTOR #\n#----------------------------------#\n\nVersions:\n  ensembl              : 105.f357e33\n  ensembl-funcgen      : 105.660df8f\n  ensembl-io           : 105.2a0a40c\n  ensembl-variation    : 105.ac8178e\n  ensembl-vep          : 105.0\n\nHelp: dev@ensembl.org , helpdesk@ensembl.org\nTwitter: @ensembl\n\nhttp://www.ensembl.org/info/docs/tools/vep/script/index.html\n\nUsage:\n./vep [--cache|--offline|--database] [arguments]\n\nBasic options\n=============\n\n--help                 Display this message and quit\n\n-i | --input_file      Input file\n-o | --output_file     Output file\n--force_overwrite      Force overwriting of output file\n--species [species]    Species to use [default: \"human\"]\n                       \n--everything           Shortcut switch to turn on commonly used options. See web\n                       documentation for details [default: off]                       \n--fork [num_forks]     Use forking to improve script runtime\n\nFor full option documentation see:\nhttp://www.ensembl.org/info/docs/tools/vep/script/vep_options.html\n\n",
+   "vep_config": "{\"command\": [\n    \"/vep\",\n    \"--format\", \"vcf\",\n    \"__OUTPUT_FORMAT_FLAG__\",\n    \"--everything\",\n    \"--allele_number\",\n    \"--no_stats\",\n    \"--cache\", \"--offline\",\n    \"--minimal\",\n    \"--assembly\", \"GRCh38\",\n    \"--merged\",\n    \"--fasta\", \"/opt/vep/.vep/Homo_sapiens.GRCh38.dna.toplevel.fa.gz\",\n    \"--plugin\", \"LoF,loftee_path:/opt/vep/Plugins,gerp_bigwig:/opt/vep/.vep/gerp_conservation_scores.homo_sapiens.GRCh38.bw,human_ancestor_fa:/opt/vep/.vep/human_ancestor.fa.gz,conservation_file:/opt/vep/.vep/loftee.sql\",\n    \"--dir_plugins\", \"/opt/vep/Plugins/\",\n    \"-o\", \"STDOUT\"\n],\n \"env\": {},\n\"vep_json_schema\": \"Struct{allele_string:String,colocated_variants:Array[Struct{allele_string:String,clin_sig:Array[String],clin_sig_allele:String,end:Int32,id:String,phenotype_or_disease:Int32,pubmed:Array[Int32],somatic:Int32,start:Int32,strand:Int32}],context:String,end:Int32,id:String,input:String,intergenic_consequences:Array[Struct{allele_num:Int32,consequence_terms:Array[String],impact:String,minimised:Int32,variant_allele:String}],most_severe_consequence:String,motif_feature_consequences:Array[Struct{allele_num:Int32,consequence_terms:Array[String],high_inf_pos:String,impact:String,minimised:Int32,motif_feature_id:String,motif_name:String,motif_pos:Int32,motif_score_change:Float64,transcription_factors:Array[String],strand:Int32,variant_allele:String}],regulatory_feature_consequences:Array[Struct{allele_num:Int32,biotype:String,consequence_terms:Array[String],impact:String,minimised:Int32,regulatory_feature_id:String,variant_allele:String}],seq_region_name:String,start:Int32,strand:Int32,transcript_consequences:Array[Struct{allele_num:Int32,amino_acids:String,appris:String,biotype:String,canonical:Int32,ccds:String,cdna_start:Int32,cdna_end:Int32,cds_end:Int32,cds_start:Int32,codons:String,consequence_terms:Array[String],distance:Int32,domains:Array[Struct{db:String,name:String}],exon:String,flags:String,gene_id:String,gene_pheno:Int32,gene_symbol:String,gene_symbol_source:String,hgnc_id:String,hgvsc:String,hgvsp:String,hgvs_offset:Int32,impact:String,intron:String,lof:String,lof_flags:String,lof_filter:String,lof_info:String,mane_select:String,mane_plus_clinical:String,minimised:Int32,mirna:Array[String],polyphen_prediction:String,polyphen_score:Float64,protein_end:Int32,protein_start:Int32,protein_id:String,sift_prediction:String,sift_score:Float64,source:String,strand:Int32,swissprot:String,transcript_id:String,trembl:String,tsl:Int32,uniparc:String,uniprot_isoform:Array[String],variant_allele:String}],variant_class:String}\"\n}\n",
+   "gencode_version": "Release 39",
+   "mane_select_version": "v0.95"
+  },
+  "vep115_globals": {
+   "vep_version": "v115",
+   "vep_help": "#----------------------------------#\n# ENSEMBL VARIANT EFFECT PREDICTOR #\n#----------------------------------#\n\nVersions:\n  ensembl              : 115.266b84d\n  ensembl-compara      : 115.ae48a7a\n  ensembl-funcgen      : 115.57f7061\n  ensembl-io           : 115.25061d3\n  ensembl-variation    : 115.b7c2637\n  ensembl-vep          : 115.0\n\nHelp: dev@ensembl.org , helpdesk@ensembl.org\nTwitter: @ensembl\n\nhttp://www.ensembl.org/info/docs/tools/vep/script/index.html\n\nUsage:\n./vep [--cache|--offline|--database] [arguments]\n\nBasic options\n=============\n\n--help                 Display this message and quit\n\n-i | --input_file      Input file\n-o | --output_file     Output file\n--force_overwrite      Force overwriting of output file\n--species [species]    Species to use [default: \"human\"]\n\n--everything           Shortcut switch to turn on commonly used options. See web\n                       documentation for details [default: off]\n--fork [num_forks]     Use forking to improve script runtime\n\nFor full option documentation see:\nhttp://www.ensembl.org/info/docs/tools/vep/script/vep_options.html\n\n",
+   "vep_config": "{\"command\": [\n    \"/vep\",\n    \"--format\", \"vcf\",\n    \"__OUTPUT_FORMAT_FLAG__\",\n    \"--assembly\", \"GRCh38\",\n    \"--fasta\", \"/opt/vep/.vep/Homo_sapiens.GRCh38.dna.toplevel.fa.gz\",\n    \"--merged\",\n    \"--cache\", \"--offline\",\n    \"--gencode_basic\",\n    \"--sift\", \"b\",\n    \"--polyphen\", \"b\",\n    \"--ccds\",\n    \"--hgvs\",\n    \"--symbol\",\n    \"--numbers\",\n    \"--domains\",\n    \"--regulatory\",\n    \"--canonical\",\n    \"--protein\",\n    \"--biotype\",\n    \"--pubmed\",\n    \"--uniprot\",\n    \"--mane\",\n    \"--tsl\",\n    \"--appris\",\n    \"--variant_class\",\n    \"--gene_phenotype\",\n    \"--mirna\",\n    \"--allele_number\",\n    \"--plugin\", \"context\",\n    \"--plugin\", \"LoF,loftee_path:/opt/vep/Plugins,gerp_bigwig:/opt/vep/.vep/loftee_data/gerp_conservation_scores.homo_sapiens.GRCh38.bw,human_ancestor_fa:/opt/vep/.vep/loftee_data/human_ancestor.fa.gz,conservation_file:/opt/vep/.vep/loftee_data/loftee.sql\",\n    \"--dir_plugins\", \"/opt/vep/Plugins/\",\n    \"-o\", \"STDOUT\"\n],\n \"env\": {},\n \"vep_json_schema\": \"Struct{allele_string:String,colocated_variants:Array[Struct{allele_string:String,clin_sig:Array[String],clin_sig_allele:String,end:Int32,id:String,phenotype_or_disease:Int32,pubmed:Array[Int32],somatic:Int32,seq_region_name:String,start:Int32,strand:Int32}],end:Int32,id:String,input:String,intergenic_consequences:Array[Struct{allele_num:Int32,consequence_terms:Array[String],context:String,impact:String,variant_allele:String}],most_severe_consequence:String,regulatory_feature_consequences:Array[Struct{allele_num:Int32,biotype:String,consequence_terms:Array[String],context:String,impact:String,regulatory_feature_id:String,variant_allele:String}],seq_region_name:String,start:Int32,strand:Int32,transcript_consequences:Array[Struct{allele_num:Int32,amino_acids:String,appris:String,biotype:String,canonical:Int32,ccds:String,cdna_start:Int32,cdna_end:Int32,cds_end:Int32,cds_start:Int32,codons:String,consequence_terms:Array[String],context:String,distance:Int32,domains:Array[Struct{db:String,name:String}],exon:String,flags:String,gene_id:String,gene_pheno:Int32,gene_symbol:String,gene_symbol_source:String,hgnc_id:String,hgvsc:String,hgvsp:String,hgvs_offset:Int32,impact:String,intron:String,lof:String,lof_filter:String,lof_flags:String,lof_info:String,mane:Array[String],mane_select:String,mane_plus_clinical:String,mirna:Array[String],polyphen_prediction:String,polyphen_score:Float64,protein_end:Int32,protein_id:String,protein_start:Int32,sift_prediction:String,sift_score:Float64,source:String,strand:Int32,swissprot:Array[String],transcript_id:String,trembl:Array[String],tsl:Int32,uniparc:Array[String],uniprot_isoform:Array[String],variant_allele:String}],variant_class:String}\"\n}\n",
+   "gencode_version": "Release 49",
+   "mane_select_version": "v1.4"
+  },
+  "frequency_README": "\nThe 'freq' row annotation is an array that contains allele frequency information. Each element of the array is a struct that contains the alternate allele count (AC), alternate allele frequency (AF), total number of alleles (AN), and number of homozygous alternate individuals (homozygote_count) for a specific sample grouping.\n\nUse the 'freq_index_dict' global annotation to retrieve frequency information for a specific group of samples from the 'freq' array. This global annotation is a dictionary keyed by sample\ngrouping combinations whose values are the combination's index in the 'freq' array.\n\nThe available keys combinations for the 'freq_index_dict' are as follows:\n\ngroup, e.g. \u201cadj\u201d, \u201craw\u201d\nsex_group, e.g. \u201cXX_adj\u201d\nsubset_group, e.g. \u201cnon_ukb_raw\u201d\ngen-anc_group, e.g. \u201cafr_adj\u201d\ngen-anc_sex_group, e.g. \u201cami_XX_adj\u201d\ndownsampling_group_gen-anc, e.g. \u201c200_eas_adj\u201d,\ndownsampling_group_gen-anc, e.g. \u201cnon_ukb_218035_eas_adj\u201d\nsubset_gen-anc_group, e.g. \u201cnon_ukb_sas_adj\u201d\nsubset_gen-anc_group, e.g. \u201cnon_ukb_XY_adj\u201d\nsubset_gen-anc_sex_group, e.g. \u201cnon_ukb_mid_XX_adj\u201d,\n\nThe example below shows how to access the entry of the high quality genotypes\n(group: adj) of XX individuals (sex: XX) labeled as AFR (gen_anc: AFR)\nin the HT:\n\n    # Use the key 'afr-XX-adj' to retrieve the index of this groups frequency data in 'freq'\n    ht = ht.annotate(afr_XX_freq=ht.freq[ht.freq_index_dict['afr-XX-adj']])\n\nThe above example will retrieve the entire frequency struct for each variant. To grab a\ncertain statistic, such as AC, specify the statistic after the value:\n\n    ht = ht.annotate(afr_XX_AC=ht.freq[ht.freq_index_dict['afr-XX-adj']].AC)\n\nThis same approach can be applied to the filtering allele frequency (FAF) array, 'faf',\nby using the 'faf_index_dict'. For more information, please visit the FAQ page:\nhttps://gnomad.broadinstitute.org/help#technical-details:~:text=How%20do%20I%20access%20the%20gnomAD%20Hail%20Table%20frequency%20annotation%3F\n",
+  "date": "2026-02-11T17:32:36.656028",
+  "version": "4.1.1"
+ }
+}

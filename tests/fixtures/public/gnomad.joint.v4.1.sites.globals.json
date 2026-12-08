@@ -1,0 +1,2786 @@
+{
+ "source": "https://storage.googleapis.com/gcp-public-data--gnomad/release/4.1/ht/joint/gnomad.joint.v4.1.sites.ht/globals",
+ "decoded_with": "dev/decode_hail_globals.py (pure Python, no Java)",
+ "globals": {
+  "exomes_globals": {
+   "freq_meta": [
+    [
+     {
+      "key": "group",
+      "value": "adj"
+     }
+    ],
+    [
+     {
+      "key": "group",
+      "value": "raw"
+     }
+    ],
+    [
+     {
+      "key": "gen_anc",
+      "value": "afr"
+     },
+     {
+      "key": "group",
+      "value": "adj"
+     }
+    ],
+    [
+     {
+      "key": "gen_anc",
+      "value": "amr"
+     },
+     {
+      "key": "group",
+      "value": "adj"
+     }
+    ],
+    [
+     {
+      "key": "gen_anc",
+      "value": "asj"
+     },
+     {
+      "key": "group",
+      "value": "adj"
+     }
+    ],
+    [
+     {
+      "key": "gen_anc",
+      "value": "eas"
+     },
+     {
+      "key": "group",
+      "value": "adj"
+     }
+    ],
+    [
+     {
+      "key": "gen_anc",
+      "value": "fin"
+     },
+     {
+      "key": "group",
+      "value": "adj"
+     }
+    ],
+    [
+     {
+      "key": "gen_anc",
+      "value": "mid"
+     },
+     {
+      "key": "group",
+      "value": "adj"
+     }
+    ],
+    [
+     {
+      "key": "gen_anc",
+      "value": "nfe"
+     },
+     {
+      "key": "group",
+      "value": "adj"
+     }
+    ],
+    [
+     {
+      "key": "gen_anc",
+      "value": "remaining"
+     },
+     {
+      "key": "group",
+      "value": "adj"
+     }
+    ],
+    [
+     {
+      "key": "gen_anc",
+      "value": "sas"
+     },
+     {
+      "key": "group",
+      "value": "adj"
+     }
+    ],
+    [
+     {
+      "key": "group",
+      "value": "adj"
+     },
+     {
+      "key": "sex",
+      "value": "XX"
+     }
+    ],
+    [
+     {
+      "key": "group",
+      "value": "adj"
+     },
+     {
+      "key": "sex",
+      "value": "XY"
+     }
+    ],
+    [
+     {
+      "key": "gen_anc",
+      "value": "afr"
+     },
+     {
+      "key": "group",
+      "value": "adj"
+     },
+     {
+      "key": "sex",
+      "value": "XX"
+     }
+    ],
+    [
+     {
+      "key": "gen_anc",
+      "value": "afr"
+     },
+     {
+      "key": "group",
+      "value": "adj"
+     },
+     {
+      "key": "sex",
+      "value": "XY"
+     }
+    ],
+    [
+     {
+      "key": "gen_anc",
+      "value": "amr"
+     },
+     {
+      "key": "group",
+      "value": "adj"
+     },
+     {
+      "key": "sex",
+      "value": "XX"
+     }
+    ],
+    [
+     {
+      "key": "gen_anc",
+      "value": "amr"
+     },
+     {
+      "key": "group",
+      "value": "adj"
+     },
+     {
+      "key": "sex",
+      "value": "XY"
+     }
+    ],
+    [
+     {
+      "key": "gen_anc",
+      "value": "asj"
+     },
+     {
+      "key": "group",
+      "value": "adj"
+     },
+     {
+      "key": "sex",
+      "value": "XX"
+     }
+    ],
+    [
+     {
+      "key": "gen_anc",
+      "value": "asj"
+     },
+     {
+      "key": "group",
+      "value": "adj"
+     },
+     {
+      "key": "sex",
+      "value": "XY"
+     }
+    ],
+    [
+     {
+      "key": "gen_anc",
+      "value": "eas"
+     },
+     {
+      "key": "group",
+      "value": "adj"
+     },
+     {
+      "key": "sex",
+      "value": "XX"
+     }
+    ],
+    [
+     {
+      "key": "gen_anc",
+      "value": "eas"
+     },
+     {
+      "key": "group",
+      "value": "adj"
+     },
+     {
+      "key": "sex",
+      "value": "XY"
+     }
+    ],
+    [
+     {
+      "key": "gen_anc",
+      "value": "fin"
+     },
+     {
+      "key": "group",
+      "value": "adj"
+     },
+     {
+      "key": "sex",
+      "value": "XX"
+     }
+    ],
+    [
+     {
+      "key": "gen_anc",
+      "value": "fin"
+     },
+     {
+      "key": "group",
+      "value": "adj"
+     },
+     {
+      "key": "sex",
+      "value": "XY"
+     }
+    ],
+    [
+     {
+      "key": "gen_anc",
+      "value": "mid"
+     },
+     {
+      "key": "group",
+      "value": "adj"
+     },
+     {
+      "key": "sex",
+      "value": "XX"
+     }
+    ],
+    [
+     {
+      "key": "gen_anc",
+      "value": "mid"
+     },
+     {
+      "key": "group",
+      "value": "adj"
+     },
+     {
+      "key": "sex",
+      "value": "XY"
+     }
+    ],
+    [
+     {
+      "key": "gen_anc",
+      "value": "nfe"
+     },
+     {
+      "key": "group",
+      "value": "adj"
+     },
+     {
+      "key": "sex",
+      "value": "XX"
+     }
+    ],
+    [
+     {
+      "key": "gen_anc",
+      "value": "nfe"
+     },
+     {
+      "key": "group",
+      "value": "adj"
+     },
+     {
+      "key": "sex",
+      "value": "XY"
+     }
+    ],
+    [
+     {
+      "key": "gen_anc",
+      "value": "remaining"
+     },
+     {
+      "key": "group",
+      "value": "adj"
+     },
+     {
+      "key": "sex",
+      "value": "XX"
+     }
+    ],
+    [
+     {
+      "key": "gen_anc",
+      "value": "remaining"
+     },
+     {
+      "key": "group",
+      "value": "adj"
+     },
+     {
+      "key": "sex",
+      "value": "XY"
+     }
+    ],
+    [
+     {
+      "key": "gen_anc",
+      "value": "sas"
+     },
+     {
+      "key": "group",
+      "value": "adj"
+     },
+     {
+      "key": "sex",
+      "value": "XX"
+     }
+    ],
+    [
+     {
+      "key": "gen_anc",
+      "value": "sas"
+     },
+     {
+      "key": "group",
+      "value": "adj"
+     },
+     {
+      "key": "sex",
+      "value": "XY"
+     }
+    ]
+   ],
+   "freq_index_dict": [
+    {
+     "key": "XX_adj",
+     "value": 11
+    },
+    {
+     "key": "XY_adj",
+     "value": 12
+    },
+    {
+     "key": "adj",
+     "value": 0
+    },
+    {
+     "key": "afr_XX_adj",
+     "value": 13
+    },
+    {
+     "key": "afr_XY_adj",
+     "value": 14
+    },
+    {
+     "key": "afr_adj",
+     "value": 2
+    },
+    {
+     "key": "amr_XX_adj",
+     "value": 15
+    },
+    {
+     "key": "amr_XY_adj",
+     "value": 16
+    },
+    {
+     "key": "amr_adj",
+     "value": 3
+    },
+    {
+     "key": "asj_XX_adj",
+     "value": 17
+    },
+    {
+     "key": "asj_XY_adj",
+     "value": 18
+    },
+    {
+     "key": "asj_adj",
+     "value": 4
+    },
+    {
+     "key": "eas_XX_adj",
+     "value": 19
+    },
+    {
+     "key": "eas_XY_adj",
+     "value": 20
+    },
+    {
+     "key": "eas_adj",
+     "value": 5
+    },
+    {
+     "key": "fin_XX_adj",
+     "value": 21
+    },
+    {
+     "key": "fin_XY_adj",
+     "value": 22
+    },
+    {
+     "key": "fin_adj",
+     "value": 6
+    },
+    {
+     "key": "mid_XX_adj",
+     "value": 23
+    },
+    {
+     "key": "mid_XY_adj",
+     "value": 24
+    },
+    {
+     "key": "mid_adj",
+     "value": 7
+    },
+    {
+     "key": "nfe_XX_adj",
+     "value": 25
+    },
+    {
+     "key": "nfe_XY_adj",
+     "value": 26
+    },
+    {
+     "key": "nfe_adj",
+     "value": 8
+    },
+    {
+     "key": "raw",
+     "value": 1
+    },
+    {
+     "key": "remaining_XX_adj",
+     "value": 27
+    },
+    {
+     "key": "remaining_XY_adj",
+     "value": 28
+    },
+    {
+     "key": "remaining_adj",
+     "value": 9
+    },
+    {
+     "key": "sas_XX_adj",
+     "value": 29
+    },
+    {
+     "key": "sas_XY_adj",
+     "value": 30
+    },
+    {
+     "key": "sas_adj",
+     "value": 10
+    }
+   ],
+   "freq_meta_sample_count": [
+    730947,
+    730947,
+    16740,
+    22362,
+    13068,
+    19850,
+    26710,
+    2884,
+    556006,
+    30198,
+    43129,
+    367323,
+    363624,
+    9663,
+    7077,
+    12845,
+    9517,
+    6318,
+    6750,
+    10356,
+    9494,
+    13824,
+    12886,
+    1253,
+    1631,
+    286144,
+    269862,
+    15900,
+    14298,
+    11020,
+    32109
+   ],
+   "faf_meta": [
+    [
+     {
+      "key": "group",
+      "value": "adj"
+     }
+    ],
+    [
+     {
+      "key": "gen_anc",
+      "value": "afr"
+     },
+     {
+      "key": "group",
+      "value": "adj"
+     }
+    ],
+    [
+     {
+      "key": "gen_anc",
+      "value": "amr"
+     },
+     {
+      "key": "group",
+      "value": "adj"
+     }
+    ],
+    [
+     {
+      "key": "gen_anc",
+      "value": "eas"
+     },
+     {
+      "key": "group",
+      "value": "adj"
+     }
+    ],
+    [
+     {
+      "key": "gen_anc",
+      "value": "mid"
+     },
+     {
+      "key": "group",
+      "value": "adj"
+     }
+    ],
+    [
+     {
+      "key": "gen_anc",
+      "value": "nfe"
+     },
+     {
+      "key": "group",
+      "value": "adj"
+     }
+    ],
+    [
+     {
+      "key": "gen_anc",
+      "value": "sas"
+     },
+     {
+      "key": "group",
+      "value": "adj"
+     }
+    ],
+    [
+     {
+      "key": "group",
+      "value": "adj"
+     },
+     {
+      "key": "sex",
+      "value": "XX"
+     }
+    ],
+    [
+     {
+      "key": "group",
+      "value": "adj"
+     },
+     {
+      "key": "sex",
+      "value": "XY"
+     }
+    ],
+    [
+     {
+      "key": "gen_anc",
+      "value": "afr"
+     },
+     {
+      "key": "group",
+      "value": "adj"
+     },
+     {
+      "key": "sex",
+      "value": "XX"
+     }
+    ],
+    [
+     {
+      "key": "gen_anc",
+      "value": "afr"
+     },
+     {
+      "key": "group",
+      "value": "adj"
+     },
+     {
+      "key": "sex",
+      "value": "XY"
+     }
+    ],
+    [
+     {
+      "key": "gen_anc",
+      "value": "amr"
+     },
+     {
+      "key": "group",
+      "value": "adj"
+     },
+     {
+      "key": "sex",
+      "value": "XX"
+     }
+    ],
+    [
+     {
+      "key": "gen_anc",
+      "value": "amr"
+     },
+     {
+      "key": "group",
+      "value": "adj"
+     },
+     {
+      "key": "sex",
+      "value": "XY"
+     }
+    ],
+    [
+     {
+      "key": "gen_anc",
+      "value": "eas"
+     },
+     {
+      "key": "group",
+      "value": "adj"
+     },
+     {
+      "key": "sex",
+      "value": "XX"
+     }
+    ],
+    [
+     {
+      "key": "gen_anc",
+      "value": "eas"
+     },
+     {
+      "key": "group",
+      "value": "adj"
+     },
+     {
+      "key": "sex",
+      "value": "XY"
+     }
+    ],
+    [
+     {
+      "key": "gen_anc",
+      "value": "mid"
+     },
+     {
+      "key": "group",
+      "value": "adj"
+     },
+     {
+      "key": "sex",
+      "value": "XX"
+     }
+    ],
+    [
+     {
+      "key": "gen_anc",
+      "value": "mid"
+     },
+     {
+      "key": "group",
+      "value": "adj"
+     },
+     {
+      "key": "sex",
+      "value": "XY"
+     }
+    ],
+    [
+     {
+      "key": "gen_anc",
+      "value": "nfe"
+     },
+     {
+      "key": "group",
+      "value": "adj"
+     },
+     {
+      "key": "sex",
+      "value": "XX"
+     }
+    ],
+    [
+     {
+      "key": "gen_anc",
+      "value": "nfe"
+     },
+     {
+      "key": "group",
+      "value": "adj"
+     },
+     {
+      "key": "sex",
+      "value": "XY"
+     }
+    ],
+    [
+     {
+      "key": "gen_anc",
+      "value": "sas"
+     },
+     {
+      "key": "group",
+      "value": "adj"
+     },
+     {
+      "key": "sex",
+      "value": "XX"
+     }
+    ],
+    [
+     {
+      "key": "gen_anc",
+      "value": "sas"
+     },
+     {
+      "key": "group",
+      "value": "adj"
+     },
+     {
+      "key": "sex",
+      "value": "XY"
+     }
+    ]
+   ],
+   "faf_index_dict": [
+    {
+     "key": "XX_adj",
+     "value": 7
+    },
+    {
+     "key": "XY_adj",
+     "value": 8
+    },
+    {
+     "key": "adj",
+     "value": 0
+    },
+    {
+     "key": "afr_XX_adj",
+     "value": 9
+    },
+    {
+     "key": "afr_XY_adj",
+     "value": 10
+    },
+    {
+     "key": "afr_adj",
+     "value": 1
+    },
+    {
+     "key": "amr_XX_adj",
+     "value": 11
+    },
+    {
+     "key": "amr_XY_adj",
+     "value": 12
+    },
+    {
+     "key": "amr_adj",
+     "value": 2
+    },
+    {
+     "key": "eas_XX_adj",
+     "value": 13
+    },
+    {
+     "key": "eas_XY_adj",
+     "value": 14
+    },
+    {
+     "key": "eas_adj",
+     "value": 3
+    },
+    {
+     "key": "mid_XX_adj",
+     "value": 15
+    },
+    {
+     "key": "mid_XY_adj",
+     "value": 16
+    },
+    {
+     "key": "mid_adj",
+     "value": 4
+    },
+    {
+     "key": "nfe_XX_adj",
+     "value": 17
+    },
+    {
+     "key": "nfe_XY_adj",
+     "value": 18
+    },
+    {
+     "key": "nfe_adj",
+     "value": 5
+    },
+    {
+     "key": "sas_XX_adj",
+     "value": 19
+    },
+    {
+     "key": "sas_XY_adj",
+     "value": 20
+    },
+    {
+     "key": "sas_adj",
+     "value": 6
+    }
+   ],
+   "age_distribution": {
+    "bin_edges": [
+     30.0,
+     35.0,
+     40.0,
+     45.0,
+     50.0,
+     55.0,
+     60.0,
+     65.0,
+     70.0,
+     75.0,
+     80.0
+    ],
+    "bin_freq": [
+     3337,
+     3806,
+     46374,
+     60862,
+     71023,
+     83028,
+     108358,
+     83329,
+     6292,
+     2814
+    ],
+    "n_smaller": 5892,
+    "n_larger": 1950
+   }
+  },
+  "genomes_globals": {
+   "freq_meta": [
+    [
+     {
+      "key": "group",
+      "value": "adj"
+     }
+    ],
+    [
+     {
+      "key": "group",
+      "value": "raw"
+     }
+    ],
+    [
+     {
+      "key": "gen_anc",
+      "value": "nfe"
+     },
+     {
+      "key": "group",
+      "value": "adj"
+     }
+    ],
+    [
+     {
+      "key": "gen_anc",
+      "value": "fin"
+     },
+     {
+      "key": "group",
+      "value": "adj"
+     }
+    ],
+    [
+     {
+      "key": "gen_anc",
+      "value": "mid"
+     },
+     {
+      "key": "group",
+      "value": "adj"
+     }
+    ],
+    [
+     {
+      "key": "gen_anc",
+      "value": "remaining"
+     },
+     {
+      "key": "group",
+      "value": "adj"
+     }
+    ],
+    [
+     {
+      "key": "gen_anc",
+      "value": "ami"
+     },
+     {
+      "key": "group",
+      "value": "adj"
+     }
+    ],
+    [
+     {
+      "key": "gen_anc",
+      "value": "asj"
+     },
+     {
+      "key": "group",
+      "value": "adj"
+     }
+    ],
+    [
+     {
+      "key": "gen_anc",
+      "value": "afr"
+     },
+     {
+      "key": "group",
+      "value": "adj"
+     }
+    ],
+    [
+     {
+      "key": "gen_anc",
+      "value": "eas"
+     },
+     {
+      "key": "group",
+      "value": "adj"
+     }
+    ],
+    [
+     {
+      "key": "gen_anc",
+      "value": "sas"
+     },
+     {
+      "key": "group",
+      "value": "adj"
+     }
+    ],
+    [
+     {
+      "key": "gen_anc",
+      "value": "amr"
+     },
+     {
+      "key": "group",
+      "value": "adj"
+     }
+    ],
+    [
+     {
+      "key": "group",
+      "value": "adj"
+     },
+     {
+      "key": "sex",
+      "value": "XX"
+     }
+    ],
+    [
+     {
+      "key": "group",
+      "value": "adj"
+     },
+     {
+      "key": "sex",
+      "value": "XY"
+     }
+    ],
+    [
+     {
+      "key": "gen_anc",
+      "value": "nfe"
+     },
+     {
+      "key": "group",
+      "value": "adj"
+     },
+     {
+      "key": "sex",
+      "value": "XX"
+     }
+    ],
+    [
+     {
+      "key": "gen_anc",
+      "value": "fin"
+     },
+     {
+      "key": "group",
+      "value": "adj"
+     },
+     {
+      "key": "sex",
+      "value": "XX"
+     }
+    ],
+    [
+     {
+      "key": "gen_anc",
+      "value": "mid"
+     },
+     {
+      "key": "group",
+      "value": "adj"
+     },
+     {
+      "key": "sex",
+      "value": "XX"
+     }
+    ],
+    [
+     {
+      "key": "gen_anc",
+      "value": "remaining"
+     },
+     {
+      "key": "group",
+      "value": "adj"
+     },
+     {
+      "key": "sex",
+      "value": "XX"
+     }
+    ],
+    [
+     {
+      "key": "gen_anc",
+      "value": "ami"
+     },
+     {
+      "key": "group",
+      "value": "adj"
+     },
+     {
+      "key": "sex",
+      "value": "XX"
+     }
+    ],
+    [
+     {
+      "key": "gen_anc",
+      "value": "asj"
+     },
+     {
+      "key": "group",
+      "value": "adj"
+     },
+     {
+      "key": "sex",
+      "value": "XX"
+     }
+    ],
+    [
+     {
+      "key": "gen_anc",
+      "value": "afr"
+     },
+     {
+      "key": "group",
+      "value": "adj"
+     },
+     {
+      "key": "sex",
+      "value": "XX"
+     }
+    ],
+    [
+     {
+      "key": "gen_anc",
+      "value": "eas"
+     },
+     {
+      "key": "group",
+      "value": "adj"
+     },
+     {
+      "key": "sex",
+      "value": "XX"
+     }
+    ],
+    [
+     {
+      "key": "gen_anc",
+      "value": "sas"
+     },
+     {
+      "key": "group",
+      "value": "adj"
+     },
+     {
+      "key": "sex",
+      "value": "XX"
+     }
+    ],
+    [
+     {
+      "key": "gen_anc",
+      "value": "amr"
+     },
+     {
+      "key": "group",
+      "value": "adj"
+     },
+     {
+      "key": "sex",
+      "value": "XX"
+     }
+    ],
+    [
+     {
+      "key": "gen_anc",
+      "value": "nfe"
+     },
+     {
+      "key": "group",
+      "value": "adj"
+     },
+     {
+      "key": "sex",
+      "value": "XY"
+     }
+    ],
+    [
+     {
+      "key": "gen_anc",
+      "value": "fin"
+     },
+     {
+      "key": "group",
+      "value": "adj"
+     },
+     {
+      "key": "sex",
+      "value": "XY"
+     }
+    ],
+    [
+     {
+      "key": "gen_anc",
+      "value": "mid"
+     },
+     {
+      "key": "group",
+      "value": "adj"
+     },
+     {
+      "key": "sex",
+      "value": "XY"
+     }
+    ],
+    [
+     {
+      "key": "gen_anc",
+      "value": "remaining"
+     },
+     {
+      "key": "group",
+      "value": "adj"
+     },
+     {
+      "key": "sex",
+      "value": "XY"
+     }
+    ],
+    [
+     {
+      "key": "gen_anc",
+      "value": "ami"
+     },
+     {
+      "key": "group",
+      "value": "adj"
+     },
+     {
+      "key": "sex",
+      "value": "XY"
+     }
+    ],
+    [
+     {
+      "key": "gen_anc",
+      "value": "asj"
+     },
+     {
+      "key": "group",
+      "value": "adj"
+     },
+     {
+      "key": "sex",
+      "value": "XY"
+     }
+    ],
+    [
+     {
+      "key": "gen_anc",
+      "value": "afr"
+     },
+     {
+      "key": "group",
+      "value": "adj"
+     },
+     {
+      "key": "sex",
+      "value": "XY"
+     }
+    ],
+    [
+     {
+      "key": "gen_anc",
+      "value": "eas"
+     },
+     {
+      "key": "group",
+      "value": "adj"
+     },
+     {
+      "key": "sex",
+      "value": "XY"
+     }
+    ],
+    [
+     {
+      "key": "gen_anc",
+      "value": "sas"
+     },
+     {
+      "key": "group",
+      "value": "adj"
+     },
+     {
+      "key": "sex",
+      "value": "XY"
+     }
+    ],
+    [
+     {
+      "key": "gen_anc",
+      "value": "amr"
+     },
+     {
+      "key": "group",
+      "value": "adj"
+     },
+     {
+      "key": "sex",
+      "value": "XY"
+     }
+    ]
+   ],
+   "freq_index_dict": [
+    {
+     "key": "XX_adj",
+     "value": 12
+    },
+    {
+     "key": "XY_adj",
+     "value": 13
+    },
+    {
+     "key": "adj",
+     "value": 0
+    },
+    {
+     "key": "afr_XX_adj",
+     "value": 20
+    },
+    {
+     "key": "afr_XY_adj",
+     "value": 30
+    },
+    {
+     "key": "afr_adj",
+     "value": 8
+    },
+    {
+     "key": "ami_XX_adj",
+     "value": 18
+    },
+    {
+     "key": "ami_XY_adj",
+     "value": 28
+    },
+    {
+     "key": "ami_adj",
+     "value": 6
+    },
+    {
+     "key": "amr_XX_adj",
+     "value": 23
+    },
+    {
+     "key": "amr_XY_adj",
+     "value": 33
+    },
+    {
+     "key": "amr_adj",
+     "value": 11
+    },
+    {
+     "key": "asj_XX_adj",
+     "value": 19
+    },
+    {
+     "key": "asj_XY_adj",
+     "value": 29
+    },
+    {
+     "key": "asj_adj",
+     "value": 7
+    },
+    {
+     "key": "eas_XX_adj",
+     "value": 21
+    },
+    {
+     "key": "eas_XY_adj",
+     "value": 31
+    },
+    {
+     "key": "eas_adj",
+     "value": 9
+    },
+    {
+     "key": "fin_XX_adj",
+     "value": 15
+    },
+    {
+     "key": "fin_XY_adj",
+     "value": 25
+    },
+    {
+     "key": "fin_adj",
+     "value": 3
+    },
+    {
+     "key": "mid_XX_adj",
+     "value": 16
+    },
+    {
+     "key": "mid_XY_adj",
+     "value": 26
+    },
+    {
+     "key": "mid_adj",
+     "value": 4
+    },
+    {
+     "key": "nfe_XX_adj",
+     "value": 14
+    },
+    {
+     "key": "nfe_XY_adj",
+     "value": 24
+    },
+    {
+     "key": "nfe_adj",
+     "value": 2
+    },
+    {
+     "key": "raw",
+     "value": 1
+    },
+    {
+     "key": "remaining_XX_adj",
+     "value": 17
+    },
+    {
+     "key": "remaining_XY_adj",
+     "value": 27
+    },
+    {
+     "key": "remaining_adj",
+     "value": 5
+    },
+    {
+     "key": "sas_XX_adj",
+     "value": 22
+    },
+    {
+     "key": "sas_XY_adj",
+     "value": 32
+    },
+    {
+     "key": "sas_adj",
+     "value": 10
+    }
+   ],
+   "freq_meta_sample_count": [
+    76215,
+    76215,
+    34025,
+    5316,
+    147,
+    1058,
+    456,
+    1736,
+    20805,
+    2598,
+    2417,
+    7657,
+    38942,
+    37273,
+    19683,
+    1287,
+    72,
+    525,
+    235,
+    934,
+    11094,
+    1136,
+    577,
+    3399,
+    14342,
+    4029,
+    75,
+    533,
+    221,
+    802,
+    9711,
+    1462,
+    1840,
+    4258
+   ],
+   "faf_meta": [
+    [
+     {
+      "key": "group",
+      "value": "adj"
+     }
+    ],
+    [
+     {
+      "key": "gen_anc",
+      "value": "nfe"
+     },
+     {
+      "key": "group",
+      "value": "adj"
+     }
+    ],
+    [
+     {
+      "key": "gen_anc",
+      "value": "afr"
+     },
+     {
+      "key": "group",
+      "value": "adj"
+     }
+    ],
+    [
+     {
+      "key": "gen_anc",
+      "value": "eas"
+     },
+     {
+      "key": "group",
+      "value": "adj"
+     }
+    ],
+    [
+     {
+      "key": "gen_anc",
+      "value": "sas"
+     },
+     {
+      "key": "group",
+      "value": "adj"
+     }
+    ],
+    [
+     {
+      "key": "gen_anc",
+      "value": "amr"
+     },
+     {
+      "key": "group",
+      "value": "adj"
+     }
+    ],
+    [
+     {
+      "key": "group",
+      "value": "adj"
+     },
+     {
+      "key": "sex",
+      "value": "XX"
+     }
+    ],
+    [
+     {
+      "key": "group",
+      "value": "adj"
+     },
+     {
+      "key": "sex",
+      "value": "XY"
+     }
+    ],
+    [
+     {
+      "key": "gen_anc",
+      "value": "nfe"
+     },
+     {
+      "key": "group",
+      "value": "adj"
+     },
+     {
+      "key": "sex",
+      "value": "XX"
+     }
+    ],
+    [
+     {
+      "key": "gen_anc",
+      "value": "afr"
+     },
+     {
+      "key": "group",
+      "value": "adj"
+     },
+     {
+      "key": "sex",
+      "value": "XX"
+     }
+    ],
+    [
+     {
+      "key": "gen_anc",
+      "value": "eas"
+     },
+     {
+      "key": "group",
+      "value": "adj"
+     },
+     {
+      "key": "sex",
+      "value": "XX"
+     }
+    ],
+    [
+     {
+      "key": "gen_anc",
+      "value": "sas"
+     },
+     {
+      "key": "group",
+      "value": "adj"
+     },
+     {
+      "key": "sex",
+      "value": "XX"
+     }
+    ],
+    [
+     {
+      "key": "gen_anc",
+      "value": "amr"
+     },
+     {
+      "key": "group",
+      "value": "adj"
+     },
+     {
+      "key": "sex",
+      "value": "XX"
+     }
+    ],
+    [
+     {
+      "key": "gen_anc",
+      "value": "nfe"
+     },
+     {
+      "key": "group",
+      "value": "adj"
+     },
+     {
+      "key": "sex",
+      "value": "XY"
+     }
+    ],
+    [
+     {
+      "key": "gen_anc",
+      "value": "afr"
+     },
+     {
+      "key": "group",
+      "value": "adj"
+     },
+     {
+      "key": "sex",
+      "value": "XY"
+     }
+    ],
+    [
+     {
+      "key": "gen_anc",
+      "value": "eas"
+     },
+     {
+      "key": "group",
+      "value": "adj"
+     },
+     {
+      "key": "sex",
+      "value": "XY"
+     }
+    ],
+    [
+     {
+      "key": "gen_anc",
+      "value": "sas"
+     },
+     {
+      "key": "group",
+      "value": "adj"
+     },
+     {
+      "key": "sex",
+      "value": "XY"
+     }
+    ],
+    [
+     {
+      "key": "gen_anc",
+      "value": "amr"
+     },
+     {
+      "key": "group",
+      "value": "adj"
+     },
+     {
+      "key": "sex",
+      "value": "XY"
+     }
+    ]
+   ],
+   "faf_index_dict": [
+    {
+     "key": "XX_adj",
+     "value": 6
+    },
+    {
+     "key": "XY_adj",
+     "value": 7
+    },
+    {
+     "key": "adj",
+     "value": 0
+    },
+    {
+     "key": "afr_XX_adj",
+     "value": 9
+    },
+    {
+     "key": "afr_XY_adj",
+     "value": 14
+    },
+    {
+     "key": "afr_adj",
+     "value": 2
+    },
+    {
+     "key": "amr_XX_adj",
+     "value": 12
+    },
+    {
+     "key": "amr_XY_adj",
+     "value": 17
+    },
+    {
+     "key": "amr_adj",
+     "value": 5
+    },
+    {
+     "key": "eas_XX_adj",
+     "value": 10
+    },
+    {
+     "key": "eas_XY_adj",
+     "value": 15
+    },
+    {
+     "key": "eas_adj",
+     "value": 3
+    },
+    {
+     "key": "nfe_XX_adj",
+     "value": 8
+    },
+    {
+     "key": "nfe_XY_adj",
+     "value": 13
+    },
+    {
+     "key": "nfe_adj",
+     "value": 1
+    },
+    {
+     "key": "sas_XX_adj",
+     "value": 11
+    },
+    {
+     "key": "sas_XY_adj",
+     "value": 16
+    },
+    {
+     "key": "sas_adj",
+     "value": 4
+    }
+   ],
+   "age_distribution": {
+    "bin_edges": [
+     30.0,
+     35.0,
+     40.0,
+     45.0,
+     50.0,
+     55.0,
+     60.0,
+     65.0,
+     70.0,
+     75.0,
+     80.0
+    ],
+    "bin_freq": [
+     1332,
+     1401,
+     1642,
+     2949,
+     4283,
+     3601,
+     3282,
+     2909,
+     1955,
+     1202
+    ],
+    "n_smaller": 3760,
+    "n_larger": 438
+   }
+  },
+  "joint_globals": {
+   "freq_meta": [
+    [
+     {
+      "key": "group",
+      "value": "adj"
+     }
+    ],
+    [
+     {
+      "key": "group",
+      "value": "raw"
+     }
+    ],
+    [
+     {
+      "key": "gen_anc",
+      "value": "nfe"
+     },
+     {
+      "key": "group",
+      "value": "adj"
+     }
+    ],
+    [
+     {
+      "key": "gen_anc",
+      "value": "fin"
+     },
+     {
+      "key": "group",
+      "value": "adj"
+     }
+    ],
+    [
+     {
+      "key": "gen_anc",
+      "value": "mid"
+     },
+     {
+      "key": "group",
+      "value": "adj"
+     }
+    ],
+    [
+     {
+      "key": "gen_anc",
+      "value": "remaining"
+     },
+     {
+      "key": "group",
+      "value": "adj"
+     }
+    ],
+    [
+     {
+      "key": "gen_anc",
+      "value": "ami"
+     },
+     {
+      "key": "group",
+      "value": "adj"
+     }
+    ],
+    [
+     {
+      "key": "gen_anc",
+      "value": "asj"
+     },
+     {
+      "key": "group",
+      "value": "adj"
+     }
+    ],
+    [
+     {
+      "key": "gen_anc",
+      "value": "afr"
+     },
+     {
+      "key": "group",
+      "value": "adj"
+     }
+    ],
+    [
+     {
+      "key": "gen_anc",
+      "value": "eas"
+     },
+     {
+      "key": "group",
+      "value": "adj"
+     }
+    ],
+    [
+     {
+      "key": "gen_anc",
+      "value": "sas"
+     },
+     {
+      "key": "group",
+      "value": "adj"
+     }
+    ],
+    [
+     {
+      "key": "gen_anc",
+      "value": "amr"
+     },
+     {
+      "key": "group",
+      "value": "adj"
+     }
+    ],
+    [
+     {
+      "key": "group",
+      "value": "adj"
+     },
+     {
+      "key": "sex",
+      "value": "XX"
+     }
+    ],
+    [
+     {
+      "key": "group",
+      "value": "adj"
+     },
+     {
+      "key": "sex",
+      "value": "XY"
+     }
+    ],
+    [
+     {
+      "key": "gen_anc",
+      "value": "nfe"
+     },
+     {
+      "key": "group",
+      "value": "adj"
+     },
+     {
+      "key": "sex",
+      "value": "XX"
+     }
+    ],
+    [
+     {
+      "key": "gen_anc",
+      "value": "fin"
+     },
+     {
+      "key": "group",
+      "value": "adj"
+     },
+     {
+      "key": "sex",
+      "value": "XX"
+     }
+    ],
+    [
+     {
+      "key": "gen_anc",
+      "value": "mid"
+     },
+     {
+      "key": "group",
+      "value": "adj"
+     },
+     {
+      "key": "sex",
+      "value": "XX"
+     }
+    ],
+    [
+     {
+      "key": "gen_anc",
+      "value": "remaining"
+     },
+     {
+      "key": "group",
+      "value": "adj"
+     },
+     {
+      "key": "sex",
+      "value": "XX"
+     }
+    ],
+    [
+     {
+      "key": "gen_anc",
+      "value": "ami"
+     },
+     {
+      "key": "group",
+      "value": "adj"
+     },
+     {
+      "key": "sex",
+      "value": "XX"
+     }
+    ],
+    [
+     {
+      "key": "gen_anc",
+      "value": "asj"
+     },
+     {
+      "key": "group",
+      "value": "adj"
+     },
+     {
+      "key": "sex",
+      "value": "XX"
+     }
+    ],
+    [
+     {
+      "key": "gen_anc",
+      "value": "afr"
+     },
+     {
+      "key": "group",
+      "value": "adj"
+     },
+     {
+      "key": "sex",
+      "value": "XX"
+     }
+    ],
+    [
+     {
+      "key": "gen_anc",
+      "value": "eas"
+     },
+     {
+      "key": "group",
+      "value": "adj"
+     },
+     {
+      "key": "sex",
+      "value": "XX"
+     }
+    ],
+    [
+     {
+      "key": "gen_anc",
+      "value": "sas"
+     },
+     {
+      "key": "group",
+      "value": "adj"
+     },
+     {
+      "key": "sex",
+      "value": "XX"
+     }
+    ],
+    [
+     {
+      "key": "gen_anc",
+      "value": "amr"
+     },
+     {
+      "key": "group",
+      "value": "adj"
+     },
+     {
+      "key": "sex",
+      "value": "XX"
+     }
+    ],
+    [
+     {
+      "key": "gen_anc",
+      "value": "nfe"
+     },
+     {
+      "key": "group",
+      "value": "adj"
+     },
+     {
+      "key": "sex",
+      "value": "XY"
+     }
+    ],
+    [
+     {
+      "key": "gen_anc",
+      "value": "fin"
+     },
+     {
+      "key": "group",
+      "value": "adj"
+     },
+     {
+      "key": "sex",
+      "value": "XY"
+     }
+    ],
+    [
+     {
+      "key": "gen_anc",
+      "value": "mid"
+     },
+     {
+      "key": "group",
+      "value": "adj"
+     },
+     {
+      "key": "sex",
+      "value": "XY"
+     }
+    ],
+    [
+     {
+      "key": "gen_anc",
+      "value": "remaining"
+     },
+     {
+      "key": "group",
+      "value": "adj"
+     },
+     {
+      "key": "sex",
+      "value": "XY"
+     }
+    ],
+    [
+     {
+      "key": "gen_anc",
+      "value": "ami"
+     },
+     {
+      "key": "group",
+      "value": "adj"
+     },
+     {
+      "key": "sex",
+      "value": "XY"
+     }
+    ],
+    [
+     {
+      "key": "gen_anc",
+      "value": "asj"
+     },
+     {
+      "key": "group",
+      "value": "adj"
+     },
+     {
+      "key": "sex",
+      "value": "XY"
+     }
+    ],
+    [
+     {
+      "key": "gen_anc",
+      "value": "afr"
+     },
+     {
+      "key": "group",
+      "value": "adj"
+     },
+     {
+      "key": "sex",
+      "value": "XY"
+     }
+    ],
+    [
+     {
+      "key": "gen_anc",
+      "value": "eas"
+     },
+     {
+      "key": "group",
+      "value": "adj"
+     },
+     {
+      "key": "sex",
+      "value": "XY"
+     }
+    ],
+    [
+     {
+      "key": "gen_anc",
+      "value": "sas"
+     },
+     {
+      "key": "group",
+      "value": "adj"
+     },
+     {
+      "key": "sex",
+      "value": "XY"
+     }
+    ],
+    [
+     {
+      "key": "gen_anc",
+      "value": "amr"
+     },
+     {
+      "key": "group",
+      "value": "adj"
+     },
+     {
+      "key": "sex",
+      "value": "XY"
+     }
+    ]
+   ],
+   "freq_index_dict": [
+    {
+     "key": "XX_adj",
+     "value": 12
+    },
+    {
+     "key": "XY_adj",
+     "value": 13
+    },
+    {
+     "key": "adj",
+     "value": 0
+    },
+    {
+     "key": "afr_XX_adj",
+     "value": 20
+    },
+    {
+     "key": "afr_XY_adj",
+     "value": 30
+    },
+    {
+     "key": "afr_adj",
+     "value": 8
+    },
+    {
+     "key": "ami_XX_adj",
+     "value": 18
+    },
+    {
+     "key": "ami_XY_adj",
+     "value": 28
+    },
+    {
+     "key": "ami_adj",
+     "value": 6
+    },
+    {
+     "key": "amr_XX_adj",
+     "value": 23
+    },
+    {
+     "key": "amr_XY_adj",
+     "value": 33
+    },
+    {
+     "key": "amr_adj",
+     "value": 11
+    },
+    {
+     "key": "asj_XX_adj",
+     "value": 19
+    },
+    {
+     "key": "asj_XY_adj",
+     "value": 29
+    },
+    {
+     "key": "asj_adj",
+     "value": 7
+    },
+    {
+     "key": "eas_XX_adj",
+     "value": 21
+    },
+    {
+     "key": "eas_XY_adj",
+     "value": 31
+    },
+    {
+     "key": "eas_adj",
+     "value": 9
+    },
+    {
+     "key": "fin_XX_adj",
+     "value": 15
+    },
+    {
+     "key": "fin_XY_adj",
+     "value": 25
+    },
+    {
+     "key": "fin_adj",
+     "value": 3
+    },
+    {
+     "key": "mid_XX_adj",
+     "value": 16
+    },
+    {
+     "key": "mid_XY_adj",
+     "value": 26
+    },
+    {
+     "key": "mid_adj",
+     "value": 4
+    },
+    {
+     "key": "nfe_XX_adj",
+     "value": 14
+    },
+    {
+     "key": "nfe_XY_adj",
+     "value": 24
+    },
+    {
+     "key": "nfe_adj",
+     "value": 2
+    },
+    {
+     "key": "raw",
+     "value": 1
+    },
+    {
+     "key": "remaining_XX_adj",
+     "value": 17
+    },
+    {
+     "key": "remaining_XY_adj",
+     "value": 27
+    },
+    {
+     "key": "remaining_adj",
+     "value": 5
+    },
+    {
+     "key": "sas_XX_adj",
+     "value": 22
+    },
+    {
+     "key": "sas_XY_adj",
+     "value": 32
+    },
+    {
+     "key": "sas_adj",
+     "value": 10
+    }
+   ],
+   "faf_meta": [
+    [
+     {
+      "key": "group",
+      "value": "adj"
+     }
+    ],
+    [
+     {
+      "key": "gen_anc",
+      "value": "nfe"
+     },
+     {
+      "key": "group",
+      "value": "adj"
+     }
+    ],
+    [
+     {
+      "key": "gen_anc",
+      "value": "mid"
+     },
+     {
+      "key": "group",
+      "value": "adj"
+     }
+    ],
+    [
+     {
+      "key": "gen_anc",
+      "value": "afr"
+     },
+     {
+      "key": "group",
+      "value": "adj"
+     }
+    ],
+    [
+     {
+      "key": "gen_anc",
+      "value": "eas"
+     },
+     {
+      "key": "group",
+      "value": "adj"
+     }
+    ],
+    [
+     {
+      "key": "gen_anc",
+      "value": "sas"
+     },
+     {
+      "key": "group",
+      "value": "adj"
+     }
+    ],
+    [
+     {
+      "key": "gen_anc",
+      "value": "amr"
+     },
+     {
+      "key": "group",
+      "value": "adj"
+     }
+    ],
+    [
+     {
+      "key": "group",
+      "value": "adj"
+     },
+     {
+      "key": "sex",
+      "value": "XX"
+     }
+    ],
+    [
+     {
+      "key": "group",
+      "value": "adj"
+     },
+     {
+      "key": "sex",
+      "value": "XY"
+     }
+    ],
+    [
+     {
+      "key": "gen_anc",
+      "value": "nfe"
+     },
+     {
+      "key": "group",
+      "value": "adj"
+     },
+     {
+      "key": "sex",
+      "value": "XX"
+     }
+    ],
+    [
+     {
+      "key": "gen_anc",
+      "value": "mid"
+     },
+     {
+      "key": "group",
+      "value": "adj"
+     },
+     {
+      "key": "sex",
+      "value": "XX"
+     }
+    ],
+    [
+     {
+      "key": "gen_anc",
+      "value": "afr"
+     },
+     {
+      "key": "group",
+      "value": "adj"
+     },
+     {
+      "key": "sex",
+      "value": "XX"
+     }
+    ],
+    [
+     {
+      "key": "gen_anc",
+      "value": "eas"
+     },
+     {
+      "key": "group",
+      "value": "adj"
+     },
+     {
+      "key": "sex",
+      "value": "XX"
+     }
+    ],
+    [
+     {
+      "key": "gen_anc",
+      "value": "sas"
+     },
+     {
+      "key": "group",
+      "value": "adj"
+     },
+     {
+      "key": "sex",
+      "value": "XX"
+     }
+    ],
+    [
+     {
+      "key": "gen_anc",
+      "value": "amr"
+     },
+     {
+      "key": "group",
+      "value": "adj"
+     },
+     {
+      "key": "sex",
+      "value": "XX"
+     }
+    ],
+    [
+     {
+      "key": "gen_anc",
+      "value": "nfe"
+     },
+     {
+      "key": "group",
+      "value": "adj"
+     },
+     {
+      "key": "sex",
+      "value": "XY"
+     }
+    ],
+    [
+     {
+      "key": "gen_anc",
+      "value": "mid"
+     },
+     {
+      "key": "group",
+      "value": "adj"
+     },
+     {
+      "key": "sex",
+      "value": "XY"
+     }
+    ],
+    [
+     {
+      "key": "gen_anc",
+      "value": "afr"
+     },
+     {
+      "key": "group",
+      "value": "adj"
+     },
+     {
+      "key": "sex",
+      "value": "XY"
+     }
+    ],
+    [
+     {
+      "key": "gen_anc",
+      "value": "eas"
+     },
+     {
+      "key": "group",
+      "value": "adj"
+     },
+     {
+      "key": "sex",
+      "value": "XY"
+     }
+    ],
+    [
+     {
+      "key": "gen_anc",
+      "value": "sas"
+     },
+     {
+      "key": "group",
+      "value": "adj"
+     },
+     {
+      "key": "sex",
+      "value": "XY"
+     }
+    ],
+    [
+     {
+      "key": "gen_anc",
+      "value": "amr"
+     },
+     {
+      "key": "group",
+      "value": "adj"
+     },
+     {
+      "key": "sex",
+      "value": "XY"
+     }
+    ]
+   ],
+   "faf_index_dict": [
+    {
+     "key": "XX_adj",
+     "value": 7
+    },
+    {
+     "key": "XY_adj",
+     "value": 8
+    },
+    {
+     "key": "adj",
+     "value": 0
+    },
+    {
+     "key": "afr_XX_adj",
+     "value": 11
+    },
+    {
+     "key": "afr_XY_adj",
+     "value": 17
+    },
+    {
+     "key": "afr_adj",
+     "value": 3
+    },
+    {
+     "key": "amr_XX_adj",
+     "value": 14
+    },
+    {
+     "key": "amr_XY_adj",
+     "value": 20
+    },
+    {
+     "key": "amr_adj",
+     "value": 6
+    },
+    {
+     "key": "eas_XX_adj",
+     "value": 12
+    },
+    {
+     "key": "eas_XY_adj",
+     "value": 18
+    },
+    {
+     "key": "eas_adj",
+     "value": 4
+    },
+    {
+     "key": "mid_XX_adj",
+     "value": 10
+    },
+    {
+     "key": "mid_XY_adj",
+     "value": 16
+    },
+    {
+     "key": "mid_adj",
+     "value": 2
+    },
+    {
+     "key": "nfe_XX_adj",
+     "value": 9
+    },
+    {
+     "key": "nfe_XY_adj",
+     "value": 15
+    },
+    {
+     "key": "nfe_adj",
+     "value": 1
+    },
+    {
+     "key": "sas_XX_adj",
+     "value": 13
+    },
+    {
+     "key": "sas_XY_adj",
+     "value": 19
+    },
+    {
+     "key": "sas_adj",
+     "value": 5
+    }
+   ],
+   "freq_meta_sample_count": [
+    807162,
+    807162,
+    590031,
+    32026,
+    3031,
+    31256,
+    456,
+    14804,
+    37545,
+    22448,
+    45546,
+    30019,
+    406265,
+    400897,
+    305827,
+    15111,
+    1325,
+    16425,
+    235,
+    7252,
+    20757,
+    11492,
+    11597,
+    16244,
+    284204,
+    16915,
+    1706,
+    14831,
+    221,
+    7552,
+    16788,
+    10956,
+    33949,
+    13775
+   ],
+   "age_distribution": {
+    "bin_edges": [
+     30.0,
+     35.0,
+     40.0,
+     45.0,
+     50.0,
+     55.0,
+     60.0,
+     65.0,
+     70.0,
+     75.0,
+     80.0
+    ],
+    "bin_freq": [
+     4669,
+     5207,
+     48016,
+     63811,
+     75306,
+     86629,
+     111640,
+     86238,
+     8247,
+     4016
+    ],
+    "n_smaller": 9652,
+    "n_larger": 2388
+   }
+  }
+ }
+}

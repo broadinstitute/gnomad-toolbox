@@ -103,3 +103,6 @@ ENV/
 *.gz
 *.bgz
 *.tsv
+# ...except the small public schema files used by tests.
+!tests/fixtures/**/*.gz
+
