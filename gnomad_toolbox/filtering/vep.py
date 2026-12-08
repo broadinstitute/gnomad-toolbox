@@ -175,7 +175,7 @@ def filter_to_high_confidence_loftee(
         synonymous=False,
         canonical=canonical_only,
         mane_select=mane_select_only,
-        genes=[gene_symbol],
+        genes=[gene_symbol] if gene_symbol else None,
         match_by_gene_symbol=True,
         loftee_labels=["HC"],
         no_lof_flags=no_lof_flags,
