@@ -1,0 +1,141 @@
+{
+  "description": "gnomAD questions with verified answers. Expected values come from gnomad-toolbox code run on the public release Hail Tables (the code is named in how_verified) or from public release files. evals/run_claude_eval.py asks Claude the same questions with and without the gnomad-toolbox MCP server.",
+  "answer_format": "End the reply with one line: 'ANSWER: <value>'. Numbers as decimals or integers; lists comma-separated; yes/no as 'yes' or 'no'.",
+  "questions": [
+    {
+      "id": "v1_joint_af",
+      "category": "variant",
+      "question": "In gnomAD v4 (GRCh38), what is the joint (exome + genome) allele frequency of variant 1-55051215-G-GA?",
+      "answer": {"type": "number", "value": 0.0020142, "rel_tol": 0.02},
+      "expected_display": "0.00201 (AC 919 / AN 456,260, joint v4.1, adj)",
+      "how_verified": "gnomad-toolbox, run live on the public bucket on 2026-12-07: lookup_variant recipe, i.e. get_single_variant('chr1-55051215-G-GA', data_type='joint', version='4.1') and ht.joint.freq[ht.joint_globals.freq_index_dict['adj']]: AC 919 / AN 456,260 = 0.0020142.",
+      "verification": "toolbox_live"
+    },
+    {
+      "id": "v2_top_ancestry",
+      "category": "variant",
+      "question": "In gnomAD v4 joint (exome + genome) data, which genetic ancestry group has the highest allele frequency for variant 1-55051215-G-GA? Give the gnomAD group code.",
+      "answer": {"type": "keywords", "all": ["afr"], "none": ["nfe", "amr", "eas", "sas", "mid", "fin", "asj"]},
+      "expected_display": "afr (African/African-American), AF 0.0165 (826 / 50,194)",
+      "how_verified": "gnomad-toolbox, run live on the public bucket on 2026-12-07: lookup_variant(..., data_types=['joint'], ancestry=True), i.e. ht.joint.freq[ht.joint_globals.freq_index_dict[f'{g}_adj']] per group: afr 826 / 50,194 = 0.01646 is highest (next mid 0.00163, remaining 0.00159).",
+      "verification": "toolbox_live"
+    },
+    {
+      "id": "v3_exome_qc",
+      "category": "variant",
+      "question": "Does variant 1-55052214-G-T pass variant QC (no filters) in the gnomAD v4.1.1 exomes? Answer yes or no.",
+      "answer": {"type": "yesno", "value": "no"},
+      "expected_display": "no: exomes carry the AC0 filter (adj AC 0 of AN 1,455,484); genomes PASS (AC 2)",
+      "how_verified": "gnomad-toolbox, run live on the public bucket on 2026-12-07: get_single_variant('chr1-55052214-G-T', data_type='exomes', version='4.1.1') has filters ['AC0'] (adj AC 0 / AN 1,455,484); in genomes v4.1.1 filters are [] (AC 2 / AN 152,152).",
+      "verification": "toolbox_live"
+    },
+    {
+      "id": "v4_cmh_p_value",
+      "category": "variant",
+      "question": "In the gnomAD v4 joint (exome + genome) table, what is the Cochran-Mantel-Haenszel test p-value comparing the exome and genome allele frequencies of variant 1-55039847-G-A?",
+      "answer": {"type": "number", "value": 7.813e-06, "rel_tol": 0.02},
+      "expected_display": "7.81e-6 (freq_comparison_stats.cochran_mantel_haenszel_test.p_value; below 0.001, so the browser flags discrepant frequencies)",
+      "how_verified": "gnomad-toolbox, run live on the public bucket on 2026-12-07: get_single_variant('chr1-55039847-G-A', data_type='joint', version='4.1'); ht.freq_comparison_stats.cochran_mantel_haenszel_test.p_value = 7.81311e-06 (stat_union p-value is the same). The variant is the CMH-flagged example in gnomad-browser help/topics/combined-freq-stats.md.",
+      "verification": "toolbox_live"
+    },
+    {
+      "id": "v5_joint_grpmax_faf",
+      "category": "variant",
+      "question": "What is the joint grpmax filtering allele frequency (FAF95) of gnomAD v4 variant 1-55051215-G-GA?",
+      "answer": {"type": "number", "value": 0.015525, "rel_tol": 0.03},
+      "expected_display": "0.0155 (afr)",
+      "how_verified": "gnomad-toolbox, run live on the public bucket on 2026-12-07: get_single_variant('chr1-55051215-G-GA', data_type='joint', version='4.1'); ht.joint.fafmax.faf95_max = 0.01552492, faf95_max_gen_anc afr.",
+      "verification": "toolbox_live"
+    },
+    {
+      "id": "g1_pcsk9_loeuf",
+      "category": "gene",
+      "question": "What is the LOEUF score of PCSK9 in gnomAD v4.1.1 constraint (MANE Select transcript)?",
+      "answer": {"type": "number", "value": 1.1441, "abs_tol": 0.006},
+      "expected_display": "1.144 (ENST00000302118, lof.oe_ci.upper)",
+      "how_verified": "Released gnomad.v4.1.1.constraint_metrics.tsv row for ENST00000302118 (public bucket, read by byte range): lof.oe_ci.upper = 1.1441. gnomad-toolbox, run live on the public bucket on 2026-12-07: get_gene_constraint('PCSK9', version='4.1.1') gives 1.1441346736692857.",
+      "verification": "public_release_file"
+    },
+    {
+      "id": "g2_drd2_pli",
+      "category": "gene",
+      "question": "What is the pLI of DRD2 in gnomAD v4.1.1 constraint?",
+      "answer": {"type": "number", "value": 0.9998, "abs_tol": 0.0005},
+      "expected_display": "0.9998",
+      "how_verified": "Released v4.1.1 constraint TSV row for ENST00000362072: lof.pLI = 9.9980e-01. gnomad-toolbox, run live on the public bucket on 2026-12-07: get_gene_constraint('DRD2', version='4.1.1') gives 0.9997961.",
+      "verification": "public_release_file"
+    },
+    {
+      "id": "g3_drd2_mis_z",
+      "category": "gene",
+      "question": "What is the missense Z-score of DRD2 in gnomAD v4.1.1 constraint?",
+      "answer": {"type": "number", "value": 3.5421, "abs_tol": 0.01},
+      "expected_display": "3.54",
+      "how_verified": "Released v4.1.1 constraint TSV row for ENST00000362072: mis.z_score = 3.5421. gnomad-toolbox, run live on the public bucket on 2026-12-07: get_gene_constraint('DRD2', version='4.1.1') gives 3.5420918.",
+      "verification": "public_release_file"
+    },
+    {
+      "id": "g4_pcsk9_rare_hc_plof",
+      "category": "gene",
+      "question": "In the gnomAD v4.1.1 exomes, how many variants in PCSK9 (its gene variant list: variants in or within 75 bp of its coding exons) pass QC, are LOFTEE high-confidence pLoF in a PCSK9 transcript, and have an exome allele frequency of at most 0.1%?",
+      "answer": {"type": "number", "value": 127, "abs_tol": 0},
+      "expected_display": "127 (exomes v4.1.1: filter_by_gene_symbol, filter_by_consequence_category(plof=True, pass_filters=True), filter_to_high_confidence_loftee(gene_symbol='PCSK9'), filter_by_max_af(0.001))",
+      "how_verified": "gnomad-toolbox, run live on the public bucket on 2026-12-07: the gene_variants recipe (gnomad-toolbox gene PCSK9 --plof --lof-hc --max-af 0.001) returns n_rows 127. The browser-defined count (joint AF, PASS in exomes or genomes) was 128 and is not what this question asks.",
+      "verification": "toolbox_live"
+    },
+    {
+      "id": "g5_drd2_mane",
+      "category": "gene",
+      "question": "What is the Ensembl ID of the MANE Select transcript of DRD2 used by gnomAD v4 (without version)?",
+      "answer": {"type": "keywords", "all": ["enst00000362072"], "none": []},
+      "expected_display": "ENST00000362072 (ENST00000362072.8 / NM_000795.4)",
+      "how_verified": "Released v4.1.1 constraint TSV marks ENST00000362072 as mane_select=true for DRD2. gnomad-toolbox, run live on the public bucket on 2026-12-07: get_gene_constraint('DRD2', version='4.1.1') returns that row with mane_select True and canonical True.",
+      "verification": "public_release_file"
+    },
+    {
+      "id": "s1_exome_samples",
+      "category": "dataset",
+      "question": "How many samples are in the gnomAD v4.1.1 exomes release (adj sample count)?",
+      "answer": {"type": "number", "value": 730947, "abs_tol": 0},
+      "expected_display": "730,947",
+      "how_verified": "freq_meta_sample_count for the adj group in the globals of gcp-public-data--gnomad/release/4.1.1/ht/exomes/gnomad.exomes.v4.1.1.sites.ht (decoded by dev/decode_hail_globals.py).",
+      "verification": "public_release_file"
+    },
+    {
+      "id": "s2_vep_gencode",
+      "category": "dataset",
+      "question": "Which Ensembl VEP version and GENCODE version annotate the gnomAD v4.1.1 variants shown on the gnomAD browser? Answer as 'VEP <n>, GENCODE v<n>'.",
+      "answer": {"type": "numbers_in_order", "values": [105, 39]},
+      "expected_display": "VEP 105, GENCODE v39 (MANE Select v0.95)",
+      "how_verified": "vep_globals in the v4.1.1 exome and genome HT globals (vep_version v105, gencode_version 'Release 39'); gnomad-browser browser/help/topics/vep.md.",
+      "verification": "public_release_file"
+    },
+    {
+      "id": "s3_joint_version",
+      "category": "dataset",
+      "question": "The gnomAD v4 browser shows exome, genome, and joint (combined) frequencies. Which gnomAD release version are the joint frequencies from?",
+      "answer": {"type": "number", "value": 4.1, "abs_tol": 0},
+      "expected_display": "4.1 (gnomad.joint.v4.1.sites.ht; exomes and genomes are v4.1.1)",
+      "how_verified": "gnomad-browser data pipeline (gnomad_v4_variants pipeline loads gnomad.joint.v4.1.sites.ht); gcp-public-data--gnomad release/4.1.1/ht/ contains only browser/, exomes/, and genomes/ (listed 2026-12-03); the joint HT globals source is release/4.1/ht/joint.",
+      "verification": "source_code"
+    },
+    {
+      "id": "s4_raw_index",
+      "category": "dataset",
+      "question": "In the gnomAD v4.1.1 exomes Hail Table, at which index of the 'freq' array are the raw (all genotypes) frequencies stored?",
+      "answer": {"type": "number", "value": 1, "abs_tol": 0},
+      "expected_display": "1 (freq_index_dict['raw'] == 1; index 0 is adj)",
+      "how_verified": "freq_index_dict in the decoded v4.1.1 exome HT globals.",
+      "verification": "public_release_file"
+    },
+    {
+      "id": "s5_genome_faf_groups",
+      "category": "dataset",
+      "question": "In the gnomAD v4.1.1 genomes, which genetic ancestry groups have a filtering allele frequency (and so can be the grpmax FAF group)? List gnomAD group codes.",
+      "answer": {"type": "keywords", "all": ["afr", "amr", "eas", "nfe", "sas"], "none": ["mid", "asj", "fin", "ami", "remaining"]},
+      "expected_display": "afr, amr, eas, nfe, sas",
+      "how_verified": "faf_meta / faf_index_dict in the decoded v4.1.1 genome HT globals (no mid, unlike exomes and joint).",
+      "verification": "public_release_file"
+    }
+  ]
+}
