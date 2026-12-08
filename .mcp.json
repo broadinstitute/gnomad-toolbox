@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "gnomad-toolbox": {
+      "type": "stdio",
+      "command": ".venv/bin/gnomad-toolbox-mcp",
+      "args": [],
+      "env": {
+        "GNOMAD_TOOLBOX_CACHE_DIR": ".cache/gnomad-toolbox"
+      }
+    }
+  }
+}

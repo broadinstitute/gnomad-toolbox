@@ -1,0 +1,130 @@
+"""Offline tests of the MCP server's tools (needs the mcp extra; no Java)."""
+
+import asyncio
+import re
+
+import hail as hl
+import pytest
+
+pytest.importorskip("mcp")
+
+from mcp.server.mcpserver.exceptions import ToolError  # noqa: E402
+
+from evals.hail_grade import table_type  # noqa: E402
+from gnomad_toolbox import mcp_server  # noqa: E402
+
+
+@pytest.fixture(autouse=True)
+def no_hail(monkeypatch):
+    """Fail if a test starts Hail; data tools are only called with code_only."""
+
+    def refuse(*args, **kwargs):
+        raise AssertionError("Hail was started")
+
+    monkeypatch.setattr("gnomad_toolbox.assistant.runner.init_hail", refuse)
+
+
+def test_instructions_require_code_and_filters() -> None:
+    """The instructions tell clients to show the code and the filters, never the API."""
+    text = mcp_server.server.instructions
+    assert "exact `code`" in text and "filters NOT" in text
+    assert "Nothing here uses\nthe gnomAD browser or its API" in text
+
+
+def test_instructions_carry_the_core_pitfalls() -> None:
+    """Clients that never load the skill still see the core Hail pitfalls."""
+    text = " ".join(mcp_server.server.instructions.split())
+    for pitfall in (
+        "Cannot combine expressions from different source objects",
+        "`ht.joint.freq` with `ht.joint_globals.freq_index_dict`",
+        "not `afr-XX-adj`",
+        "`mane_select` is a string",
+        "`ht.fafmax.gnomad.faf95_max`",
+        "do not filter on PASS",
+        "No row is not AF = 0",
+    ):
+        assert pitfall in text, pitfall
+
+
+def _has_path(ttype: hl.ttable, parts: list) -> bool:
+    """Whether a field path exists in a table's row or globals."""
+    for t in (ttype.row_type, ttype.global_type):
+        for part in parts:
+            if not isinstance(t, hl.tstruct) or part not in t:
+                break
+            t = t[part]
+        else:
+            return True
+    return False
+
+
+def test_instruction_field_paths_exist() -> None:
+    """Every `ht.<field>` path in the instructions exists in a release HT."""
+    types = [table_type(t) for t in ("exomes", "genomes", "joint")]
+    paths = {
+        p
+        for p in re.findall(r"\bht((?:\.\w+)+)", mcp_server.server.instructions)
+        if not hasattr(hl.Table, p.split(".")[1])  # Skip methods such as ht.filter.
+    }
+    assert len(paths) > 10
+    missing = [
+        p for p in paths if not any(_has_path(t, p[1:].split(".")) for t in types)
+    ]
+    assert not missing, missing
+
+
+def test_tools_are_registered() -> None:
+    """The seven tools are registered read-only, with descriptions."""
+    tools = {t.name: t for t in asyncio.run(mcp_server.server.list_tools())}
+    assert set(tools) == {
+        "lookup_variant",
+        "gene_variants",
+        "gene_constraint",
+        "run_toolbox_code",
+        "list_toolbox_functions",
+        "explain_field",
+        "describe_datasets",
+    }
+    for t in tools.values():
+        assert t.annotations.read_only_hint
+        assert t.description and not t.description.startswith(" ")
+    assert not tools["explain_field"].annotations.open_world_hint
+    assert tools["lookup_variant"].annotations.open_world_hint
+
+
+def test_code_only_returns_code_steps_and_filters() -> None:
+    """code_only returns the recipe without running it."""
+    out = mcp_server.gene_variants(
+        "PCSK9", categories=["plof"], lof_hc=True, max_af=0.001, code_only=True
+    )
+    assert "filter_to_high_confidence_loftee(" in out["code"]
+    assert out["steps"] and out["filters_applied"] and out["filters_not_applied"]
+    assert "present_as" in out and "answer" not in out
+    out = mcp_server.lookup_variant("1-55051215-G-GA", ["joint"], code_only=True)
+    assert 'data_type="joint", version="4.1"' in out["code"]
+
+
+def test_bad_input_is_a_tool_error() -> None:
+    """Invalid variants and genes become tool errors."""
+    with pytest.raises(ToolError, match="not a variant ID"):
+        mcp_server.lookup_variant("rs11591147")
+    with pytest.raises(ToolError, match="not a gene symbol"):
+        mcp_server.gene_constraint("PCSK9; import os")
+
+
+def test_run_toolbox_code_refuses_without_hail() -> None:
+    """Rejected code comes back with the reason, without starting Hail."""
+    out = mcp_server.run_toolbox_code("import os\nresult = os.getcwd()")
+    assert not out["ok"] and out["error"].startswith("rejected: import of 'os'")
+
+
+def test_reference_tools() -> None:
+    """Function listing, field docs, and dataset description work offline."""
+    (f,) = mcp_server.list_toolbox_functions("filter_by_max_af")
+    assert (
+        f["import"] == "from gnomad_toolbox.filtering.frequency import filter_by_max_af"
+    )
+    with pytest.raises(ToolError):
+        mcp_server.list_toolbox_functions("nope")
+    assert mcp_server.explain_field("LOEUF")["found"]
+    assert "4.1.1" in mcp_server.describe_datasets()["toolbox_versions"]["variant"]

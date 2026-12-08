@@ -1,0 +1,334 @@
+"""
+MCP server that answers gnomAD questions with gnomad-toolbox code (stdio transport).
+
+Requires the ``mcp`` extra (``pip install 'gnomad-toolbox[mcp]'``), Java 11, and the
+GCS connector (``gnomad-toolbox doctor`` checks them), or the container image
+(``podman run -i --rm gnomad-toolbox mcp``). Every data tool runs gnomad-toolbox
+functions on the public gnomAD release Hail Tables in a local Hail session (started
+on the first data call) and returns the answer with the exact code that ran, what
+each step does, the filters applied and not applied, and the tables read. Run with
+``gnomad-toolbox-mcp``.
+"""
+
+import inspect
+from dataclasses import asdict
+from typing import Any, Callable, Dict, List, Literal, Optional
+
+from mcp.server.mcpserver import MCPServer
+from mcp.server.mcpserver.exceptions import ToolError
+from mcp.types import ToolAnnotations
+
+from gnomad_toolbox.assistant import fields, functions, recipes
+from gnomad_toolbox.assistant.runner import run_code
+
+PRESENT = (
+    "Show `code` verbatim in a ```python block, then explain each step (`steps`), "
+    "list `filters_applied` and `filters_not_applied`, and name the data type and "
+    "gnomAD version. Quote numbers only from `answer`/`result`."
+)
+
+INSTRUCTIONS = f"""\
+Answer gnomAD questions by running gnomad-toolbox code on the public gnomAD release
+Hail Tables (gs://gcp-public-data--gnomad) in a local Hail session. Nothing here uses
+the gnomAD browser or its API.
+
+How to answer:
+- Prefer a recipe tool: lookup_variant (one variant: frequencies, filters, grpmax,
+  FAF, ancestry groups, transcripts), gene_variants (a gene's variants with
+  consequence, LOFTEE, PASS, and AF filters), gene_constraint (LOEUF, pLI, missense
+  Z, obs/exp).
+- Otherwise write toolbox code and run it with run_toolbox_code. Call
+  list_toolbox_functions for exact signatures and default filters, and explain_field
+  for every field the code reads. The code must assign `result`.
+- Every answer must contain: the answer with its data type (exomes, genomes, or
+  joint) and gnomAD version; the exact `code` from the tool result in a ```python
+  block, unchanged; what each step does; the filters applied and the filters NOT
+  applied (e.g. no PASS filter); and relevant caveats. {PRESENT}
+- Never quote gnomAD numbers from memory. If a tool fails, show the code and the
+  error instead of guessing.
+- Versions: exomes and genomes v4.1.1, joint (exome + genome) v4.1, constraint
+  v4.1.1, all GRCh38. Frequencies are adj (high-quality genotypes). Empty filters =
+  PASS. Use faf95 grpmax, not AF, for frequency-based filtering (ACMG BA1/BS1).
+- Data calls read the public bucket and take seconds to a minute; whole-genome scans
+  are too slow for a laptop (see describe_datasets for local limits).
+
+Pitfalls (check before writing code or answering; the gnomad-data skill has more):
+- Expressions belong to one table. After `ht = ht.filter(...)`, `annotate` or
+  `select`, rebuild expressions such as `fi = ht.freq_index_dict` or
+  `adj = ht.freq[...]` from the new `ht`. Otherwise Hail raises "Cannot combine
+  expressions from different source objects".
+- Index dict keys use underscores: `ht.freq_index_dict['afr_XX_adj']`, not
+  `afr-XX-adj`. `ami` exists only in genomes and joint.
+- Joint has no top-level `freq`, `filters` or `freq_index_dict`. Pair each struct
+  with its own index dict (the indices differ): `ht.joint.freq` with
+  `ht.joint_globals.freq_index_dict`, `ht.exomes.freq` with
+  `ht.exomes_globals.freq_index_dict`, `ht.genomes.freq` with
+  `ht.genomes_globals.freq_index_dict`; the same for `faf_index_dict`. QC filters
+  are `ht.exomes.filters` and `ht.genomes.filters`. get_ancestry_callstats,
+  filter_by_max_af, filter_by_consequence_category and get_variant_count_by_freq_bin
+  need a top-level `freq` or `vep` and fail on joint.
+- Nesting differs. Exomes: `ht.grpmax.gnomad`, `ht.fafmax.gnomad.faf95_max` (also a
+  `non_ukb` subset). Genomes: `ht.grpmax`, `ht.fafmax.faf95_max`. Joint:
+  `ht.joint.grpmax`, `ht.joint.fafmax.faf95_max`.
+- VEP `transcript_consequences`: `mane_select` is a string, missing unless MANE
+  Select (test with `hl.is_defined`); `canonical` is an int (1); `lof` is "HC",
+  "LC", "OS" or missing.
+- QC: get_single_variant and filter_by_gene_symbol do not filter on PASS;
+  filter_by_consequence_category keeps PASS only by default. A variant can PASS in
+  genomes and fail in exomes, and the joint AF still includes the failing data type.
+- filter_by_consequence_category keeps a variant if any transcript, in any gene, is
+  in the category. filter_to_high_confidence_loftee keeps HC in any transcript of
+  the gene; pass `mane_select_only=True` or `canonical_only=True` to require that
+  transcript.
+- No row is not AF = 0: check AN, the `outside_*_region` and `not_called_in_*`
+  region flags, the build (GRCh38), and the variant ID.
+"""
+
+server = MCPServer(name="gnomad-toolbox", instructions=INSTRUCTIONS)
+DataType = Literal["exomes", "genomes", "joint"]
+Category = Literal["plof", "missense", "synonymous", "other"]
+READ_ONLY = ToolAnnotations(
+    read_only_hint=True, idempotent_hint=True, open_world_hint=True
+)
+OFFLINE = ToolAnnotations(
+    read_only_hint=True, idempotent_hint=True, open_world_hint=False
+)
+
+
+def tool(annotations: ToolAnnotations) -> Callable[[Callable], Callable]:
+    """
+    Register a tool, using its cleaned-up docstring as the description.
+
+    :param annotations: MCP tool annotations.
+    :return: Decorator.
+    """
+
+    def register(fn: Callable) -> Callable:
+        server.add_tool(
+            fn, description=inspect.cleandoc(fn.__doc__), annotations=annotations
+        )
+        return fn
+
+    return register
+
+
+def _respond(build: Callable[[], recipes.Recipe], code_only: bool, limit: int):
+    """
+    Build a recipe and run it, or return only its code and explanation.
+
+    :param build: Function returning the recipe; ValueError means bad input.
+    :param code_only: Return the code without running it.
+    :param limit: Maximum rows returned per Table.
+    :return: Answer dictionary.
+    """
+    try:
+        recipe = build()
+    except ValueError as e:
+        raise ToolError(str(e)) from e
+    out = asdict(recipe) if code_only else recipes.answer(recipe, limit=limit)
+    return {**out, "present_as": PRESENT}
+
+
+@tool(READ_ONLY)
+def lookup_variant(
+    variant: str,
+    data_types: Optional[List[DataType]] = None,
+    ancestry: bool = False,
+    transcripts: bool = False,
+    code_only: bool = False,
+) -> Dict[str, Any]:
+    """
+    Look up one GRCh38 variant with gnomad-toolbox code (get_single_variant).
+
+    For each data type (exomes v4.1.1, genomes v4.1.1, joint exome + genome v4.1):
+    adj AC, AN, AF, homozygote and hemizygote counts, QC filters (empty = PASS;
+    joint has exomes_filters and genomes_filters), grpmax AF and group, faf95 grpmax
+    and group, region flags; exomes/genomes add the most severe consequence and rsID;
+    joint adds the exome-vs-genome CMH and stat_union p-values. No PASS filter is
+    applied. Returns the answer with the exact code, steps, filters, and caveats.
+
+    :param variant: Variant ID chrom-pos-ref-alt on GRCh38, e.g. "1-55051215-G-GA"
+        ("chr" prefix and ":" separators accepted). rsIDs are not accepted.
+    :param data_types: Any of "exomes", "genomes", "joint". Default: all three.
+    :param ancestry: Also return adj AC/AN/AF/homozygote count per genetic ancestry
+        group (afr, ami, amr, asj, eas, fin, mid, nfe, remaining, sas).
+    :param transcripts: Also return VEP 105 consequences per transcript with LOFTEE
+        (lof, lof_filter, lof_flags), MANE Select, canonical, and HGVS.
+    :param code_only: Return the code and explanation without running it.
+    :return: Dict with answer, code, steps, filters_applied, filters_not_applied,
+        caveats, source (tables read, versions), and toolbox_functions.
+    """
+    return _respond(
+        lambda: recipes.lookup_variant(
+            variant,
+            data_types=data_types or recipes.DATA_TYPES,
+            ancestry=ancestry,
+            transcripts=transcripts,
+        ),
+        code_only,
+        50,
+    )
+
+
+@tool(READ_ONLY)
+def gene_variants(
+    gene: str,
+    categories: Optional[List[Category]] = None,
+    lof_hc: bool = False,
+    mane_select_only: bool = False,
+    max_af: Optional[float] = None,
+    pass_only: bool = True,
+    data_type: Literal["exomes", "genomes"] = "exomes",
+    limit: int = 50,
+    code_only: bool = False,
+) -> Dict[str, Any]:
+    """
+    List a gene's variants with gnomad-toolbox code, as the browser gene page does.
+
+    Runs filter_by_gene_symbol (variants in or within 75 bp of the gene's CDS, else
+    UTR, else exons), then optionally filter_by_consequence_category,
+    filter_to_high_confidence_loftee, and filter_by_max_af. answer.n_rows is the
+    number of matching variants; rows holds the first `limit` with adj AC, AN, AF,
+    homozygote count, filters, and most severe consequence. Returns the exact code,
+    steps, and filters applied and not applied.
+
+    :param gene: GENCODE gene symbol, e.g. "PCSK9".
+    :param categories: Keep variants with a transcript consequence in any of "plof",
+        "missense" (missense, inframe indels, start/stop lost), "synonymous", "other".
+        Omit for all consequences.
+    :param lof_hc: Keep only variants LOFTEE calls high-confidence pLoF in an Ensembl
+        transcript of the gene.
+    :param mane_select_only: With lof_hc, require HC in the MANE Select transcript.
+    :param max_af: Keep variants with adj AF <= max_af in the chosen data type (e.g.
+        0.001); variants with AN = 0 are dropped.
+    :param pass_only: Keep only variants that pass QC in the chosen data type
+        (default True).
+    :param data_type: "exomes" (v4.1.1, default) or "genomes" (v4.1.1). The joint
+        table has no VEP annotations.
+    :param limit: Maximum rows returned (default 50); n_rows is always the total.
+    :param code_only: Return the code and explanation without running it.
+    :return: Dict with answer, code, steps, filters_applied, filters_not_applied,
+        caveats, source, and toolbox_functions.
+    """
+    chosen = set(categories or [])
+    return _respond(
+        lambda: recipes.gene_variants(
+            gene,
+            plof="plof" in chosen,
+            missense="missense" in chosen,
+            synonymous="synonymous" in chosen,
+            other="other" in chosen,
+            lof_hc=lof_hc,
+            mane_select_only=mane_select_only,
+            max_af=max_af,
+            pass_only=pass_only,
+            data_type=data_type,
+        ),
+        code_only,
+        limit,
+    )
+
+
+@tool(READ_ONLY)
+def gene_constraint(gene: str, code_only: bool = False) -> Dict[str, Any]:
+    """
+    Get a gene's constraint metrics with gnomad-toolbox code (get_gene_constraint).
+
+    Reads the gnomAD v4.1.1 constraint table and returns the Ensembl MANE Select and
+    canonical transcript rows: LOEUF (lof.oe_ci.upper; lower = more constrained) and
+    its percentile, pLI, pLoF/missense obs, exp, and o/e, missense and synonymous Z,
+    and constraint_flags (do not interpret flagged rows).
+
+    :param gene: GENCODE gene symbol, matched exactly, e.g. "PCSK9".
+    :param code_only: Return the code and explanation without running it.
+    :return: Dict with answer, code, steps, filters_applied, filters_not_applied,
+        caveats, source, and toolbox_functions.
+    """
+    return _respond(lambda: recipes.gene_constraint(gene), code_only, 50)
+
+
+@tool(READ_ONLY)
+def run_toolbox_code(code: str, limit: int = 50) -> Dict[str, Any]:
+    """
+    Run Python code that uses gnomad-toolbox functions in the local Hail session.
+
+    Use when no recipe fits (e.g. other fields, ancestry-specific filters, age
+    histograms, pext, counts by frequency bin on a filtered table). The code runs
+    exactly as given and must assign `result`: a Hail Table (returns n_rows and the
+    first `limit` rows), a Hail expression (evaluated), or a dict of these. Imports
+    are limited to hail, gnomad_toolbox, gnomad, math, collections, and typing;
+    writes, exports, and hl.init/hl.stop are refused. Call list_toolbox_functions
+    for signatures and explain_field for field paths first. Returns the code, result
+    or error, the tables read, and each toolbox function's default filters.
+
+    :param code: Python code with its imports, e.g. three lines: "from
+        gnomad_toolbox.filtering.variant import get_single_variant", "ht =
+        get_single_variant('chr1-55051215-G-GA', data_type='exomes',
+        version='4.1.1')", and "result = ht.select(ht.filters)".
+    :param limit: Maximum rows returned per Table (default 50).
+    :return: Dict with ok, code, result or error, toolbox_functions (with applies and
+        does_not_apply), tables_read, runtime_s, and cache.
+    """
+    return {**run_code(code, limit=limit), "present_as": PRESENT}
+
+
+@tool(OFFLINE)
+def list_toolbox_functions(name: Optional[str] = None) -> List[Dict[str, Any]]:
+    """
+    List gnomad-toolbox functions: import line, signature, docstring, and filters.
+
+    Each entry says what the function does, the filters it applies, and the filters
+    it does not apply by default (e.g. no PASS filter). Use before writing code for
+    run_toolbox_code. No data is read.
+
+    :param name: Optional function name to return only that function.
+    :return: List of dicts with name, import, signature, docstring, does, applies,
+        and does_not_apply.
+    """
+    funcs = functions.list_toolbox_functions()
+    if name:
+        funcs = [f for f in funcs if f["name"] == name]
+        if not funcs:
+            raise ToolError(f"no toolbox function named {name!r}")
+    return funcs
+
+
+@tool(OFFLINE)
+def explain_field(field: str) -> Dict[str, Any]:
+    """
+    Explain a gnomAD field: meaning, exact Hail expression, pitfalls, and sources.
+
+    Covers frequencies (adj/raw, freq, freq_index_dict, AC/AN/AF, homozygote and
+    hemizygote counts), genetic ancestry groups, grpmax, faf/fafmax, filters, joint
+    table structs and comparison tests, region flags, VEP/LOFTEE/MANE fields, in
+    silico predictors, constraint metrics, and version fields. Unknown names return
+    suggestions. No data is read.
+
+    :param field: Field name or alias, e.g. "faf95", "LOEUF", "freq_index_dict".
+    :return: Field documentation.
+    """
+    return fields.explain_field(field)
+
+
+@tool(OFFLINE)
+def describe_datasets() -> Dict[str, Any]:
+    """
+    Describe what the toolbox loads and how: versions, setup, and local limits.
+
+    Returns the dataset versions from gnomad_toolbox.load_data (variant, VEP,
+    GENCODE, constraint, coverage), release-table facts (genetic ancestry groups,
+    filtering-model cutoffs, sample counts), consequence categories, Java and GCS
+    connector setup, and what is too slow to run locally. No data is read.
+
+    :return: Dataset description.
+    """
+    return fields.describe_datasets()
+
+
+def main() -> None:
+    """Run the MCP server over stdio."""
+    server.run("stdio")
+
+
+if __name__ == "__main__":
+    main()
