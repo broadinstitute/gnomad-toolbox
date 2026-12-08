@@ -1,0 +1,491 @@
+# gnomad-toolbox for the AI era: prototype demo
+
+This prototype lets people and AI assistants ask gnomAD questions and get answers
+computed by gnomad-toolbox itself. It runs the toolbox's own functions (`load_data`,
+`filtering.*`, `analysis.*`) on the public release Hail Tables in a local Hail
+session. Nothing calls the gnomAD browser or its API.
+
+Every answer comes with:
+
+- the exact code that ran, which runs as-is in any Hail session that can read
+  `gs://gcp-public-data--gnomad`;
+- what each step does;
+- the filters applied and the filters **not** applied (e.g. "no PASS filter");
+- the tables read, the gnomAD versions, and caveats.
+
+It lives on the local branch `jg/ai-toolbox-prototype`, which merges PR 34 (v4.1.1).
+Nothing has been pushed or published. The earlier browser-API version is kept on
+`jg/ai-lite-prototype` (`498476d`) for reference.
+
+## What is in it
+
+| Piece | Where | What it does |
+|---|---|---|
+| Recipes | `gnomad_toolbox/assistant/recipes.py` | Render toolbox code for a variant lookup, a gene's variants, and gene constraint, with steps, filters applied/not applied, and caveats |
+| Code runner | `gnomad_toolbox/assistant/runner.py` | Runs code exactly as shown and returns the result, tables read, and each toolbox function's default filters; caches outputs on disk |
+| Session | `gnomad_toolbox/assistant/session.py` | One local Hail session reading the public bucket UNAUTHENTICATED |
+| Function catalogue | `gnomad_toolbox/assistant/functions.py` | Signature, docstring, and "applies / does not apply" notes for every public toolbox function |
+| Field docs | `gnomad_toolbox/assistant/fields.py` | `explain_field` and `describe_datasets` (versions taken from `load_data`) |
+| CLI | `gnomad-toolbox` | `variant`, `gene`, `constraint`, `run FILE`, `functions`, `explain`, `datasets` (text, or `--json`), `doctor`, `ui`; `--code-only` prints the code without Java |
+| Web page | `gnomad_toolbox/assistant/web.py`, `data/ui.html`; `docker/open-ui.sh` | `gnomad-toolbox ui` serves a local page (standard library only) with forms for the three recipes and a box for your own code. Each answer shows a table, the code, the steps, the filters applied and not applied, caveats, and the tables read, with links to the gnomAD browser. A History panel keeps each question and its code in the browser (`localStorage`), with "Download .py". Loopback only, a random token in the URL and on every API call, local `Host` only (no DNS rebinding), JSON only, and a per-page script nonce in the CSP. `docker/open-ui.sh` starts it in the image and opens the browser |
+| Setup checks | `gnomad_toolbox/assistant/environment.py`, `doctor.py` | Find the Java Spark will start and its version, and the Java each connector jar needs (from its class files). `init_hail` runs them first, so a missing Java fails with the fix instead of `JAVA_GATEWAY_EXITED`. `gnomad-toolbox doctor` adds the bucket, the cache, `spark-defaults.conf`, and an optional live read |
+| Container image | `Dockerfile`, `docker/` | Java 11, Hail 0.2.135, gcs-connector 3.1.24 (checksum-checked), anonymous reads, non-root user; all 141 Python dependencies pinned to the versions the tests ran with (`docker/lock.py`); `mcp` runs the server, anything else is a CLI command. Builds with Podman, Colima, Apple's `container`, or Docker (no BuildKit-only syntax), for the host CPU. Built here with Podman 6.2.1 (linux/arm64); `doctor --live` passes in the container |
+| MCP server | `gnomad-toolbox-mcp` | 7 tools: `lookup_variant`, `gene_variants`, `gene_constraint`, `run_toolbox_code`, `list_toolbox_functions`, `explain_field`, `describe_datasets`. Its instructions require the code and filters in every answer and list the core Hail pitfalls |
+| Skill | `.claude/skills/gnomad-data/SKILL.md` | Tool choice, required answer format, dataset table, 16 pitfalls, and a cheat-sheet of each function's default filters |
+| New toolbox functions | `filtering/constraint.py`, `filtering/frequency.py` | `get_gene_constraint` (MANE Select/canonical Ensembl rows) and `filter_by_max_af` |
+| Evals | `evals/` | 15 lookup questions (answers re-derived with the toolbox), 14 Hail code-writing tasks, and 17 held-out Hail tasks |
+
+## Setup (what this machine needed)
+
+1. **Java 11.** There is no system JDK here, and `~/.zshrc` points `JAVA_HOME` at a
+   missing `/opt/homebrew/opt/openjdk@11`. The prototype uses the JDK in the
+   `hail-134` conda env:
+
+   ```bash
+   export JAVA_HOME=$HOME/miniconda3/envs/hail-134/lib/jvm   # OpenJDK 11.0.23
+   ```
+
+2. **GCS connector.** The README's `curl -sSL https://broad.io/install-gcs-connector |
+   python3 - --auth-type UNAUTHENTICATED` now installs connector 4.0.12, which is
+   built for Java 17 (class file version 61) and fails on Java 11 (issue #36).
+   - Connector 3.1.24 works on Java 11. It is installed in
+     `.venv/lib/python3.11/site-packages/pyspark/jars`.
+   - `pyspark/conf/spark-defaults.conf` sets `spark.hadoop.fs.gs.auth.type
+     UNAUTHENTICATED`.
+   - `session.py` sets the same, so no Google credentials or projects are used.
+
+3. **Install.** `pip install -e '.[mcp]'` (already done in the worktree `.venv`).
+
+4. **Check.** `gnomad-toolbox doctor --live` passes here (live read of the exomes
+   globals in about 8 s). With `JAVA_HOME` unset it fails with "`/usr/bin/java
+   -version` failed: ... Unable to locate a Java Runtime" and the fix; with the
+   `~/.zshrc` value it says that `JAVA_HOME` has no `bin/java`.
+
+5. **Container image.** Podman 6.2.1 from Homebrew. The VM left from a 2025 install had
+   lost its disk (`vfkit exited unexpectedly`), so it was recreated with `podman
+   machine rm -f` and `podman machine init --memory 4096`. `podman build -t
+   gnomad-toolbox .` succeeded (annoy and hdbscan compiled for arm64), and `podman run
+   --rm -v gnomad-toolbox-cache:/cache gnomad-toolbox doctor --live` passes: it read
+   the exomes globals from the bucket in 7.2 s, with only the expected arm64 warning
+   about Hail's native library. In the container the three recipes (variant,
+   gene, constraint) returned answers identical to the local ones, all 485 values,
+   in 28, 65, and 9 s (locally 24, 49, and 9 s). `claude -p` with an MCP config
+   that starts the server through `podman run -i` answered a LOEUF question with
+   the code, steps, and filters. It was served from the cache that the CLI run had
+   left in the `gnomad-toolbox-cache` volume, which confirms that the volume persists
+   between containers. The Claude Code sandbox cannot drive Podman (it blocks
+   `~/.ssh/known_hosts` and writes to `~/.config/containers`), so these ran in a normal
+   terminal.
+
+For anyone else, the README's "Getting started" puts the container image first, then a
+local install checked by `gnomad-toolbox doctor`.
+
+## 5-minute demo script
+
+```bash
+cd gnomad-toolbox   # a checkout of this branch, installed in .venv
+export JAVA_HOME=$HOME/miniconda3/envs/hail-134/lib/jvm   # any Java 11; see Setup
+```
+
+**1. Code first, no Java.** Show what will run before running it:
+
+```bash
+.venv/bin/gnomad-toolbox constraint PCSK9 --code-only
+```
+
+```python
+from gnomad_toolbox.filtering.constraint import get_gene_constraint
+
+ht = get_gene_constraint("PCSK9", version="4.1.1")
+result = ht.select(
+    loeuf=ht.lof.oe_ci.upper,
+    loeuf_percentile=ht.lof.oe_ci.upper_bin_percentile,
+    pli=ht.lof.pLI,
+    ...
+)
+```
+
+It is followed by "What the code does", "Filters applied", "Filters not applied", and
+"Caveats".
+
+**2. A variant in all three tables** (about 50 s cold, instant when cached):
+
+```bash
+.venv/bin/gnomad-toolbox variant 1-55051215-G-GA --ancestry
+```
+
+| Table | AC / AN | AF | Hom | Filters | grpmax FAF95 |
+|---|---|---|---|---|---|
+| exomes v4.1.1 | 192 / 303,936 | 0.000632 | 2 | PASS | 0.0144 (afr) |
+| genomes v4.1.1 | 727 / 152,324 | 0.00477 | 9 | PASS | 0.0154 (afr) |
+| joint v4.1 | 919 / 456,260 | 0.00201 | 11 | PASS / PASS | 0.0155 (afr) |
+
+Things to point out:
+- The exome AN is low because the site is `outside_ukb_capture_region`; the region
+  flags are in the output.
+- The joint CMH p-value is 0.32.
+- The printed code reads `ht.joint.freq` with `ht.joint_globals.freq_index_dict`, so
+  the joint-table nesting is visible to the user.
+
+**3. A filtered gene list** (about 40 s):
+
+```bash
+.venv/bin/gnomad-toolbox gene PCSK9 --plof --lof-hc --max-af 0.001 --limit 3
+```
+
+This finds 127 variants:
+- the code is `filter_by_gene_symbol`, then `filter_by_consequence_category(plof=True,
+  pass_filters=True)`, then `filter_to_high_confidence_loftee(gene_symbol="PCSK9")`,
+  then `filter_by_max_af(0.001)`;
+- "Filters not applied" says LOFTEE flags exclude nothing and only exomes are checked.
+
+**4. Your own toolbox code** (`run`, or `run_toolbox_code` over MCP). The query
+below (saved as `demo_query.py`) asks for PCSK9 missense variants that PASS and have afr
+AF > 1% in exomes:
+
+```python
+ht = filter_by_gene_symbol("PCSK9", data_type="exomes", version="4.1.1")
+ht = filter_by_consequence_category(missense=True, pass_filters=True, ht=ht)
+afr = ht.freq[ht.freq_index_dict["afr_adj"]]
+ht = ht.filter(afr.AF > 0.01)
+...
+```
+
+- It returns 9 variants, and the output lists each toolbox function's default filters.
+- One of them, 1-55051412-T-C, has no protein change in the MANE PCSK9 transcript. It
+  is kept because `filter_by_consequence_category` matches any transcript of any gene
+  (skill pitfall 9).
+
+**5. In Claude Code.** `.mcp.json` in the checkout starts the server, which inherits
+`JAVA_HOME` from the shell above, so start `claude` there. Ask:
+
+> What is the allele frequency of 1-55051215-G-GA in gnomAD exomes?
+
+In the smoke test, Haiku called `lookup_variant` once ($0.003, 17 s). Its reply had:
+- "Exomes (gnomAD v4.1.1): AF = 0.000632 (AC 192 / AN 303,936)";
+- the exact code in a python block;
+- the steps, the filters applied and not applied ("no PASS filter (the variant's QC
+  filters are empty anyway)"), and a caveat to use faf95 grpmax rather than AF for
+  BA1/BS1.
+
+**6. In a browser** (for people who do not use a terminal or an assistant):
+
+```bash
+.venv/bin/gnomad-toolbox ui          # or docker/open-ui.sh with the image
+```
+
+The page opens with four tabs: Variant, Gene variants, Gene constraint, and Your code.
+Rerun steps 2-4 there (answers come from the cache). The variant answer is one table
+with exomes, genomes, and joint side by side, followed by the filters, the caveats, the
+code with a Copy button, and the steps. "Show code only" builds the code without
+running it.
+
+- The History panel on the left lists each question; clicking one shows its answer
+  again and fills in the form. "Download .py" saves the code of every question in one
+  file, which is the hand-off to a notebook or a cluster.
+- Variant IDs, loci, genes, and transcripts link to the gnomAD browser, for a side by
+  side check against the numbers the toolbox computed.
+
+## Eval results (2026-12-07)
+
+**How the evals run.** Each question goes to `claude -p` (headless Claude Code) with a
+project-scoped MCP config, in four modes:
+
+- **closed:** no tools; the model answers from what it knows.
+- **mcp:** the 7 MCP tools only.
+- **mcp_skill:** the MCP tools plus the Skill tool, so the model can load the
+  gnomad-data skill if it decides to.
+- **forced:** the MCP tools, with the skill's text added to the system prompt.
+
+In the two Hail sets, the four tools that run code on the data are turned off, so the
+tasks measure the code the model writes. The reference tools (`list_toolbox_functions`,
+`explain_field`, `describe_datasets`) stay on.
+
+Grading:
+- Lookup answers are compared with values verified with the toolbox or from public
+  files.
+- Hail code is graded offline by `evals/hail_grade.py`, without Java. The code is built
+  against stand-in tables with the real v4.1.1/v4.1 schemas and globals, then run on
+  synthetic rows from each task's test cases, so the grade depends on what the code
+  computes.
+
+"Code" counts replies that include, verbatim, the code a tool ran. "Filters" counts
+replies that name the filters applied and not applied.
+
+**Lookup questions (15).**
+
+| Mode | Haiku correct | Haiku code / filters | Opus correct | Opus code / filters |
+|---|---|---|---|---|
+| closed | 4 | - | 5 | - |
+| mcp | 15 | 11 / 11 | 15 | 13 / 13 |
+| mcp_skill | 15 | 11 / 11 | 15 | 14 / 14 |
+| forced | 15 | 11 / 13 | 15 | 14 / 14 |
+
+All 10 variant and gene questions show the exact code in every tool mode, for both
+models. The replies without code are dataset questions (sample counts, VEP/GENCODE
+version, joint release version, FAF groups), answered from `describe_datasets` or
+`explain_field` without running code.
+
+**Hail code-writing tasks (14 tuned, 17 held-out).** Sonnet was run on these two
+sets only.
+
+| Mode | Haiku tuned | Haiku held-out | Sonnet tuned | Sonnet held-out | Opus tuned | Opus held-out |
+|---|---|---|---|---|---|---|
+| closed | 3 | 5 | 12 | 13 | 14 | 17 |
+| mcp | 12 | 8 | 14 | 12 | 14 | 17 |
+| mcp_skill | 11 | 8 | 14 | 11 | 14 | 16 |
+| forced | 13 | 13 | 14 | 14 | 14 | 17 |
+
+Each task ran once, so a difference of one or two tasks between modes is within the
+noise.
+
+**Cost (USD, all four modes of one set).**
+
+| Set | Haiku | Sonnet | Opus |
+|---|---|---|---|
+| Lookup | 0.13 | not run | 6.08 |
+| Hail, tuned | 0.12 | 1.67 | 5.17 |
+| Hail, held-out | 0.19 | 2.94 | 10.87 |
+
+**What the results show.**
+
+1. **Tools fix lookups.** Without tools, both models get 4-5 of 15 lookups right. With
+   the MCP tools, both get 15/15 in every mode.
+2. **The over-fitting check.** Haiku does worse on the held-out tasks: 86% → 47% with
+   the tools alone, and 93% → 76% with the skill in the prompt. Part of the gain on the
+   tuned set comes from the skill's pitfalls having been written with those 14 tasks in
+   view. The skill in the prompt still helps most on held-out tasks (8 → 13 of 17).
+   - Sonnet shows the same pattern. The tools take it from 12 to 14 of 14 on the tuned
+     tasks, but on held-out tasks they do not beat its no-tools score (13 without
+     tools, 11-12 with them, 14 with the skill in the prompt).
+   - Opus gets every task right even with no tools, so these tasks do not separate its
+     modes. Its one miss (held-out, skill loaded) is the "expressions from different
+     tables" error that skill pitfall 16 warns about.
+3. **Only Opus loads the skill on its own.** In mcp_skill mode, Haiku called the Skill
+   tool in 1 of 15, 0 of 14 and 0 of 17 runs, and Sonnet in 2 of 14 and 0 of 17. So for
+   both, mcp_skill scores like mcp. Opus loaded it in every run, at 1.6-2.5 times the
+   cost of mcp. For Haiku and Sonnet, the skill only counts when it is in the prompt (or
+   in the MCP server's instructions).
+4. **Most of Haiku's held-out errors are ones Hail reports itself.** Of its 9 failures
+   with the tools alone, 6 are errors Hail raises: field names that do not exist
+   (`hemizygote_count`, `af`), `faf_index_dict` on the wrong struct, indexing a float,
+   and index keys that do not exist (`tgp_YRI`). The model could not run code in these
+   sets. With `run_toolbox_code` it would see each error at once. A no-Java "check this
+   code" tool built on the grader's stand-in tables could also catch them in under a
+   second (an idea; not built).
+5. **Sonnet's most common error is one the skill already covers.** 12 of its 18
+   held-out failures are "Cannot combine expressions from different source objects".
+   - The pattern is a global such as `fi = ht.freq_index_dict`, taken before
+     `ht = ht.filter(...)` and used after it. Real Hail raises the same error (checked
+     on the real exomes table).
+   - Skill pitfall 16 covers it. With the skill in the prompt, Sonnet made this error
+     once.
+   - Since neither Haiku nor Sonnet loads the skill on its own, the core pitfalls now
+     also sit in the MCP server's instructions, which every client sees.
+     - Eight of the skill's pitfalls are condensed there; nothing new was added.
+     - The results above were measured before this change.
+     - The held-out results prompted the change, so judging it fairly needs new
+       held-out tasks.
+6. **One tool doc made Sonnet worse: a question for the team.** On the genome grpmax
+   task, Sonnet was right with no tools and wrong in all three tool modes.
+   - Each time it called `explain_field("grpmax")`. That doc gives gnomad_methods' list
+     of excluded groups, which keeps `mid`, as the definition. It flags the docs' "genome
+     grpmax also excludes mid" as TODO(verify).
+   - The task's answer follows the docs. Haiku also failed this task, in all four modes.
+   - **Does genome grpmax exclude `mid`, and exome grpmax not?** The doc is unchanged
+     because the held-out set exposed this. If it is fixed, drop this task from
+     held-out comparisons.
+7. **A grader gap, fixed.** Opus's held-out failures on the two X-chromosome tasks were
+   the grader's fault, not the model's: the grader could not interpret
+   `hl.filter_intervals` with `hl.parse_locus_interval`.
+   - The grader now supports locus intervals, `filter_intervals`, interval `contains`,
+     and `nanmax`/`nanmin`, checked against real Hail 0.2.135 on the JVM.
+   - The saved replies were re-graded with no new runs. Opus held-out went from 14-15 to
+     16-17 (8 X-chromosome replies, plus one `nanmax` reply that had been ungradable). No
+     Haiku score changed.
+   - This changed only the evaluation code, not the skill or tools, so the held-out set
+     is still unused for tuning.
+
+Results: `evals/results/` (one JSON and one Markdown report per model and set).
+
+## Config snippets (printed here, not installed)
+
+**Claude Code, this repo.** `.mcp.json` is already in the checkout; the server
+inherits `JAVA_HOME` from the shell that starts `claude`:
+
+```json
+{
+  "mcpServers": {
+    "gnomad-toolbox": {
+      "type": "stdio",
+      "command": ".venv/bin/gnomad-toolbox-mcp",
+      "env": {
+        "GNOMAD_TOOLBOX_CACHE_DIR": ".cache/gnomad-toolbox"
+      }
+    }
+  }
+}
+```
+
+**Claude Code, another project:**
+
+```bash
+claude mcp add --scope project gnomad-toolbox \
+  -e JAVA_HOME=/path/to/java-11 \
+  -- /path/to/gnomad-toolbox/.venv/bin/gnomad-toolbox-mcp
+```
+
+**Claude Desktop** (Settings > Developer > Edit Config opens
+`claude_desktop_config.json`; add `mcpServers` next to the keys already there, then
+restart Claude Desktop):
+
+```json
+{
+  "mcpServers": {
+    "gnomad-toolbox": {
+      "command": "/path/to/gnomad-toolbox/.venv/bin/gnomad-toolbox-mcp",
+      "env": {"JAVA_HOME": "/path/to/java-11"}
+    }
+  }
+}
+```
+
+**Container image** (after `podman build -t gnomad-toolbox .`; Docker Desktop needs a
+paid subscription in larger organizations, and Podman, Colima, and Apple's `container`
+are free):
+
+```bash
+claude mcp add gnomad-toolbox -- podman run -i --rm -v gnomad-toolbox-cache:/cache gnomad-toolbox mcp
+```
+
+```json
+{
+  "mcpServers": {
+    "gnomad-toolbox": {
+      "command": "/opt/homebrew/bin/podman",
+      "args": ["run", "-i", "--rm", "-v", "gnomad-toolbox-cache:/cache", "gnomad-toolbox", "mcp"]
+    }
+  }
+}
+```
+
+**Skill.** Claude Code picks it up automatically in this repo from
+`.claude/skills/gnomad-data/`. To use it elsewhere, copy that directory to
+`~/.claude/skills/`.
+
+## Findings for the team
+
+These turned up while mapping questions to toolbox functions. Items 1-8 are on PR 34 /
+main and are not fixed here unless noted.
+
+1. **Connector vs Java (#36).** The documented installer now fetches connector 4.0.12
+   (Java 17), so the README setup fails on Java 11. 3.1.24 works. The installer has no
+   version option. `gnomad-toolbox doctor` detects the mismatch from the jar's class
+   files and prints the command for 3.1.24; the container image installs 3.1.24.
+2. **`get_single_variant` needs `chr`-prefixed IDs on GRCh38.** `"1-55051215-G-GA"`
+   raises "Contig '1' is not in the reference genome 'GRCh38'". It also runs
+   `ht.count()` only to log a warning, which is an extra pass over the data. The
+   recipes normalize IDs.
+3. **`get_gnomad_release("coverage")` without a version** raises `TypeError:
+   unhashable type: 'dict'`, because the compatible coverage version is a per-data-type
+   dict. `version="4.1.1"` raises a ValueError; only `version="4.0"` works.
+4. **Gene symbols are upper-cased** by `get_gene_intervals` and by gnomad_methods'
+   `filter_gencode_ht`. So `filter_by_gene_symbol` and the LOFTEE filter cannot find
+   mixed-case symbols such as `C1orf112`.
+5. **`filter_by_consequence_category` matches any transcript of any gene**, so gene
+   lists include variants whose consequence is in another transcript or gene (demo
+   step 4). The browser uses the most severe consequence in the gene.
+6. **The joint table breaks several functions.** `get_ancestry_callstats`,
+   `filter_by_consequence_category`, `get_variant_count_by_freq_bin`, and the new
+   `filter_by_max_af` need a top-level `freq` or `vep`.
+7. **Smaller issues:**
+   - `get_observed_plofs_for_gene_constraint` does not pass `version` to
+     `filter_to_high_confidence_loftee`, so the GENCODE version follows the session.
+   - `get_pext_for_variant(..., data_type=...)` raises "multiple values for keyword
+     argument".
+   - The `get_variant_count_by_freq_bin` docstring says the default bins are "AF <
+     0.01%, 0.01% - 0.1%", but the defaults are 0.1% and 1%.
+   - `dive_into_secondary_analyses.ipynb` calls `filter_by_consequence_category(['coding'],
+     ...)`, which passes the list as `plof`.
+8. **Fixed on this branch:** `filter_to_high_confidence_loftee()` without a gene passed
+   `genes=[None]` (still on main and PR 34).
+9. **Release metadata.** The `frequency_README` in the v4.1.1 exome HT globals uses
+   `freq_index_dict['afr-XX-adj']`, which raises KeyError; the real key is
+   `afr_XX_adj`.
+10. **Unverified:** constraint v4.1.1 filters on exome coverage field `AN_percent`, and
+    the coverage v4.0 table it is paired with may not have it.
+11. **Installing `gnomad` needs a C++ compiler on Linux.** gnomad_methods requires
+    `annoy`, which has no Linux wheels on PyPI (1.17.3), and `hdbscan`, which has none
+    for arm64 (0.8.44). The image installs g++ for them.
+12. **Constraint version.** gnomad_methods 0.9.1 sets `CURRENT_CONSTRAINT_RELEASE =
+    "4.1.2"`, and the browser's v4 dataset is labeled v4.1.2 (2026-12-08), but PR 34's
+    `load_data` and the constraint recipe use v4.1.1. Exome and genome releases are
+    still 4.1.1 in gnomad_methods. Should the toolbox move to constraint 4.1.2?
+
+## Known limitations
+
+- **Speed.** Each MCP server or CLI process starts its own JVM (about 10 s). A variant
+  takes 10-20 s per table, a gene list about 40 s, and constraint about 10 s. Identical
+  runs are cached on disk.
+- **Scope.** Whole-table scans (e.g. every PASS variant genome-wide) are too slow on a
+  laptop. The tools say so and give the code to run on a cluster.
+- **Recipes** cover three question types; everything else goes through
+  `run_toolbox_code`, whose answers depend on the model writing correct Hail.
+- **The runner's guard is not a sandbox.** It refuses writes, exports, shell-outs, and
+  non-toolbox imports, but the MCP server should only run where you would run the code
+  yourself.
+- **Container image coverage.** Built and checked (`doctor --live`, all three recipes,
+  MCP through `podman run -i`) only with Podman on Apple silicon (arm64). Not yet built for amd64, or with Colima, Apple's `container`,
+  or Docker. The build runs `gnomad-toolbox doctor --offline`, so a wrong Java or
+  connector fails the build.
+- **arm64 image.** The image builds for the host CPU, so on Apple silicon it is
+  linux/arm64. Hail 0.2.135 ships its own native library (`libhail.so`) only for
+  x86-64 Linux. Logging the JVM's class loading during all three recipes showed Hail's
+  native code is never loaded; the native libraries that are loaded (zstd-jni,
+  lz4-java) have aarch64 builds in Hail's jar. Hail methods that need `libhail` would
+  fail on arm64, and `doctor` warns about it. `--platform linux/amd64` gives Hail's
+  supported platform, emulated on Apple silicon.
+- **Versions.** Only GRCh38 v4 is wired into the recipes (exomes/genomes v4.1.1, joint
+  v4.1, constraint v4.1.1).
+
+## Verified vs TODO(verify)
+
+**Verified.**
+- **Lookup answers.** Every lookup eval answer that came from the browser API before
+  (v1-v5, g4) was re-derived by running toolbox code live. v4 now asks for the CMH
+  p-value, and g4 for the toolbox-defined count (127; the browser-defined count was
+  128).
+- **Constraint values** for PCSK9 and DRD2 also equal the released v4.1.1 TSV rows.
+- **Hail grader.** Its handling of locus intervals and NaN in max/min matches what
+  `hl.eval` gives in Hail 0.2.135 on the JVM, case by case.
+- **Offline tests (352).**
+  - Every recipe's code is black-formatted and passes the runner's guard.
+  - Every recipe's code builds against stand-in tables with the real v4.1.1/v4.1
+    schemas, so every field path exists.
+  - `hemizygote_count` is checked for X, Y, PAR, and autosomes.
+  - The setup checks run against fake `java` executables and synthetic jars; the
+    image's entrypoint runs with fake commands; the connector install step is run
+    against a local file with a right and a wrong checksum; the Dockerfile's connector
+    URL and checksum match the ones `doctor` recommends.
+  - The web page's server refuses requests without the token, with another `Host`,
+    or with a non-JSON body; the page gets a fresh nonce that matches its CSP; the
+    token never reaches the log; `code_only` and bad input never start Hail.
+- **Live tests** (`pytest -m live`) run all three recipes against the public bucket.
+- **Container image (Podman, arm64).** The recipes give the same answers as the local
+  install, value for value, and the MCP server works through `podman run -i`.
+- **Web page (local install, Chrome).** All four tabs ran real lookups: variant (three
+  tables side by side), PCSK9 HC pLoF at AF <= 0.001 (127 rows, as in the eval),
+  constraint, and the example code (10.8 s from a cold start). Refused code shows the
+  runner's error. No console errors. Not yet run through `docker/open-ui.sh`.
+  History survives a reload, reopening an entry restores its form and answer, and the
+  downloaded code has one commented block per question. Variant, gene (symbol and
+  Ensembl ID), transcript, and single-base region links open the right browser pages;
+  for 1-55052386-AGGACGGGACCC-A the browser's exome AC/AN (13 / 1,461,654) equal the
+  toolbox's.
+
+**TODO(verify)** (skill section 7):
+- Does grpmax exclude `mid`? The docs say yes; gnomad_methods says no.
+- AS_VQSR cutoffs differ between the docs and the HT globals.
+- LOEUF is described two ways in constraint.md.
+- The discrepant-frequency threshold: the browser flags CMH p < 0.001, while the docs
+  say stat_union p < 1e-4. 1-55052214-G-T has CMH p 2.8e-5 but stat_union p 0.0033.

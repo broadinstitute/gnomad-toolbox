@@ -33,6 +33,18 @@ gnomad_toolbox/
 │   ├── explore_release_data.ipynb               # Guide to loading gnomAD release data.
 │   ├── intro_to_filtering_variant_data.ipynb    # Introduction to filtering gnomAD variants.
 │   ├── dive_into_secondary_analyses.ipynb       # Secondary analyses using gnomAD data.
+│
+├── assistant/           # Shared by the CLI and the MCP server (prototype).
+│   ├── recipes.py       # Toolbox code for common questions, with steps and filters.
+│   ├── runner.py        # Runs toolbox code in the local Hail session.
+│   ├── session.py       # Local Hail session reading the public bucket.
+│   ├── environment.py   # Java and GCS connector checks, run before Hail starts.
+│   ├── doctor.py        # `gnomad-toolbox doctor` setup checks.
+│   ├── functions.py     # Catalogue of toolbox functions and their default filters.
+│   ├── fields.py        # Field documentation and dataset description.
+│
+├── cli.py               # `gnomad-toolbox` command.
+├── mcp_server.py        # `gnomad-toolbox-mcp` MCP server.
 ```
 
 ---
@@ -107,15 +119,6 @@ conda activate gnomad-toolbox
 > conda install postgresql
 > ```
 
-### Install the Cloud Storage Connector
-The gnomAD Hail tables are stored in Google Cloud Storage, and in order to avoid downloading the entire dataset to your local machine,
-we recommend using the [Google Cloud Storage Connector](https://cloud.google.com/dataproc/docs/concepts/connectors/cloud-storage)
-to access the data.
-
-The easiest way to install the connector is to use the `install-gcs-connector` script provided by the Broad Institute:
-```commandline
-curl -sSL https://broad.io/install-gcs-connector | python3 - --auth-type UNAUTHENTICATED
-```
 
 ### Verify the Installation
 
@@ -163,6 +166,16 @@ However, running the gnomaAD Toolbox example notebooks can be done locally using
 
 To run the example notebooks locally, there are a few additional steps needed to set up your environment:
 
+### Install the Cloud Storage Connector
+The gnomAD Hail tables are stored in Google Cloud Storage, and in order to avoid downloading the entire dataset to your local machine,
+we recommend using the [Google Cloud Storage Connector](https://cloud.google.com/dataproc/docs/concepts/connectors/cloud-storage)
+to access the data.
+
+The easiest way to install the connector is to use the `install-gcs-connector` script provided by the Broad Institute:
+```commandline
+curl -sSL https://broad.io/install-gcs-connector | python3 - --auth-type UNAUTHENTICATED
+```
+
 ### Copy and Open the Notebooks
 
 1. Copy the notebooks to a directory of your choice:
@@ -197,6 +210,138 @@ To run the example notebooks locally, there are a few additional steps needed to
 
 5. Try adding your own queries to the notebooks to explore the data further.
    > **WARNING:** Avoid running queries on the full dataset as it may take a long time.
+
+## Ask gnomAD Questions from the Command Line or an AI Assistant (prototype)
+
+The `gnomad-toolbox` command and the `gnomad-toolbox-mcp` server (for Claude and other
+MCP clients) answer common gnomAD questions by running this package's functions on the
+public release Hail Tables in a local Hail session. Every answer comes with:
+
+- the exact code that ran (it runs as-is in your own Hail session);
+- what each step does;
+- the filters applied and the filters not applied.
+
+### Getting started
+
+The prototype is not on PyPI yet, so start from a clone of this branch. Then use the
+container image (nothing else to install) or a local Python install with Java 11.
+
+**Option 1: container image.** The image has Java 11, Hail, and the Cloud Storage
+Connector set up to read the public bucket without a Google account. Any tool that
+runs Docker images works; Docker Desktop itself needs a paid subscription in larger
+organizations, and these are free:
+
+| Tool | Runs on | Set up once |
+|---|---|---|
+| [Podman](https://podman.io) | macOS, Linux, Windows | `brew install podman`, `podman machine init`, `podman machine start` (or install Podman Desktop) |
+| [Apple container](https://github.com/apple/container) | macOS 26+, Apple silicon | install the package from its releases page, then `container system start` |
+| [Colima](https://github.com/abiosoft/colima) | macOS, Linux | `brew install colima docker`, `colima start` |
+
+The commands below use `podman`. With Colima use `docker`, and with Apple's tool use
+`container`; the arguments are the same.
+
+```commandline
+podman build -t gnomad-toolbox .
+podman run --rm -v gnomad-toolbox-cache:/cache gnomad-toolbox doctor
+podman run --rm -v gnomad-toolbox-cache:/cache gnomad-toolbox variant 1-55051215-G-GA
+```
+
+- The `gnomad-toolbox-cache` volume keeps Hail's log and cached answers between runs.
+- The image is built for your CPU (arm64 on Apple silicon). Hail ships its native
+  library only for x86-64 Linux; the toolbox's lookups do not use it, and `doctor`
+  shows a warning. For Hail's supported platform, add `--platform linux/amd64` to
+  `build` and `run`, which is slower on Apple silicon (emulated).
+- To run your own code, mount its directory at `/work`:
+  `podman run --rm -v "$PWD":/work -v gnomad-toolbox-cache:/cache gnomad-toolbox run my_query.py`.
+
+**Option 2: local install.**
+
+1. Install Java 11 and the Cloud Storage Connector (see
+   [Set Up Your Environment](#set-up-your-environment-for-hail-and-gnomad-toolbox) and
+   [Install the Cloud Storage Connector](#install-the-cloud-storage-connector)).
+2. Install the package with the MCP server: `pip install -e '.[mcp]'`.
+3. Run `gnomad-toolbox doctor`. It checks Java, the connector, and access to the
+   bucket, and prints the fix for anything wrong. `gnomad-toolbox doctor --live` also
+   starts Hail and reads a release table.
+
+> **Note:** The connector install script fetches connector 4.x, which needs Java 17.
+> With Java 11, `gnomad-toolbox doctor` prints the command to install a 3.1.x jar.
+
+### Ask questions
+
+```commandline
+gnomad-toolbox variant 1-55051215-G-GA                # exomes, genomes, and joint
+gnomad-toolbox gene PCSK9 --plof --lof-hc --max-af 0.001
+gnomad-toolbox constraint PCSK9 --code-only           # print the code, no Java needed
+gnomad-toolbox run my_query.py                        # your own toolbox code
+gnomad-toolbox datasets                               # versions, groups, setup, limits
+```
+
+With the image, use `podman run --rm -v gnomad-toolbox-cache:/cache gnomad-toolbox` in
+place of `gnomad-toolbox`.
+
+### Use it in a browser
+
+A local web page has forms for the variant, gene, and constraint lookups, and a box for
+your own toolbox code. It shows each answer as a table with the code, the steps, and
+the filters applied and not applied.
+
+```commandline
+gnomad-toolbox ui          # local install: starts the server and opens the page
+docker/open-ui.sh          # image: starts it in Podman and opens the page
+```
+
+- The page is only on your computer (127.0.0.1). Its URL has a random token, and the
+  server refuses requests without it, so other websites cannot run code through it.
+- With the image, rebuild after pulling changes (`podman build -t gnomad-toolbox .`).
+  Stop it with `podman stop gnomad-toolbox-ui`. For another tool or port:
+  `CONTAINER_TOOL=docker PORT=9000 docker/open-ui.sh`.
+- Each tab keeps its last answer. "Show code only" prints the code without running it,
+  and "Edit in Your code" copies a recipe's code to the code tab to change it.
+- The History panel lists every question with its code; click one to see its answer
+  again with the form filled in. "Copy all code" and "Download .py" collect the code
+  of every question in one file. History is kept in your browser only.
+- Variants, genes, transcripts, and loci in answers link to their gnomAD browser
+  pages (v4). The answers themselves come from the toolbox, not the browser.
+
+### Use the tools from Claude or another MCP client
+
+Claude Code, with a local install or with the image:
+
+```commandline
+claude mcp add gnomad-toolbox -e JAVA_HOME="$JAVA_HOME" -- gnomad-toolbox-mcp
+claude mcp add gnomad-toolbox -- podman run -i --rm -v gnomad-toolbox-cache:/cache gnomad-toolbox mcp
+```
+
+Claude Desktop, with the image: open Settings > Developer > Edit Config, add the
+`mcpServers` entry below to `claude_desktop_config.json` (keep any keys already there),
+and restart Claude Desktop. Claude Desktop does not use your shell's `PATH`, so give the
+full path that `which podman` prints:
+
+```json
+{
+  "mcpServers": {
+    "gnomad-toolbox": {
+      "command": "/opt/homebrew/bin/podman",
+      "args": ["run", "-i", "--rm", "-v", "gnomad-toolbox-cache:/cache", "gnomad-toolbox", "mcp"]
+    }
+  }
+}
+```
+
+The first question starts Hail, which takes 10-30 s (longer when emulated), and a gene
+variant list takes about a minute. If your client times out, raise its tool timeout
+(Claude Code: `MCP_TOOL_TIMEOUT=600000`) or ask again: the second try is answered from
+the cache once the first run finishes.
+
+The MCP server's tools:
+
+- **Recipes:** `lookup_variant`, `gene_variants`, `gene_constraint`.
+- **Your own code:** `run_toolbox_code`.
+- **Reference:** `list_toolbox_functions`, `explain_field`, `describe_datasets`.
+
+The agent skill in `.claude/skills/gnomad-data/` tells an assistant which tool to use,
+how to present answers, and the pitfalls to check.
 
 ---
 
