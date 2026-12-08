@@ -31,6 +31,7 @@ from gnomad_toolbox.assistant.recipes import (
     lookup_variant,
 )
 from gnomad_toolbox.assistant.runner import run_code
+from gnomad_toolbox.assistant.web import serve
 
 CLI_HELP = """
 Answer gnomAD questions with gnomad-toolbox functions, and show the code.
@@ -51,6 +52,7 @@ Examples:
   gnomad-toolbox run my_query.py
   gnomad-toolbox explain faf95
   gnomad-toolbox datasets
+  gnomad-toolbox ui
 """
 
 json_option = click.option(
@@ -442,6 +444,20 @@ def functions(name: Optional[str], as_json: bool) -> None:
         if name:
             click.echo(f"\n{f['docstring']}")
         click.echo("")
+
+
+@main.command()
+@click.option(
+    "--host",
+    default="127.0.0.1",
+    show_default=True,
+    help="Address to listen on; 0.0.0.0 only inside a container.",
+)
+@click.option("--port", default=8765, show_default=True, type=click.IntRange(0, 65535))
+@click.option("--no-browser", is_flag=True, help="Do not open the page in a browser.")
+def ui(host: str, port: int, no_browser: bool) -> None:
+    """Open a web page for lookups and your own code, with the code and filters."""
+    serve(host=host, port=port, open_browser=not no_browser)
 
 
 if __name__ == "__main__":

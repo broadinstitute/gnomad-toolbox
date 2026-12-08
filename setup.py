@@ -28,7 +28,7 @@ setuptools.setup(
     packages=setuptools.find_namespace_packages(include=["gnomad_toolbox*"]),
     include_package_data=True,
     package_data={
-        "gnomad_toolbox": ["notebooks/*.ipynb", "configs/**", "assistant/data/*.json"]
+        "gnomad_toolbox": ["notebooks/*.ipynb", "configs/**", "assistant/data/*"]
     },
     project_urls={
         "Documentation": "https://broadinstitute.github.io/gnomad-toolbox/",

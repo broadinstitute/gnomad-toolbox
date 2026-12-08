@@ -5,6 +5,7 @@
 #   podman build -t gnomad-toolbox .
 #   podman run --rm -v gnomad-toolbox-cache:/cache gnomad-toolbox variant 1-55051215-G-GA
 #   podman run -i --rm -v gnomad-toolbox-cache:/cache gnomad-toolbox mcp
+#   docker/open-ui.sh    (the web page, opened in your browser)
 #
 # The image is built for the builder's CPU: arm64 on Apple silicon, amd64 on Intel.
 # Hail 0.2.135 ships its own native library only for x86-64 Linux. The toolbox's
@@ -57,5 +58,7 @@ WORKDIR /work
 # Fail the build if Java or the connector is wrong.
 RUN gnomad-toolbox doctor --offline
 
+# The web page (`ui`).
+EXPOSE 8765
 ENTRYPOINT ["gnomad-toolbox-entrypoint"]
 CMD ["--help"]

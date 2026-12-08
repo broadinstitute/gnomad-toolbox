@@ -1,0 +1,189 @@
+"""Offline tests of `gnomad-toolbox ui`: input checks, the token, and the page."""
+
+import http.client
+import json
+import os
+import re
+import subprocess
+import threading
+from http.server import ThreadingHTTPServer
+
+import pytest
+
+from gnomad_toolbox.assistant import web
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+TOKEN = "test-token"
+
+
+def refuse(*args, **kwargs):
+    """Stand in for anything that would start Hail."""
+    raise AssertionError("must not run Hail")
+
+
+@pytest.fixture
+def no_hail(monkeypatch):
+    """Make any call that would run Hail fail the test."""
+    monkeypatch.setattr(web, "answer", refuse)
+    monkeypatch.setattr(web, "run_code", refuse)
+
+
+@pytest.mark.parametrize(
+    "path,payload",
+    [
+        ("/api/variant", {"variant": "1-55051215-G-GA", "code_only": True}),
+        ("/api/gene", {"gene": "PCSK9", "plof": True, "code_only": True}),
+        ("/api/constraint", {"gene": "PCSK9", "code_only": True}),
+    ],
+)
+def test_code_only_does_not_run(no_hail, path, payload) -> None:
+    """`code_only` returns the code and filters without starting Hail."""
+    status, data = web.handle_api(path, payload)
+    assert status == 200
+    assert "gnomad_toolbox" in data["code"]
+    assert data["steps"] and "filters_applied" in data
+
+
+@pytest.mark.parametrize(
+    "path,payload,message",
+    [
+        ("/api/variant", {"variant": "nope"}, "not a variant ID"),
+        ("/api/variant", {"variant": "1-1-A-T", "data_types": "exomes"}, "list"),
+        ("/api/variant", {"variant": "1-1-A-T", "ancestry": "yes"}, "true or false"),
+        ("/api/gene", {"gene": "PCSK9", "mane_select_only": True}, "lof_hc"),
+        ("/api/gene", {"gene": "PCSK9", "data_type": "joint"}, "exomes or genomes"),
+        ("/api/gene", {"gene": "PCSK9", "max_af": 2}, "between 0 and 1"),
+        ("/api/gene", {"gene": "PCSK9", "max_af": "0.1"}, "number"),
+        ("/api/constraint", {"gene": "bad gene!"}, "not a gene symbol"),
+        ("/api/constraint", {"gene": "PCSK9", "limit": 0}, "limit"),
+        ("/api/constraint", {"gene": "PCSK9", "limit": True}, "limit"),
+        ("/api/run", {"code": "  "}, "result"),
+        ("/api/run", {"code": 1}, "result"),
+    ],
+)
+def test_bad_input_is_400(no_hail, path, payload, message) -> None:
+    """Invalid input is refused with a message, before anything runs."""
+    status, data = web.handle_api(path, payload)
+    assert status == 400
+    assert message in data["error"]
+
+
+def test_unknown_path_and_non_object(no_hail) -> None:
+    """Unknown endpoints are 404; a JSON array or string is 400."""
+    assert web.handle_api("/api/nope", {})[0] == 404
+    assert web.handle_api("/api/run", ["code"])[0] == 400
+
+
+def test_run_and_recipe_options(monkeypatch) -> None:
+    """The row limit and the cache switch reach the runner and the recipes."""
+    calls = []
+    monkeypatch.setattr(
+        web, "run_code", lambda code, **kw: calls.append((code, kw)) or {"ok": True}
+    )
+    monkeypatch.setattr(
+        web, "answer", lambda recipe, **kw: calls.append((recipe.name, kw)) or {}
+    )
+    web.handle_api("/api/run", {"code": "result = 1", "limit": 5, "no_cache": True})
+    web.handle_api("/api/constraint", {"gene": "PCSK9"})
+    assert calls[0] == ("result = 1", {"limit": 5, "use_cache": False})
+    assert calls[1][1] == {"limit": 50, "use_cache": True}
+
+
+@pytest.fixture
+def server(no_hail):
+    """Serve the real page on a free port."""
+    with open(web.PAGE_PATH, encoding="utf-8") as f:
+        page = f.read()
+    httpd = ThreadingHTTPServer(
+        ("127.0.0.1", 0), web.make_handler(TOKEN, page, "127.0.0.1")
+    )
+    thread = threading.Thread(target=httpd.serve_forever, daemon=True)
+    thread.start()
+    yield httpd.server_address[1]
+    httpd.shutdown()
+    httpd.server_close()
+
+
+def request(port, method, path, body=None, headers=None):
+    """Send one request and return the status, headers, and body."""
+    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+    conn.request(method, path, body=body, headers=headers or {})
+    res = conn.getresponse()
+    data = res.read()
+    conn.close()
+    return res.status, res, data
+
+
+API = {"Content-Type": "application/json", "X-Toolbox-Token": TOKEN}
+
+
+def test_page_needs_token_and_local_host(server) -> None:
+    """The page is served only with the token and a local Host header."""
+    assert request(server, "GET", "/")[0] == 403
+    assert request(server, "GET", "/?token=wrong")[0] == 403
+    evil = {"Host": f"evil.example:{server}"}
+    assert request(server, "GET", f"/?token={TOKEN}", headers=evil)[0] == 403
+    assert request(server, "GET", "/other")[0] == 404
+
+
+def test_page_has_token_and_nonce(server) -> None:
+    """The page gets the token and a fresh script nonce that matches the CSP."""
+    status, res, body = request(server, "GET", f"/?token={TOKEN}")
+    html = body.decode()
+    assert status == 200
+    csp = res.getheader("Content-Security-Policy")
+    nonce = re.search(r"'nonce-([^']+)'", csp).group(1)
+    assert f'<script nonce="{nonce}">' in html
+    assert f'const TOKEN = "{TOKEN}";' in html
+    assert "__TOKEN__" not in html and "__NONCE__" not in html
+    assert "also starts Hail, which takes 10-30 s" in html
+    assert 'id="hist-list"' in html and "localStorage" in html
+    assert 'const BROWSER = "https://gnomad.broadinstitute.org";' in html
+    assert "frame-ancestors 'none'" in csp
+    assert res.getheader("Cache-Control") == "no-store"
+    second = request(server, "GET", f"/?token={TOKEN}")[1]
+    assert second.getheader("Content-Security-Policy") != csp
+
+
+def test_api_checks(server) -> None:
+    """The API needs the token, a local Host, JSON, and a modest body."""
+    body = json.dumps({"gene": "PCSK9", "code_only": True}).encode()
+    no_token = {"Content-Type": "application/json"}
+    assert request(server, "POST", "/api/constraint", body, no_token)[0] == 403
+    evil = {**API, "Host": "evil.example"}
+    assert request(server, "POST", "/api/constraint", body, evil)[0] == 403
+    text = {**API, "Content-Type": "text/plain"}
+    assert request(server, "POST", "/api/constraint", body, text)[0] == 415
+    assert request(server, "POST", "/api/constraint", b"{", API)[0] == 400
+    big = {**API, "Content-Length": str(web.MAX_BODY + 1)}
+    assert request(server, "POST", "/api/constraint", b"{}", big)[0] == 413
+    status, _, data = request(server, "POST", "/api/constraint", body, API)
+    assert status == 200
+    assert "get_gene_constraint" in json.loads(data)["code"]
+
+
+def test_token_not_logged(server, capsys) -> None:
+    """Request logs leave out the query string, which holds the token."""
+    request(server, "GET", f"/?token={TOKEN}")
+    out = capsys.readouterr().out
+    assert "GET / 200" in out
+    assert TOKEN not in out
+
+
+def test_port_in_use(server) -> None:
+    """A second server on the same port stops with a message, not a traceback."""
+    with pytest.raises(SystemExit, match="--port"):
+        web.serve(port=server, open_browser=False, token=TOKEN)
+
+
+def test_container_ui_files() -> None:
+    """The image exposes the page's port and the start script is valid shell."""
+    with open(os.path.join(ROOT, "Dockerfile")) as f:
+        assert "EXPOSE 8765" in f.read()
+    script = os.path.join(ROOT, "docker", "open-ui.sh")
+    assert os.access(script, os.X_OK)
+    subprocess.run(["sh", "-n", script], check=True)
+    with open(script) as f:
+        text = f.read()
+    assert "127.0.0.1:$port:8765" in text
+    assert "GNOMAD_TOOLBOX_UI_TOKEN" in text and web.TOKEN_ENV in text

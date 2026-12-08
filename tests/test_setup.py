@@ -228,7 +228,7 @@ def test_format_checks() -> None:
 
 
 def test_entrypoint_dispatch(tmp_path) -> None:
-    """`mcp` starts the server, shells run as given, and the rest go to the CLI."""
+    """`mcp` and `ui` start the servers, shells run as given, the rest go to the CLI."""
     for name in ("gnomad-toolbox", "gnomad-toolbox-mcp"):
         exe = tmp_path / name
         exe.write_text(f'#!/bin/sh\necho {name} "$@"\n')
@@ -242,6 +242,8 @@ def test_entrypoint_dispatch(tmp_path) -> None:
         ).stdout.strip()
 
     assert run("mcp") == "gnomad-toolbox-mcp"
+    assert run("ui") == "gnomad-toolbox ui --host 0.0.0.0 --no-browser"
+    assert run("ui", "--port", "9000").endswith("--no-browser --port 9000")
     assert run("variant", "1-55051215-G-GA") == "gnomad-toolbox variant 1-55051215-G-GA"
     assert run("--help") == "gnomad-toolbox --help"
     assert run() == "gnomad-toolbox"

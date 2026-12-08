@@ -1,0 +1,757 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>gnomAD toolbox</title>
+<style>
+  :root {
+    --bg: #f6f7f9; --card: #ffffff; --text: #1c2430; --muted: #5b6676;
+    --line: #dde2e8; --accent: #1f5fae; --accent-soft: #e8f0fa;
+    --ok: #1d7a46; --bad: #b42318; --bad-soft: #fdecea; --code-bg: #0f1720;
+    --code-text: #e6edf3;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #12161c; --card: #1a2029; --text: #e3e8ee; --muted: #9aa5b4;
+      --line: #2c3542; --accent: #6ea8f0; --accent-soft: #1d2a3b;
+      --ok: #5cc58a; --bad: #ff8a80; --bad-soft: #3a1f1f; --code-bg: #0b0f14;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  }
+  header { background: var(--card); border-bottom: 1px solid var(--line); }
+  .wrap { max-width: 1440px; margin: 0 auto; padding: 0 20px; }
+  header .wrap { padding-top: 16px; padding-bottom: 12px; }
+  h1 { font-size: 20px; margin: 0; }
+  header p { margin: 4px 0 0; color: var(--muted); font-size: 13px; }
+  nav { display: flex; gap: 4px; margin-top: 14px; flex-wrap: wrap; }
+  nav button {
+    border: 1px solid var(--line); background: transparent; color: var(--text);
+    padding: 6px 14px; border-radius: 6px; cursor: pointer; font: inherit;
+  }
+  nav button[aria-selected="true"] {
+    background: var(--accent); border-color: var(--accent); color: #fff;
+  }
+  .layout {
+    display: grid; grid-template-columns: 290px minmax(0, 1fr); gap: 20px;
+    align-items: start; padding-top: 20px; padding-bottom: 40px;
+  }
+  #history {
+    position: sticky; top: 12px; max-height: calc(100vh - 24px); overflow: auto;
+    margin: 0; padding: 14px;
+  }
+  .histhead h2 { margin: 0 0 8px; }
+  .histbuttons { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+  .histbuttons button, .codehead button {
+    font: inherit; font-size: 13px; border: 1px solid var(--line); background: transparent;
+    color: var(--text); border-radius: 6px; padding: 3px 10px; cursor: pointer;
+  }
+  #hist-list { list-style: none; padding: 0; margin: 0; }
+  .hitem { display: flex; border: 1px solid var(--line); border-radius: 8px; margin: 0 0 8px; }
+  .hitem.active { border-color: var(--accent); background: var(--accent-soft); }
+  .hopen {
+    flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; text-align: left;
+    background: transparent; border: 0; color: var(--text); font: inherit;
+    padding: 8px 10px; cursor: pointer;
+  }
+  .hkind { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+  .htitle { font-weight: 600; font-size: 14px; overflow-wrap: anywhere; }
+  .hdetail, .hmeta { font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
+  .hitem.failed .hmeta { color: var(--bad); }
+  .hitem.code .htitle { font: 12px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; }
+  .hdel {
+    border: 0; background: transparent; color: var(--muted); font-size: 18px;
+    padding: 0 10px; cursor: pointer;
+  }
+  @media (max-width: 980px) {
+    .layout { grid-template-columns: 1fr; }
+    #history { position: static; max-height: 360px; order: 2; }
+  }
+  a { color: var(--accent); }
+  td a, .links a { text-decoration: none; }
+  td a:hover, .links a:hover { text-decoration: underline; }
+  .links { margin: 0 0 10px; font-size: 14px; }
+  .saved {
+    margin: 0 0 14px; padding: 8px 12px; border-radius: 8px; font-size: 14px;
+    background: var(--accent-soft);
+  }
+  .card {
+    background: var(--card); border: 1px solid var(--line); border-radius: 10px;
+    padding: 18px 20px; margin-bottom: 16px;
+  }
+  form[hidden] { display: none; }
+  .row { display: flex; flex-wrap: wrap; gap: 10px 22px; align-items: center; margin: 10px 0; }
+  label { color: var(--text); }
+  .field { display: flex; flex-direction: column; gap: 4px; }
+  .field > span { font-size: 13px; color: var(--muted); }
+  input[type=text], input[type=number], select, textarea {
+    font: inherit; color: var(--text); background: var(--bg);
+    border: 1px solid var(--line); border-radius: 6px; padding: 7px 10px;
+  }
+  input[type=text] { width: 260px; }
+  input[type=number] { width: 120px; }
+  textarea {
+    width: 100%; min-height: 170px;
+    font: 13px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace;
+  }
+  .hint { color: var(--muted); font-size: 13px; }
+  .buttons { display: flex; gap: 10px; margin-top: 14px; align-items: center; }
+  .buttons button {
+    font: inherit; border-radius: 6px; padding: 8px 18px; cursor: pointer;
+    border: 1px solid var(--accent);
+  }
+  .primary { background: var(--accent); color: #fff; }
+  .secondary { background: transparent; color: var(--accent); }
+  button:disabled { opacity: .55; cursor: default; }
+  #status { color: var(--muted); font-size: 14px; }
+  h2 { font-size: 16px; margin: 0 0 10px; }
+  h3 { font-size: 14px; margin: 16px 0 8px; color: var(--muted); font-weight: 600; }
+  .error {
+    background: var(--bad-soft); color: var(--bad); border-radius: 8px;
+    padding: 12px 14px; white-space: pre-wrap; font-size: 14px; margin: 0 0 12px;
+  }
+  .tablebox { overflow: auto; max-height: 520px; border: 1px solid var(--line); border-radius: 8px; }
+  .tablebox.record { max-height: none; }
+  table { border-collapse: collapse; width: 100%; font-size: 13px; }
+  th, td { padding: 6px 10px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+  thead th { position: sticky; top: 0; background: var(--accent-soft); z-index: 1; }
+  td.num { text-align: right; font-variant-numeric: tabular-nums; }
+  tbody th { font-weight: 500; color: var(--muted); white-space: nowrap; }
+  .missing { color: var(--muted); }
+  pre.code {
+    background: var(--code-bg); color: var(--code-text); border-radius: 8px;
+    padding: 14px 16px; overflow: auto; font: 13px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace;
+    margin: 0; max-height: 480px;
+  }
+  .codehead { display: flex; justify-content: space-between; align-items: center; }
+  .codebuttons { display: flex; gap: 6px; }
+  ul, ol { margin: 4px 0 0; padding-left: 22px; }
+  li { margin: 3px 0; }
+  .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 0 28px; }
+  @media (max-width: 760px) { .cols { grid-template-columns: 1fr; } }
+  .applied li::marker { color: var(--ok); }
+  .notapplied li::marker { color: var(--bad); }
+  .source { color: var(--muted); font-size: 13px; }
+  .waiting {
+    display: flex; gap: 20px; align-items: center; padding: 24px 26px;
+    border: 2px solid var(--accent); background: var(--accent-soft);
+  }
+  .waiting strong { display: block; font-size: 20px; font-variant-numeric: tabular-nums; }
+  .waiting p { margin: 8px 0 0; font-size: 16px; }
+  .spinner {
+    flex: none; width: 38px; height: 38px; border-radius: 50%;
+    border: 4px solid var(--line); border-top-color: var(--accent);
+    animation: spin 1s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) { .spinner { animation-duration: 4s; } }
+  .source code { font-size: 12px; }
+</style>
+</head>
+<body>
+<header>
+  <div class="wrap">
+    <h1>gnomAD toolbox</h1>
+    <p>Answers are computed by gnomad-toolbox functions on the public gnomAD release
+      tables (gs://gcp-public-data--gnomad) in a local Hail session. Every answer
+      shows the exact code that ran and the filters it did and did not apply.</p>
+    <nav role="tablist">
+      <button type="button" role="tab" data-tab="variant" aria-selected="true">Variant</button>
+      <button type="button" role="tab" data-tab="gene" aria-selected="false">Gene variants</button>
+      <button type="button" role="tab" data-tab="constraint" aria-selected="false">Gene constraint</button>
+      <button type="button" role="tab" data-tab="run" aria-selected="false">Your code</button>
+    </nav>
+  </div>
+</header>
+<div class="wrap layout">
+<aside id="history" class="card" aria-label="History">
+  <div class="histhead">
+    <h2>History</h2>
+    <div class="histbuttons">
+      <button type="button" id="copy-all">Copy all code</button>
+      <button type="button" id="download">Download .py</button>
+      <button type="button" id="clear">Clear</button>
+    </div>
+  </div>
+  <p class="hint" id="hist-empty">Each question you ask is listed here with its code;
+    click one to see its answer again. Kept in this browser only.</p>
+  <ol id="hist-list"></ol>
+</aside>
+<main>
+  <div class="card">
+    <form id="form-variant" data-kind="variant">
+      <div class="row">
+        <label class="field"><span>Variant (GRCh38, chrom-pos-ref-alt)</span>
+          <input type="text" name="variant" value="1-55051215-G-GA" required></label>
+      </div>
+      <div class="row">
+        <span class="hint">Tables:</span>
+        <label><input type="checkbox" name="data_types" value="exomes" checked> exomes v4.1.1</label>
+        <label><input type="checkbox" name="data_types" value="genomes" checked> genomes v4.1.1</label>
+        <label><input type="checkbox" name="data_types" value="joint" checked> joint v4.1</label>
+      </div>
+      <div class="row">
+        <label><input type="checkbox" name="ancestry"> frequencies by genetic ancestry group</label>
+        <label><input type="checkbox" name="transcripts"> per-transcript VEP and LOFTEE</label>
+      </div>
+      <div class="buttons">
+        <button class="primary" type="submit" value="run">Look up</button>
+        <button class="secondary" type="submit" value="code">Show code only</button>
+      </div>
+    </form>
+
+    <form id="form-gene" data-kind="gene" hidden>
+      <div class="row">
+        <label class="field"><span>Gene symbol</span>
+          <input type="text" name="gene" value="PCSK9" required></label>
+        <label class="field"><span>Table</span>
+          <select name="data_type"><option value="exomes">exomes v4.1.1</option>
+            <option value="genomes">genomes v4.1.1</option></select></label>
+        <label class="field"><span>Max allele frequency (adj)</span>
+          <input type="number" name="max_af" step="any" min="0" max="1" placeholder="e.g. 0.001" value="0.001"></label>
+      </div>
+      <div class="row">
+        <span class="hint">Consequences (none checked = all):</span>
+        <label><input type="checkbox" name="plof" checked> pLoF</label>
+        <label><input type="checkbox" name="missense"> missense / inframe</label>
+        <label><input type="checkbox" name="synonymous"> synonymous</label>
+        <label><input type="checkbox" name="other"> other</label>
+      </div>
+      <div class="row">
+        <label><input type="checkbox" name="lof_hc" checked> LOFTEE high-confidence pLoF in this gene</label>
+        <label><input type="checkbox" name="mane_select_only"> ... in the MANE Select transcript</label>
+        <label><input type="checkbox" name="include_failing"> include variants that fail QC</label>
+      </div>
+      <div class="buttons">
+        <button class="primary" type="submit" value="run">List variants</button>
+        <button class="secondary" type="submit" value="code">Show code only</button>
+      </div>
+    </form>
+
+    <form id="form-constraint" data-kind="constraint" hidden>
+      <div class="row">
+        <label class="field"><span>Gene symbol</span>
+          <input type="text" name="gene" value="PCSK9" required></label>
+      </div>
+      <p class="hint">LOEUF, pLI, missense Z, and observed/expected counts for the MANE
+        Select transcript (else the canonical one), from constraint v4.1.1.</p>
+      <div class="buttons">
+        <button class="primary" type="submit" value="run">Get constraint</button>
+        <button class="secondary" type="submit" value="code">Show code only</button>
+      </div>
+    </form>
+
+    <form id="form-run" data-kind="run" hidden>
+      <label class="field"><span>Toolbox code; assign the answer to <code>result</code>
+        (a Table, an expression, or a value)</span>
+        <textarea name="code" spellcheck="false">from gnomad_toolbox.filtering.variant import get_single_variant
+
+ht = get_single_variant("chr1-55051215-G-GA", data_type="exomes", version="4.1.1")
+result = ht.select(AF=ht.freq[ht.freq_index_dict["adj"]].AF, filters=ht.filters)</textarea></label>
+      <p class="hint">Runs exactly as written. Writes, exports, shell commands, and
+        imports outside hail and gnomad-toolbox are refused.</p>
+      <div class="buttons">
+        <button class="primary" type="submit" value="run">Run</button>
+      </div>
+    </form>
+
+    <div class="row" style="margin-top:16px">
+      <label class="field"><span>Rows shown per table</span>
+        <input type="number" id="limit" value="50" min="1" max="1000"></label>
+      <label style="align-self:flex-end"><input type="checkbox" id="no_cache"> rerun even if cached</label>
+      <span id="status" role="status" aria-live="polite" style="align-self:flex-end"></span>
+    </div>
+  </div>
+
+  <div id="result"></div>
+</main>
+</div>
+
+<script nonce="__NONCE__">
+"use strict";
+const TOKEN = "__TOKEN__";
+const BROWSER = "https://gnomad.broadinstitute.org";
+const HISTORY_KEY = "gnomad-toolbox-history";
+const MAX_HISTORY = 40;
+const KIND_NAMES = { variant: "Variant", gene: "Gene variants", constraint: "Gene constraint", run: "Your code" };
+
+function el(tag, attrs, ...children) {
+  const node = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (k === "class") node.className = v;
+    else node.setAttribute(k, v);
+  }
+  for (const c of children.flat()) {
+    if (c === null || c === undefined) continue;
+    node.append(c instanceof Node ? c : document.createTextNode(String(c)));
+  }
+  return node;
+}
+
+// Tabs. Each tab keeps its own last result.
+const tabs = document.querySelectorAll("nav button");
+const results = {};
+let current = "variant";
+let busy = false;
+function selectTab(kind) {
+  current = kind;
+  for (const t of tabs) t.setAttribute("aria-selected", String(t.dataset.tab === kind));
+  for (const f of document.querySelectorAll("form")) f.hidden = f.dataset.kind !== kind;
+  document.getElementById("result").replaceChildren(...(results[kind] ? [results[kind]] : []));
+  if (!busy) document.getElementById("status").textContent = "";
+}
+for (const tab of tabs) tab.addEventListener("click", () => selectTab(tab.dataset.tab));
+
+function payloadFor(form, codeOnly) {
+  const kind = form.dataset.kind;
+  const f = form.elements;
+  const common = {
+    limit: Number(document.getElementById("limit").value) || 50,
+    no_cache: document.getElementById("no_cache").checked,
+  };
+  if (kind === "variant") {
+    return { ...common, code_only: codeOnly, variant: f.variant.value.trim(),
+      data_types: [...form.querySelectorAll("input[name=data_types]:checked")].map(x => x.value),
+      ancestry: f.ancestry.checked, transcripts: f.transcripts.checked };
+  }
+  if (kind === "gene") {
+    const maxAf = f.max_af.value.trim();
+    return { ...common, code_only: codeOnly, gene: f.gene.value.trim(),
+      data_type: f.data_type.value, max_af: maxAf === "" ? null : Number(maxAf),
+      plof: f.plof.checked, missense: f.missense.checked, synonymous: f.synonymous.checked,
+      other: f.other.checked, lof_hc: f.lof_hc.checked, mane_select_only: f.mane_select_only.checked,
+      pass_only: !f.include_failing.checked };
+  }
+  if (kind === "constraint") return { ...common, code_only: codeOnly, gene: f.gene.value.trim() };
+  return { ...common, code: f.code.value };
+}
+
+// Put a saved question back in its form, so it can be changed and asked again.
+function fillForm(kind, p) {
+  const form = document.getElementById(`form-${kind}`);
+  const f = form.elements;
+  if (kind === "variant") {
+    f.variant.value = p.variant;
+    for (const box of form.querySelectorAll("input[name=data_types]")) box.checked = p.data_types.includes(box.value);
+    f.ancestry.checked = Boolean(p.ancestry);
+    f.transcripts.checked = Boolean(p.transcripts);
+  } else if (kind === "gene") {
+    f.gene.value = p.gene;
+    f.data_type.value = p.data_type;
+    f.max_af.value = p.max_af === null || p.max_af === undefined ? "" : String(p.max_af);
+    for (const k of ["plof", "missense", "synonymous", "other", "lof_hc", "mane_select_only"]) f[k].checked = Boolean(p[k]);
+    f.include_failing.checked = !p.pass_only;
+  } else if (kind === "constraint") {
+    f.gene.value = p.gene;
+  } else {
+    f.code.value = p.code;
+  }
+  if (p.limit) document.getElementById("limit").value = p.limit;
+}
+
+for (const form of document.querySelectorAll("form")) {
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    if (busy) return;
+    const codeOnly = event.submitter && event.submitter.value === "code";
+    await ask(form.dataset.kind, payloadFor(form, codeOnly), codeOnly);
+  });
+}
+
+async function ask(kind, payload, codeOnly) {
+  busy = true;
+  const buttons = document.querySelectorAll("form button");
+  buttons.forEach(b => b.disabled = true);
+  const status = document.getElementById("status");
+  const started = Date.now();
+  const waitTitle = el("strong", {});
+  if (!codeOnly) {
+    // A large notice in place of the answer, so the wait is expected.
+    const wait = el("div", { class: "card waiting" }, el("div", { class: "spinner" }),
+      el("div", {}, waitTitle,
+        el("p", {}, "The first question after starting also starts Hail, which takes 10-30 s."),
+        el("p", {}, "After that, a variant takes 10-20 s per table and a gene's variant " +
+          "list up to a minute. Asking the same question again is instant (it comes from the cache).")));
+    results[kind] = wait;
+    if (kind === current) {
+      document.getElementById("result").replaceChildren(wait);
+      wait.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    }
+  }
+  const tick = () => {
+    const text = codeOnly ? "Building the code..." :
+      `Running in Hail... ${Math.round((Date.now() - started) / 1000)} s`;
+    status.textContent = text;
+    waitTitle.textContent = text;
+  };
+  tick();
+  const timer = setInterval(tick, 1000);
+  try {
+    const res = await fetch(`/api/${kind}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Toolbox-Token": TOKEN },
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json();
+    const entry = { id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+      kind, payload, codeOnly, status: res.status, data, time: Date.now() };
+    entries.unshift(entry);
+    saveHistory();
+    renderEntry(entry);
+    status.textContent = res.ok && data.ok !== false ? "" : "Failed.";
+  } catch (err) {
+    renderEntry({ kind, payload, codeOnly, status: 0, time: Date.now(),
+      data: { error: `Could not reach the server: ${err}` } });
+    status.textContent = "Failed.";
+  } finally {
+    clearInterval(timer);
+    buttons.forEach(b => b.disabled = false);
+    busy = false;
+  }
+}
+
+// History: questions and their code, kept in this browser (localStorage).
+let entries = loadHistory();
+let activeId = null;
+function loadHistory() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(HISTORY_KEY) || "[]");
+    return Array.isArray(saved) ? saved : [];
+  } catch (err) {
+    return [];
+  }
+}
+function saveHistory() {
+  entries = entries.slice(0, MAX_HISTORY);
+  for (let n = entries.length; n >= 0; n--) {
+    try {
+      localStorage.setItem(HISTORY_KEY, JSON.stringify(entries.slice(0, n)));
+      break;
+    } catch (err) {
+      // Storage is full: keep fewer of the oldest entries.
+    }
+  }
+  refreshHistory();
+}
+function firstCodeLine(code) {
+  const line = code.split("\n").map(s => s.trim())
+    .find(s => s && !s.startsWith("#") && !/^(from|import)\s/.test(s)) || "code";
+  return line.length > 70 ? `${line.slice(0, 67)}...` : line;
+}
+function describe(e) {
+  const p = e.payload;
+  if (e.kind === "variant") {
+    const extra = [p.ancestry && "by ancestry", p.transcripts && "transcripts"].filter(Boolean);
+    return { title: p.variant, detail: [p.data_types.join(", "), ...extra].join(" · ") };
+  }
+  if (e.kind === "gene") {
+    const names = { plof: "pLoF", missense: "missense", synonymous: "synonymous", other: "other" };
+    const cats = Object.keys(names).filter(c => p[c]).map(c => names[c]);
+    const bits = [p.data_type, cats.length ? cats.join(", ") : "all consequences"];
+    if (p.lof_hc) bits.push(p.mane_select_only ? "LOFTEE HC (MANE)" : "LOFTEE HC");
+    if (p.max_af !== null && p.max_af !== undefined) bits.push(`AF <= ${p.max_af}`);
+    if (!p.pass_only) bits.push("incl. failing QC");
+    return { title: p.gene, detail: bits.join(" · ") };
+  }
+  if (e.kind === "constraint") return { title: p.gene, detail: "" };
+  return { title: firstCodeLine(p.code), detail: "" };
+}
+function outcome(e) {
+  if (e.status !== 200 || e.data.ok === false) return "failed";
+  if (e.codeOnly) return "code only";
+  const src = e.data.source || e.data;
+  if ((src.cache || "").startsWith("hit")) return "cached";
+  return src.runtime_s !== undefined && src.runtime_s !== null ? `${src.runtime_s} s` : "";
+}
+function when(t) {
+  const d = new Date(t);
+  const time = d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  return d.toDateString() === new Date().toDateString() ? time : `${d.toLocaleDateString()} ${time}`;
+}
+function refreshHistory() {
+  document.getElementById("hist-list").replaceChildren(...entries.map(e => {
+    const { title, detail } = describe(e);
+    const result = outcome(e);
+    const open = el("button", { type: "button", class: "hopen", title: "Show this answer again" },
+      el("span", { class: "hkind" }, KIND_NAMES[e.kind]),
+      el("span", { class: "htitle" }, title),
+      detail ? el("span", { class: "hdetail" }, detail) : null,
+      el("span", { class: "hmeta" }, [when(e.time), result].filter(Boolean).join(" · ")));
+    open.addEventListener("click", () => openEntry(e));
+    const remove = el("button", { type: "button", class: "hdel", title: "Remove", "aria-label": `Remove ${title}` }, "×");
+    remove.addEventListener("click", () => {
+      entries = entries.filter(x => x.id !== e.id);
+      saveHistory();
+    });
+    const cls = ["hitem", e.id === activeId ? "active" : "", result === "failed" ? "failed" : "",
+      e.kind === "run" ? "code" : ""];
+    return el("li", { class: cls.filter(Boolean).join(" ") }, open, remove);
+  }));
+  document.getElementById("hist-empty").hidden = entries.length > 0;
+  const withCode = entries.some(e => e.data && e.data.code);
+  document.getElementById("copy-all").disabled = !withCode;
+  document.getElementById("download").disabled = !withCode;
+  document.getElementById("clear").disabled = !entries.length;
+}
+function openEntry(e) {
+  selectTab(e.kind);
+  fillForm(e.kind, e.payload);
+  renderEntry(e, true);
+}
+function allCode() {
+  const blocks = entries.slice().reverse().filter(e => e.data && e.data.code);
+  return [
+    "# gnomad-toolbox code from the web page, oldest first. Each block runs as-is in a",
+    "# Hail session that can read gs://gcp-public-data--gnomad.",
+    "",
+    ...blocks.map((e, i) => {
+      const { title, detail } = describe(e);
+      const label = `${KIND_NAMES[e.kind]}: ${title}${detail ? ` (${detail})` : ""}`;
+      return `# ---- ${i + 1}. ${label}, ${new Date(e.time).toLocaleString()}\n${e.data.code.trimEnd()}\n`;
+    }),
+  ].join("\n");
+}
+function flash(button, text) {
+  const before = button.textContent;
+  button.textContent = text;
+  setTimeout(() => (button.textContent = before), 1500);
+}
+document.getElementById("copy-all").addEventListener("click", async (event) => {
+  const button = event.currentTarget;
+  await navigator.clipboard.writeText(allCode());
+  flash(button, "Copied");
+});
+document.getElementById("download").addEventListener("click", () => {
+  const url = URL.createObjectURL(new Blob([allCode()], { type: "text/x-python" }));
+  const link = el("a", { href: url, download: "gnomad-toolbox-code.py" });
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+});
+document.getElementById("clear").addEventListener("click", () => {
+  if (!confirm("Remove every saved question and its code from this browser?")) return;
+  entries = [];
+  activeId = null;
+  saveHistory();
+});
+
+// Links to the gnomAD browser (v4, GRCh38). They open pages; answers still come from Hail.
+const VARIANT_RE = /^(?:chr)?([1-9]|1[0-9]|2[0-2]|X|Y|MT|M)[-:_ ](\d+)[-:_ ]([ACGTN]+)[-:_ >/]([ACGTN]+)$/i;
+function browserLink(path, text) {
+  return el("a", { href: `${BROWSER}/${path}?dataset=gnomad_r4`, target: "_blank",
+    rel: "noopener noreferrer", title: "Open in the gnomAD browser" }, text);
+}
+function variantId(s) {
+  const m = VARIANT_RE.exec(String(s).trim());
+  if (!m) return null;
+  const contig = m[1].toUpperCase() === "MT" ? "M" : m[1].toUpperCase();
+  return `${contig}-${Number(m[2])}-${m[3].toUpperCase()}-${m[4].toUpperCase()}`;
+}
+function linkFor(key, v, row) {
+  if (typeof v !== "string") return null;
+  const name = key.split(".").pop();
+  if (name === "locus") {
+    const m = /^(?:chr)?(\w+):(\d+)$/.exec(v);
+    if (!m) return null;
+    const alleles = row[`${key.slice(0, -5)}alleles`];
+    if (Array.isArray(alleles) && alleles.length === 2) {
+      return `variant/${m[1]}-${m[2]}-${alleles.map(encodeURIComponent).join("-")}`;
+    }
+    return `region/${m[1]}-${m[2]}-${m[2]}`;
+  }
+  const interval = /^[[(](?:chr)?(\w+):(\d+)-(?:chr)?\w+:(\d+)[\])]$/.exec(v);
+  if (interval) return `region/${interval[1]}-${interval[2]}-${interval[3]}`;
+  if (/^ENSG\d+(\.\d+)?$/.test(v)) return `gene/${v.split(".")[0]}`;
+  if (/^ENST\d+(\.\d+)?$/.test(v)) return `transcript/${v.split(".")[0]}`;
+  if (["gene", "gene_symbol", "symbol"].includes(name) && /^[A-Za-z0-9][A-Za-z0-9.-]*$/.test(v)) {
+    return `gene/${encodeURIComponent(v)}`;
+  }
+  return null;
+}
+function browserLinks(kind, p) {
+  let link = null;
+  if (kind === "variant") {
+    const id = variantId(p.variant);
+    if (id) link = browserLink(`variant/${id}`, `variant ${id}`);
+  } else if (kind === "gene" || kind === "constraint") {
+    link = browserLink(`gene/${encodeURIComponent(p.gene)}`, `gene ${p.gene}`);
+  }
+  return link ? el("p", { class: "links" }, "Open in the gnomAD browser: ", link,
+    el("span", { class: "hint" }, " (the browser shows its latest v4 release, so its numbers can differ " +
+      "from the tables read here)")) : null;
+}
+
+// Formatting.
+function isTable(x) {
+  return x && typeof x === "object" && Array.isArray(x.rows) && "n_rows" in x;
+}
+function flatten(obj, prefix = "", out = {}) {
+  for (const [k, v] of Object.entries(obj)) {
+    const key = prefix ? `${prefix}.${k}` : k;
+    if (v && typeof v === "object" && !Array.isArray(v)) flatten(v, key, out);
+    else out[key] = v;
+  }
+  return out;
+}
+function cell(v, link) {
+  if (v === null || v === undefined) return el("td", { class: "missing", title: "missing" }, "—");
+  if (typeof v === "number") {
+    let text;
+    if (Number.isInteger(v)) text = v.toLocaleString();
+    else if (v !== 0 && Math.abs(v) < 1e-4) text = v.toExponential(3);
+    else text = String(Number(v.toPrecision(4)));
+    return el("td", { class: "num", title: String(v) }, text);
+  }
+  if (Array.isArray(v)) {
+    const scalar = v.every(x => x === null || typeof x !== "object");
+    const text = v.length === 0 ? "none" : scalar ? v.join(", ") : JSON.stringify(v);
+    return el("td", {}, text);
+  }
+  return el("td", {}, link ? browserLink(link, String(v)) : String(v));
+}
+function keysOf(rows) {
+  const keys = [];
+  for (const r of rows) for (const k of Object.keys(r)) if (!keys.includes(k)) keys.push(k);
+  return keys;
+}
+function emptyNote() {
+  return el("p", { class: "hint" }, "No rows matched. No row is not the same as AF = 0: " +
+    "check the filters, the build, the variant ID, and whether the site is covered.");
+}
+function truncNote(t) {
+  return t.truncated ? el("p", { class: "hint" },
+    `Showing ${t.rows.length} of ${t.n_rows.toLocaleString()} rows; raise "Rows shown per table" to see more.`) : null;
+}
+function verticalTable(columns, rowsByColumn) {
+  const flat = rowsByColumn.map(r => (r ? flatten(r) : {}));
+  const keys = keysOf(flat);
+  return el("div", { class: "tablebox record" }, el("table", {},
+    el("thead", {}, el("tr", {}, el("th", {}, "Field"), columns.map(c => el("th", {}, c)))),
+    el("tbody", {}, keys.map(k => el("tr", {}, el("th", { scope: "row" }, k),
+      flat.map(r => cell(r[k], linkFor(k, r[k], r))))))));
+}
+function wideTable(t) {
+  const flat = t.rows.map(r => flatten(r));
+  const keys = keysOf(flat);
+  return el("div", { class: "tablebox" }, el("table", {},
+    el("thead", {}, el("tr", {}, keys.map(k => el("th", {}, k)))),
+    el("tbody", {}, flat.map(r => el("tr", {}, keys.map(k => cell(r[k], linkFor(k, r[k], r))))))));
+}
+function tableView(t) {
+  if (t.n_rows === 0) return emptyNote();
+  if (t.rows.length === 1) return verticalTable(["Value"], [t.rows[0]]);
+  return el("div", {}, el("p", { class: "hint" }, `${t.n_rows.toLocaleString()} rows`), wideTable(t), truncNote(t));
+}
+function answerView(ans) {
+  if (isTable(ans)) return tableView(ans);
+  if (ans && typeof ans === "object" && !Array.isArray(ans)) {
+    const parts = Object.entries(ans);
+    if (parts.length && parts.every(([, v]) => isTable(v))) {
+      if (parts.every(([, v]) => v.rows.length <= 1)) {
+        const names = parts.map(([k, v]) => (v.n_rows === 0 ? `${k} (not found)` : k));
+        return verticalTable(names, parts.map(([, v]) => v.rows[0]));
+      }
+      return el("div", {}, parts.map(([k, v]) => el("div", {}, el("h3", {}, k), tableView(v))));
+    }
+  }
+  return el("pre", { class: "code" }, JSON.stringify(ans, null, 2));
+}
+function list(title, items, cls) {
+  if (!items || !items.length) return null;
+  return el("div", {}, el("h3", {}, title), el("ul", { class: cls || "" }, items.map(i => el("li", {}, i))));
+}
+function codeView(code, title, kind) {
+  const copy = el("button", { type: "button" }, "Copy");
+  copy.addEventListener("click", async () => {
+    await navigator.clipboard.writeText(code);
+    flash(copy, "Copied");
+  });
+  const buttons = [copy];
+  if (kind !== "run") {
+    const edit = el("button", { type: "button", title: "Copy this code to the Your code tab to change it" },
+      "Edit in Your code");
+    edit.addEventListener("click", () => {
+      selectTab("run");
+      const box = document.getElementById("form-run").elements.code;
+      box.value = `${code.trimEnd()}\n`;
+      box.focus();
+    });
+    buttons.unshift(edit);
+  }
+  return el("div", {},
+    el("div", { class: "codehead" }, el("h3", {}, title), el("div", { class: "codebuttons" }, buttons)),
+    el("pre", { class: "code" }, el("code", {}, code.trimEnd())));
+}
+function sourceView(data) {
+  const src = data.source || data;
+  const tables = src.tables_read || [];
+  const bits = [];
+  if (src.hail_version) bits.push(`Hail ${src.hail_version.split("-")[0]}`);
+  const cached = (src.cache || "").startsWith("hit");
+  if (src.runtime_s !== undefined && src.runtime_s !== null) {
+    bits.push(cached ? `the original run took ${src.runtime_s} s` : `ran in ${src.runtime_s} s`);
+  }
+  if (cached) bits.push(`answered from the cache ${src.cache.slice(4)}`);
+  if (!tables.length && !bits.length) return null;
+  return el("div", { class: "source" }, el("h3", {}, "Source"),
+    tables.map(t => el("div", {}, "read ", el("code", {}, t))), el("div", {}, bits.join(" · ")));
+}
+function notesView(notes) {
+  if (!notes || !notes.length) return null;
+  return el("div", {}, el("h3", {}, "Toolbox functions used"), el("ul", {}, notes.map(n =>
+    el("li", {}, el("code", {}, n.function), n.does ? `: ${n.does}` : "",
+      (n.applies || []).length ? el("ul", { class: "applied" }, n.applies.map(a => el("li", {}, `applies: ${a}`))) : null,
+      (n.does_not_apply || []).length ? el("ul", { class: "notapplied" }, n.does_not_apply.map(a => el("li", {}, `does not apply: ${a}`))) : null))));
+}
+
+function renderEntry(e, saved = false) {
+  const { kind, data, status, codeOnly, payload } = e;
+  const card = el("div", { class: "card" });
+  results[kind] = card;
+  if (e.id) {
+    activeId = e.id;
+    refreshHistory();
+  }
+  if (kind === current) document.getElementById("result").replaceChildren(card);
+  if (saved) {
+    card.append(el("p", { class: "saved" },
+      `Saved answer from ${when(e.time)}. The form is filled in; run it again for a fresh result.`));
+  }
+  if (status !== 200 || data.ok === false) {
+    card.append(el("div", { class: "error" }, data.error || `Request failed (${status}).`));
+  }
+  if (status !== 200) return;
+  const links = data.ok === false ? null : browserLinks(kind, payload);
+  if (!codeOnly && data.ok) {
+    const result = "answer" in data ? data.answer : data.result;
+    card.append(...[el("h2", {}, "Answer"), links, answerView(result)].filter(Boolean));
+  } else if (links) {
+    card.append(links);
+  }
+  const filters = el("div", { class: "cols" },
+    list("Filters applied", data.filters_applied, "applied"),
+    list("Filters not applied", data.filters_not_applied, "notapplied"));
+  if (filters.childElementCount) card.append(filters);
+  const caveats = list("Caveats", data.caveats);
+  if (caveats) card.append(caveats);
+  if (data.code) {
+    const title = data.ok === false ? "Code (failed; see the error above)" :
+      `${codeOnly ? "Code" : "Code that ran"} (runs as-is in any Hail session that can read the bucket)`;
+    card.append(codeView(data.code, title, kind));
+  }
+  if (data.steps && data.steps.length) {
+    card.append(el("h3", {}, "What the code does"), el("ol", {}, data.steps.map(s => el("li", {}, s))));
+  }
+  if (!data.steps) { const notes = notesView(data.toolbox_functions); if (notes) card.append(notes); }
+  if (!codeOnly) { const src = sourceView(data); if (src) card.append(src); }
+}
+
+refreshHistory();
+</script>
+</body>
+</html>
