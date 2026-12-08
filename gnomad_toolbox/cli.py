@@ -1,0 +1,448 @@
+"""
+``gnomad-toolbox`` command-line interface.
+
+Each lookup runs gnomad-toolbox functions on the public gnomAD release Hail Tables in
+a local Hail session and prints the answer, the exact code that ran, what each step
+does, and the filters it did and did not apply. ``--code-only`` prints the code
+without running it (no Java needed).
+"""
+
+import json
+import textwrap
+from dataclasses import asdict
+from typing import Any, Dict, List, Optional
+
+import click
+
+from gnomad_toolbox.assistant.doctor import format_checks, run_checks
+from gnomad_toolbox.assistant.environment import FAIL
+from gnomad_toolbox.assistant.fields import (
+    describe_datasets,
+    explain_field,
+    list_fields,
+)
+from gnomad_toolbox.assistant.functions import list_toolbox_functions
+from gnomad_toolbox.assistant.recipes import (
+    DATA_TYPES,
+    Recipe,
+    answer,
+    gene_constraint,
+    gene_variants,
+    lookup_variant,
+)
+from gnomad_toolbox.assistant.runner import run_code
+
+CLI_HELP = """
+Answer gnomAD questions with gnomad-toolbox functions, and show the code.
+
+Lookups run in a local Hail session that reads the public release tables in
+gs://gcp-public-data--gnomad (Java 11 and the GCS connector are required;
+`gnomad-toolbox doctor` checks them). Outputs of identical runs are cached under
+$GNOMAD_TOOLBOX_CACHE_DIR (default ~/.cache/gnomad-toolbox).
+
+\b
+Examples:
+  gnomad-toolbox doctor
+  gnomad-toolbox variant 1-55051215-G-GA
+  gnomad-toolbox variant X-31241164-C-T --data-type exomes --ancestry
+  gnomad-toolbox gene PCSK9 --plof --lof-hc --max-af 0.001
+  gnomad-toolbox constraint PCSK9
+  gnomad-toolbox constraint PCSK9 --code-only
+  gnomad-toolbox run my_query.py
+  gnomad-toolbox explain faf95
+  gnomad-toolbox datasets
+"""
+
+json_option = click.option(
+    "--json", "as_json", is_flag=True, help="Print the full output as JSON."
+)
+code_only_option = click.option(
+    "--code-only",
+    is_flag=True,
+    help="Print the toolbox code and its explanation without running it.",
+)
+limit_option = click.option(
+    "--limit",
+    default=50,
+    show_default=True,
+    type=click.IntRange(1, 1000),
+    help="Maximum rows returned per Table.",
+)
+no_cache_option = click.option(
+    "--no-cache", is_flag=True, help="Rerun even if an identical run is cached."
+)
+
+
+def _bullets(title: str, items: List[str]) -> List[str]:
+    """
+    Format a titled bullet list.
+
+    :param title: Section title.
+    :param items: Bullet texts.
+    :return: Lines (empty if there are no items).
+    """
+    return [f"{title}:", *[f"  - {i}" for i in items], ""] if items else []
+
+
+def format_answer(out: Dict[str, Any], show_answer: bool = True) -> str:
+    """
+    Format a recipe answer as text: answer, code, steps, filters, caveats, source.
+
+    :param out: Output of :func:`gnomad_toolbox.assistant.recipes.answer`, or a
+        recipe dict when only the code is shown.
+    :param show_answer: Whether to include the answer and source sections.
+    :return: Text.
+    """
+    lines = []
+    if show_answer:
+        if out.get("ok"):
+            lines += ["Answer:", json.dumps(out["answer"], indent=2), ""]
+        else:
+            lines += [f"Error: {out.get('error')}", ""]
+    lines += [
+        "Code (runs as-is in any Hail session that can read "
+        "gs://gcp-public-data--gnomad):",
+        "",
+        out["code"].rstrip(),
+        "",
+        "What the code does:",
+        *[f"  {i}. {s}" for i, s in enumerate(out["steps"], 1)],
+        "",
+    ]
+    lines += _bullets("Filters applied", out["filters_applied"])
+    lines += _bullets("Filters not applied", out["filters_not_applied"])
+    lines += _bullets("Caveats", out["caveats"])
+    if show_answer and "source" in out:
+        src = out["source"]
+        lines += [
+            "Source:",
+            *[f"  read {p}" for p in src.get("tables_read") or []],
+            f"  Hail {src.get('hail_version')}, {src.get('runtime_s')} s, "
+            f"cache {src.get('cache')}",
+        ]
+    return "\n".join(lines).rstrip() + "\n"
+
+
+def emit(recipe: Recipe, code_only: bool, as_json: bool, limit: int, no_cache: bool):
+    """
+    Print a recipe's code only, or run it and print the answer.
+
+    :param recipe: Recipe.
+    :param code_only: Print the code and explanation without running it.
+    :param as_json: Print JSON instead of text.
+    :param limit: Maximum rows returned per Table.
+    :param no_cache: Rerun even if an identical run is cached.
+    :return: None.
+    """
+    if code_only:
+        out = asdict(recipe)
+    else:
+        out = answer(recipe, limit=limit, use_cache=not no_cache)
+    if as_json:
+        click.echo(json.dumps(out, indent=2))
+    else:
+        click.echo(format_answer(out, show_answer=not code_only))
+    if not code_only and not out["ok"]:
+        raise SystemExit(1)
+
+
+def build(fn, *args, **kwargs) -> Recipe:
+    """
+    Build a recipe, turning invalid input into a clean CLI error.
+
+    :param fn: Recipe function.
+    :param args: Positional arguments.
+    :param kwargs: Keyword arguments.
+    :return: Recipe.
+    """
+    try:
+        return fn(*args, **kwargs)
+    except ValueError as e:
+        raise click.UsageError(str(e)) from e
+
+
+@click.group(help=CLI_HELP)
+def main() -> None:
+    """Run the gnomad-toolbox CLI."""
+
+
+@main.command()
+@click.argument("variant")
+@click.option(
+    "--data-type",
+    "data_types",
+    multiple=True,
+    type=click.Choice(DATA_TYPES),
+    help="Release table(s) to read; repeat for several. Default: all three.",
+)
+@click.option("--ancestry", is_flag=True, help="Add frequencies per ancestry group.")
+@click.option(
+    "--transcripts", is_flag=True, help="Add per-transcript VEP and LOFTEE calls."
+)
+@code_only_option
+@json_option
+@limit_option
+@no_cache_option
+def variant(
+    variant: str,
+    data_types: tuple,
+    ancestry: bool,
+    transcripts: bool,
+    code_only: bool,
+    as_json: bool,
+    limit: int,
+    no_cache: bool,
+) -> None:
+    """Look up one GRCh38 variant, e.g. 1-55051215-G-GA."""
+    recipe = build(
+        lookup_variant,
+        variant,
+        data_types=data_types or DATA_TYPES,
+        ancestry=ancestry,
+        transcripts=transcripts,
+    )
+    emit(recipe, code_only, as_json, limit, no_cache)
+
+
+@main.command()
+@click.argument("gene")
+@click.option("--plof", is_flag=True, help="Keep pLoF variants.")
+@click.option("--missense", is_flag=True, help="Keep missense/inframe indel variants.")
+@click.option("--synonymous", is_flag=True, help="Keep synonymous variants.")
+@click.option("--other", is_flag=True, help="Keep all other consequences.")
+@click.option("--lof-hc", is_flag=True, help="Keep LOFTEE HC pLoF in the gene only.")
+@click.option(
+    "--mane-select-only", is_flag=True, help="With --lof-hc: HC in MANE Select."
+)
+@click.option("--max-af", type=float, default=None, help="Keep adj AF <= this.")
+@click.option(
+    "--include-failing", is_flag=True, help="Keep variants that fail QC filters."
+)
+@click.option(
+    "--data-type",
+    default="exomes",
+    show_default=True,
+    type=click.Choice(["exomes", "genomes"]),
+    help="Release table to read.",
+)
+@code_only_option
+@json_option
+@limit_option
+@no_cache_option
+def gene(
+    gene: str,
+    plof: bool,
+    missense: bool,
+    synonymous: bool,
+    other: bool,
+    lof_hc: bool,
+    mane_select_only: bool,
+    max_af: Optional[float],
+    include_failing: bool,
+    data_type: str,
+    code_only: bool,
+    as_json: bool,
+    limit: int,
+    no_cache: bool,
+) -> None:
+    """List a gene's variants (as the browser gene page does), with filters."""
+    recipe = build(
+        gene_variants,
+        gene,
+        plof=plof,
+        missense=missense,
+        synonymous=synonymous,
+        other=other,
+        lof_hc=lof_hc,
+        mane_select_only=mane_select_only,
+        max_af=max_af,
+        pass_only=not include_failing,
+        data_type=data_type,
+    )
+    emit(recipe, code_only, as_json, limit, no_cache)
+
+
+@main.command()
+@click.argument("gene")
+@code_only_option
+@json_option
+@no_cache_option
+def constraint(gene: str, code_only: bool, as_json: bool, no_cache: bool) -> None:
+    """Show LOEUF, pLI, missense Z, and obs/exp for the MANE Select/canonical row."""
+    recipe = build(gene_constraint, gene)
+    emit(recipe, code_only, as_json, 50, no_cache)
+
+
+@main.command(name="run")
+@click.argument("path", type=click.Path(exists=True, dir_okay=False))
+@json_option
+@limit_option
+@no_cache_option
+def run_file(path: str, as_json: bool, limit: int, no_cache: bool) -> None:
+    """Run toolbox code from a file; the code must assign `result`."""
+    with open(path, encoding="utf-8") as f:
+        out = run_code(f.read(), limit=limit, use_cache=not no_cache)
+    if as_json:
+        click.echo(json.dumps(out, indent=2))
+    elif out["ok"]:
+        click.echo(json.dumps(out["result"], indent=2))
+        for note in out["toolbox_functions"]:
+            click.echo(f"\n{note['function']}: {note.get('does', '')}")
+            for a in note.get("applies", []):
+                click.echo(f"  applies: {a}")
+            for a in note.get("does_not_apply", []):
+                click.echo(f"  does not apply: {a}")
+        click.echo(f"\nread: {', '.join(out['tables_read']) or 'nothing'}")
+    else:
+        click.echo(f"Error: {out['error']}", err=True)
+    if not out["ok"]:
+        raise SystemExit(1)
+
+
+@main.command()
+@click.argument("field", required=False)
+@json_option
+def explain(field: Optional[str], as_json: bool) -> None:
+    """Explain a gnomAD field (meaning, Hail location, pitfalls); no field lists all."""
+    out: Any = explain_field(field) if field else list_fields()
+    if as_json or not field:
+        click.echo(json.dumps(out, indent=2))
+        return
+    if not out["found"]:
+        raise click.ClickException(
+            f"unknown field {field!r}; did you mean: {', '.join(out['suggestions'])}"
+        )
+    for key in ("field", "summary", "definition", "hail"):
+        if out.get(key):
+            click.echo(f"{key}: {out[key]}")
+    for key in ("pitfalls", "sources"):
+        for item in out.get(key, []):
+            click.echo(f"{key[:-1]}: {item}")
+
+
+def format_datasets(d: Dict[str, Any]) -> str:
+    """
+    Format :func:`gnomad_toolbox.assistant.fields.describe_datasets` as text.
+
+    :param d: Dataset description.
+    :return: Text.
+    """
+    default = d["toolbox_versions"]["session_default"]
+    lines = [
+        "gnomAD data the toolbox reads: public release Hail Tables in",
+        "gs://gcp-public-data--gnomad, read without a Google account.",
+        "",
+        "Variant tables (get_gnomad_release; default "
+        f"{default['data_type']} v{default['version']}):",
+    ]
+    for name, t in d["release_tables"].items():
+        data_type = name.split("_v")[0]
+        extra = (
+            f"VEP {t['vep']['vep_version']} (vep) and {t['vep115']['vep_version']} "
+            "(vep115)"
+            if "vep" in t
+            else "exomes and genomes combined: ht.joint, ht.exomes, ht.genomes"
+        )
+        lines.append(
+            f"  {data_type:<8} v{t['version']:<6} {t['adj_sample_count']:>9,} "
+            f"samples  {extra}"
+        )
+    versions = [
+        f"{v} ({info['reference_genome']}: {', '.join(info['data_types'])})"
+        for v, info in d["toolbox_versions"]["variant"].items()
+    ]
+    lines += [
+        f"  All versions: {'; '.join(versions)}",
+        "",
+        "Gene constraint (get_gene_constraint): "
+        f"{', '.join(d['toolbox_versions']['constraint'])}; default follows the "
+        "session version",
+        "",
+        "Genetic ancestry groups (freq_index_dict keys such as afr_adj):",
+        *[f"  {k:<10} {v}" for k, v in d["gen_anc_labels"].items()],
+        "FAF groups (faf_index_dict):",
+        *[f"  {k:<10} {', '.join(v)}" for k, v in d["faf_gen_anc_groups"].items()],
+        "",
+        "Consequence categories (filter_by_consequence_category):",
+    ]
+    for k, v in d["consequence_categories"].items():
+        text = v if isinstance(v, str) else ", ".join(v)
+        lines.append(
+            textwrap.fill(
+                text, 88, initial_indent=f"  {k:<11}", subsequent_indent=" " * 13
+            )
+        )
+    for title, items in (
+        ("Setup", d["setup"].values()),
+        ("Local limits", d["local_limits"]),
+    ):
+        lines += ["", f"{title}:"]
+        lines += [
+            textwrap.fill(i, 88, initial_indent="  - ", subsequent_indent="    ")
+            for i in items
+        ]
+    lines += [
+        "",
+        "Documented fields (gnomad-toolbox explain FIELD):",
+        textwrap.fill(
+            ", ".join(d["fields_documented"]),
+            88,
+            initial_indent="  ",
+            subsequent_indent="  ",
+        ),
+        "",
+        "All of this and more (filtering models, tool versions) as JSON: "
+        "gnomad-toolbox datasets --json",
+    ]
+    return "\n".join(lines) + "\n"
+
+
+@main.command()
+@json_option
+def datasets(as_json: bool) -> None:
+    """Versions the toolbox loads, release-table facts, setup, and limits."""
+    d = describe_datasets()
+    click.echo(json.dumps(d, indent=2) if as_json else format_datasets(d), nl=as_json)
+
+
+@main.command()
+@click.option("--offline", is_flag=True, help="Skip the check that needs the network.")
+@click.option(
+    "--live",
+    is_flag=True,
+    help="Also start Hail and read a release table's globals from the bucket.",
+)
+def doctor(offline: bool, live: bool) -> None:
+    """Check Java, the GCS connector, and access to the public bucket; print fixes."""
+    checks = run_checks(offline=offline, live=live)
+    click.echo(format_checks(checks), nl=False)
+    if any(c.status == FAIL for c in checks):
+        raise SystemExit(1)
+
+
+@main.command()
+@click.argument("name", required=False)
+@json_option
+def functions(name: Optional[str], as_json: bool) -> None:
+    """List toolbox functions with signatures and default filters."""
+    funcs = list_toolbox_functions()
+    if name:
+        funcs = [f for f in funcs if f["name"] == name]
+        if not funcs:
+            raise click.ClickException(f"no toolbox function named {name!r}")
+    if as_json:
+        click.echo(json.dumps(funcs, indent=2))
+        return
+    for f in funcs:
+        click.echo(f"{f['import']}\n  {f['signature']}\n  {f['does']}")
+        for a in f["applies"]:
+            click.echo(f"  applies: {a}")
+        for a in f["does_not_apply"]:
+            click.echo(f"  does not apply: {a}")
+        if name:
+            click.echo(f"\n{f['docstring']}")
+        click.echo("")
+
+
+if __name__ == "__main__":
+    main()

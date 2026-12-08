@@ -1,0 +1,126 @@
+"""Offline tests for the gnomad-toolbox CLI."""
+
+import json
+
+import pytest
+from click.testing import CliRunner
+
+import gnomad_toolbox.cli as cli
+from gnomad_toolbox.assistant.environment import FAIL, OK, Check
+
+
+@pytest.fixture
+def no_hail(monkeypatch):
+    """Fail the test if anything tries to run code in Hail."""
+
+    def refuse(*args, **kwargs):
+        raise AssertionError("Hail was started")
+
+    monkeypatch.setattr(cli, "answer", refuse)
+    monkeypatch.setattr("gnomad_toolbox.assistant.runner.init_hail", refuse)
+
+
+def invoke(*args: str):
+    """
+    Run the CLI.
+
+    :param args: Command-line arguments.
+    :return: Click result.
+    """
+    return CliRunner().invoke(cli.main, list(args))
+
+
+def test_code_only_prints_code_and_filters_without_hail(no_hail) -> None:
+    """--code-only shows the code, steps, and filters without starting Java."""
+    out = invoke(
+        "gene", "PCSK9", "--plof", "--lof-hc", "--max-af", "0.001", "--code-only"
+    )
+    assert out.exit_code == 0, out.output
+    assert "ht = filter_by_gene_symbol(" in out.output
+    assert "What the code does:" in out.output
+    assert "Filters applied:" in out.output and "Filters not applied:" in out.output
+    assert "Answer:" not in out.output
+
+
+def test_bad_input_is_a_usage_error(no_hail) -> None:
+    """Invalid variants and genes fail before any code is built."""
+    out = invoke("variant", "rs527413419")
+    assert out.exit_code == 2 and "not a variant ID" in out.output
+    out = invoke("gene", "PCSK9", "--mane-select-only")
+    assert out.exit_code == 2 and "applies to lof_hc" in out.output
+
+
+def test_answer_is_printed_with_code_and_source(monkeypatch) -> None:
+    """A run prints the answer, then the code, explanation, and source."""
+
+    def fake_answer(recipe, limit, use_cache):
+        return {
+            **recipe.__dict__,
+            "ok": True,
+            "answer": {"n_rows": 1, "rows": [{"loeuf": 1.14}], "truncated": False},
+            "source": {
+                "tables_read": ["gs://gcp-public-data--gnomad/x.ht"],
+                "hail_version": "0.2.135",
+                "runtime_s": 5.0,
+                "cache": "miss",
+            },
+        }
+
+    monkeypatch.setattr(cli, "answer", fake_answer)
+    out = invoke("constraint", "PCSK9")
+    assert out.exit_code == 0, out.output
+    text = out.output
+    assert (
+        text.index("Answer:")
+        < text.index("get_gene_constraint(")
+        < text.index("Source:")
+    )
+    assert '"loeuf": 1.14' in text and "read gs://gcp-public-data--gnomad/x.ht" in text
+
+
+def test_failed_run_exits_nonzero(monkeypatch) -> None:
+    """Errors are shown with the code, and the exit code is 1."""
+
+    def fake_answer(recipe, limit, use_cache):
+        return {**recipe.__dict__, "ok": False, "error": "HailException: boom"}
+
+    monkeypatch.setattr(cli, "answer", fake_answer)
+    out = invoke("variant", "1-55051215-G-GA", "--data-type", "exomes")
+    assert out.exit_code == 1
+    assert "Error: HailException: boom" in out.output
+    assert 'get_single_variant(variant, data_type="exomes"' in out.output
+
+
+def test_run_rejects_disallowed_code(no_hail, tmp_path) -> None:
+    """`run` refuses code the guard rejects, without starting Hail."""
+    path = tmp_path / "q.py"
+    path.write_text("import os\nresult = os.listdir('.')\n")
+    out = invoke("run", str(path))
+    assert out.exit_code == 1 and "rejected: import of 'os'" in out.output
+
+
+def test_functions_explain_and_datasets(no_hail) -> None:
+    """The reference commands work offline."""
+    out = invoke("functions", "get_gene_constraint")
+    assert out.exit_code == 0 and "ensembl_only" in out.output
+    assert invoke("functions", "nope").exit_code == 1
+    out = invoke("explain", "faf95")
+    assert out.exit_code == 0 and "hail:" in out.output
+    assert invoke("explain", "not_a_field_xyz").exit_code == 1
+    out = invoke("datasets")
+    assert out.exit_code == 0 and not out.output.startswith("{")
+    assert "  exomes   v4.1.1    730,947 samples" in out.output
+    assert "gnomad-toolbox datasets --json" in out.output
+    out = invoke("datasets", "--json")
+    assert out.exit_code == 0 and json.loads(out.output)["setup"]["check"]
+
+
+def test_doctor_exit_code_follows_failures(monkeypatch) -> None:
+    """`doctor` prints each check and exits 1 only when one fails."""
+    checks = [Check("Java", OK, "Java 11")]
+    monkeypatch.setattr(cli, "run_checks", lambda offline, live: checks)
+    out = invoke("doctor", "--offline")
+    assert out.exit_code == 0 and "ok    Java: Java 11" in out.output
+    checks.append(Check("GCS connector", FAIL, "missing", "install it"))
+    out = invoke("doctor")
+    assert out.exit_code == 1 and "      fix: install it" in out.output
