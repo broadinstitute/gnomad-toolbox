@@ -93,6 +93,14 @@ READ_ONLY = ToolAnnotations(
 OFFLINE = ToolAnnotations(
     read_only_hint=True, idempotent_hint=True, open_world_hint=False
 )
+# The runner's check catches mistakes but is not a sandbox, so clients should ask the
+# user before each run instead of treating it as read-only.
+RUNS_CODE = ToolAnnotations(
+    read_only_hint=False,
+    destructive_hint=True,
+    idempotent_hint=False,
+    open_world_hint=True,
+)
 
 
 def tool(annotations: ToolAnnotations) -> Callable[[Callable], Callable]:
@@ -247,7 +255,7 @@ def gene_constraint(gene: str, code_only: bool = False) -> Dict[str, Any]:
     return _respond(lambda: recipes.gene_constraint(gene), code_only, 50)
 
 
-@tool(READ_ONLY)
+@tool(RUNS_CODE)
 def run_toolbox_code(code: str, limit: int = 50) -> Dict[str, Any]:
     """
     Run Python code that uses gnomad-toolbox functions in the local Hail session.
@@ -256,8 +264,10 @@ def run_toolbox_code(code: str, limit: int = 50) -> Dict[str, Any]:
     histograms, pext, counts by frequency bin on a filtered table). The code runs
     exactly as given and must assign `result`: a Hail Table (returns n_rows and the
     first `limit` rows), a Hail expression (evaluated), or a dict of these. Imports
-    are limited to hail, gnomad_toolbox, gnomad, math, collections, and typing;
-    writes, exports, and hl.init/hl.stop are refused. Call list_toolbox_functions
+    are limited to hail, gnomad_toolbox, gnomad, math, collections, and typing, and
+    a check refuses writes, exports, and hl.init/hl.stop. That check catches
+    mistakes but is not a sandbox: the code runs as the user, on their computer, so
+    only run code you would show them. Call list_toolbox_functions
     for signatures and explain_field for field paths first. Returns the code, result
     or error, the tables read, and each toolbox function's default filters.
 

@@ -16,6 +16,14 @@ import hail as hl
 from gnomad_toolbox.assistant.environment import check_runtime
 
 _INITIALIZED = False
+# The session is local, so nothing needs to reach Spark from the network: no Spark
+# web UI (it listens on every interface, with no login and job kill enabled), and
+# the driver listens on loopback only.
+LOCAL_SPARK_CONF = {
+    "spark.ui.enabled": "false",
+    "spark.driver.bindAddress": "127.0.0.1",
+    "spark.driver.host": "127.0.0.1",
+}
 
 
 def cache_dir() -> str:
@@ -78,7 +86,7 @@ def init_hail(master: str = "local[*]") -> None:
         backend="spark",
         master=master,
         quiet=True,
-        spark_conf=gcs_spark_conf(),
+        spark_conf={**gcs_spark_conf(), **LOCAL_SPARK_CONF},
         tmp_dir=os.path.join(root, "hail-tmp"),
         local_tmpdir=os.path.join(root, "hail-tmp"),
         log=os.path.join(root, "hail.log"),

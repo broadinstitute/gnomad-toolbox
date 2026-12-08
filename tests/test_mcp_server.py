@@ -74,7 +74,7 @@ def test_instruction_field_paths_exist() -> None:
 
 
 def test_tools_are_registered() -> None:
-    """The seven tools are registered read-only, with descriptions."""
+    """The seven tools have descriptions; all but the code runner are read-only."""
     tools = {t.name: t for t in asyncio.run(mcp_server.server.list_tools())}
     assert set(tools) == {
         "lookup_variant",
@@ -85,9 +85,13 @@ def test_tools_are_registered() -> None:
         "explain_field",
         "describe_datasets",
     }
-    for t in tools.values():
-        assert t.annotations.read_only_hint
+    for name, t in tools.items():
+        assert t.annotations.read_only_hint == (name != "run_toolbox_code")
         assert t.description and not t.description.startswith(" ")
+    runs_code = tools["run_toolbox_code"]
+    assert runs_code.annotations.destructive_hint
+    assert not runs_code.annotations.idempotent_hint
+    assert "not a sandbox" in runs_code.description
     assert not tools["explain_field"].annotations.open_world_hint
     assert tools["lookup_variant"].annotations.open_world_hint
 

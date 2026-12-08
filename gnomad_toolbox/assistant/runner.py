@@ -44,8 +44,35 @@ FORBIDDEN_NAMES = {
     "delattr",
     "input",
     "breakpoint",
+    "getattr",
 }
-FORBIDDEN_ATTRS = {"stop", "init", "_jvm", "_jhc", "_jbackend"}
+# Modules that toolbox modules import themselves, so code could otherwise reach them
+# as `module.os` or `from module import os`.
+FORBIDDEN_MODULES = {
+    "os",
+    "sys",
+    "subprocess",
+    "shutil",
+    "socket",
+    "builtins",
+    "importlib",
+    "io",
+    "pathlib",
+    "tempfile",
+}
+# Ways into the JVM through Spark's py4j gateway, where Java can run commands.
+JVM_ROUTES = {
+    "_jvm",
+    "_jhc",
+    "_jbackend",
+    "_gateway",
+    "jvm",
+    "java",
+    "Env",
+    "spark_context",
+    "current_backend",
+}
+FORBIDDEN_ATTRS = {"stop", "init", "fs"} | JVM_ROUTES | FORBIDDEN_MODULES
 FORBIDDEN_ATTR_WORDS = ("write", "export", "checkpoint", "hadoop_", "copy_log")
 CACHE_VERSION = 1
 _RUN_LOCK = threading.Lock()
@@ -53,6 +80,21 @@ _RUN_LOCK = threading.Lock()
 
 class CodeRejected(ValueError):
     """Code that the runner refuses to execute."""
+
+
+def _forbidden(name: str) -> bool:
+    """
+    Return whether code may not use this attribute or imported name.
+
+    :param name: Attribute name, or one part of an imported name.
+    :return: True if the name is refused.
+    """
+    return (
+        name in FORBIDDEN_ATTRS
+        or name.startswith("__")
+        or name == "*"
+        or any(w in name for w in FORBIDDEN_ATTR_WORDS)
+    )
 
 
 def check_code(code: str) -> None:
@@ -77,15 +119,14 @@ def check_code(code: str) -> None:
             for name in names:
                 if name.split(".")[0] not in ALLOWED_IMPORTS:
                     raise CodeRejected(f"import of {name!r} is not allowed")
+            for alias in node.names:
+                if any(_forbidden(part) for part in alias.name.split(".")):
+                    raise CodeRejected(f"import of {alias.name!r} is not allowed")
         elif isinstance(node, ast.Name) and node.id in FORBIDDEN_NAMES:
             raise CodeRejected(f"{node.id}() is not allowed")
         elif isinstance(node, ast.Attribute):
             attr = node.attr
-            if (
-                attr in FORBIDDEN_ATTRS
-                or attr.startswith("__")
-                or any(w in attr for w in FORBIDDEN_ATTR_WORDS)
-            ):
+            if _forbidden(attr):
                 raise CodeRejected(
                     f".{attr} is not allowed (no writes, exports, or session changes; "
                     "the Hail session is already running)"

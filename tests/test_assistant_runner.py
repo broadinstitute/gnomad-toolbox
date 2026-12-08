@@ -18,6 +18,7 @@ from evals.hail_grade import (
     release_table,
     scala_to_python_type,
 )
+from gnomad_toolbox.assistant import session
 from gnomad_toolbox.assistant.functions import (
     FUNCTION_NOTES,
     list_toolbox_functions,
@@ -47,6 +48,22 @@ def test_gcs_conf_is_unauthenticated_and_uses_the_proxy() -> None:
     assert not any("keyfile" in k or "project" in k for k in conf)
 
 
+def test_init_hail_keeps_spark_local(monkeypatch, tmp_path) -> None:
+    """The session has no Spark web UI and its driver listens on loopback only."""
+    calls = []
+    monkeypatch.setattr(session, "_INITIALIZED", False)
+    monkeypatch.setattr(session, "check_runtime", lambda: None)
+    monkeypatch.setattr(session.hl, "init", lambda **kw: calls.append(kw))
+    monkeypatch.setenv("GNOMAD_TOOLBOX_CACHE_DIR", str(tmp_path))
+    monkeypatch.delenv("HTTPS_PROXY", raising=False)
+    monkeypatch.delenv("https_proxy", raising=False)
+    session.init_hail()
+    conf = calls[0]["spark_conf"]
+    assert conf["spark.ui.enabled"] == "false"
+    assert conf["spark.driver.bindAddress"] == conf["spark.driver.host"] == "127.0.0.1"
+    assert conf["spark.hadoop.fs.gs.auth.type"] == "UNAUTHENTICATED"
+
+
 def test_check_code_accepts_toolbox_code() -> None:
     """Ordinary toolbox code that assigns result passes the guard."""
     check_code(OK_CODE)
@@ -65,6 +82,22 @@ def test_check_code_accepts_toolbox_code() -> None:
         ("hl.init()\nresult = 1", ".init"),
         ("result = (1).__class__", ".__class__"),
         ("hl.hadoop_copy('a', 'b')\nresult = 1", ".hadoop_copy"),
+        (
+            "from gnomad_toolbox.assistant.runner import os\nresult = os.getcwd()",
+            "import of 'os'",
+        ),
+        (
+            "import gnomad_toolbox.assistant.runner as r\nresult = r.os.getcwd()",
+            ".os",
+        ),
+        ("result = getattr(hl.Table, 'wri' + 'te')", "getattr()"),
+        ("from hail.methods import export_vcf\nresult = 1", "import of 'export_vcf'"),
+        ("from hail import *\nresult = 1", "import of '*'"),
+        ("result = hl.current_backend().fs", ".fs"),
+        ("result = hl.current_backend()", ".current_backend"),
+        ("result = hl.spark_context()._gateway", "._gateway"),
+        ("result = hl.spark_context()", ".spark_context"),
+        ("from hail.utils.java import Env\nresult = Env.jvm()", "import of"),
         ("x = 1", "assign its answer"),
         ("result = (", "syntax error"),
     ],

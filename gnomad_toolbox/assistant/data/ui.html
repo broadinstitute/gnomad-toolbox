@@ -252,8 +252,9 @@
 
 ht = get_single_variant("chr1-55051215-G-GA", data_type="exomes", version="4.1.1")
 result = ht.select(AF=ht.freq[ht.freq_index_dict["adj"]].AF, filters=ht.filters)</textarea></label>
-      <p class="hint">Runs exactly as written. Writes, exports, shell commands, and
-        imports outside hail and gnomad-toolbox are refused.</p>
+      <p class="hint">Runs exactly as written, as you, on this computer. A check refuses
+        writes, exports, shell commands, and imports outside hail and gnomad-toolbox,
+        but it only catches mistakes; it is not a sandbox.</p>
       <div class="buttons">
         <button class="primary" type="submit" value="run">Run</button>
       </div>
