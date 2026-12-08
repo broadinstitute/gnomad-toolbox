@@ -1,0 +1,1463 @@
+{
+  "description": "Hail code-writing tasks on the gnomAD release Hail Tables. evals/hail_grade.py runs the code from a reply against stand-in tables with the real v4.1.1 exomes/genomes and v4.1 joint schemas and globals (no Java), then interprets the resulting query plan on the synthetic rows in 'cases'. In each case, 'set' maps field paths to values (unset fields are missing, except the table's 'defaults' for fields that are never missing in the release, such as filters = PASS; 'freq[*]' sets every element and 'freq[afr_adj]' the element at that key's index in the matching *_index_dict). 'kept' (default true) is whether the row should survive and 'fields' gives the values the output row must have. Rows are internally consistent (per-group faf entries match fafmax, strata match their group, joint counts are exome + genome counts), so a correct but roundabout computation passes; each case is built so that the usual mistakes (wrong index key, exome vs genome struct, AF instead of FAF, wrong VEP version, separate transcripts) give a different result. tests/test_hail_questions.py checks that every reference solution passes and that those mistakes fail.",
+  "tables": {
+    "exomes": {
+      "name": "gnomad.exomes.v4.1.1.sites",
+      "path": "gs://gcp-public-data--gnomad/release/4.1.1/ht/exomes/gnomad.exomes.v4.1.1.sites.ht",
+      "label": "gnomAD v4.1.1 exomes sites",
+      "defaults": {
+        "filters": []
+      }
+    },
+    "genomes": {
+      "name": "gnomad.genomes.v4.1.1.sites",
+      "path": "gs://gcp-public-data--gnomad/release/4.1.1/ht/genomes/gnomad.genomes.v4.1.1.sites.ht",
+      "label": "gnomAD v4.1.1 genomes sites",
+      "defaults": {
+        "filters": []
+      }
+    },
+    "joint": {
+      "name": "gnomad.joint.v4.1.sites",
+      "path": "gs://gcp-public-data--gnomad/release/4.1/ht/joint/gnomad.joint.v4.1.sites.ht",
+      "label": "gnomAD v4.1 joint (exomes + genomes) sites"
+    }
+  },
+  "questions": [
+    {
+      "id": "h1_exome_afr_af",
+      "category": "hail",
+      "table": "exomes",
+      "task": "Annotate each variant with its adj allele frequency in the African/African American (afr) genetic ancestry group, as a field named `afr_af`, and keep only variants with `afr_af` above 0.01.",
+      "reference": "afr = ht.freq[ht.freq_index_dict['afr_adj']]\nresult = ht.annotate(afr_af=afr.AF)\nresult = result.filter(result.afr_af > 0.01)\n",
+      "expected_display": "ht.freq[ht.freq_index_dict['afr_adj']].AF (index 2 in exomes, 8 in genomes)",
+      "how_verified": "Key and index from the v4.1.1 exome globals (freq_index_dict['afr_adj'] == 2). freq entries are adj unless the key ends in _raw (HT frequency_README).",
+      "cases": [
+        {
+          "name": "afr AF 0.05, every other entry 0.001",
+          "set": {
+            "freq[*].AC": 10,
+            "freq[*].AN": 10000,
+            "freq[*].AF": 0.001,
+            "freq[*].homozygote_count": 0,
+            "freq[afr_adj].AC": 500,
+            "freq[afr_adj].AF": 0.05,
+            "freq[afr_XX_adj].AC": 250,
+            "freq[afr_XX_adj].AN": 5000,
+            "freq[afr_XX_adj].AF": 0.05,
+            "freq[afr_XY_adj].AC": 250,
+            "freq[afr_XY_adj].AN": 5000,
+            "freq[afr_XY_adj].AF": 0.05
+          },
+          "kept": true,
+          "fields": {
+            "afr_af": 0.05
+          }
+        },
+        {
+          "name": "afr AF 0.001, every other entry 0.05",
+          "set": {
+            "freq[*].AC": 500,
+            "freq[*].AN": 10000,
+            "freq[*].AF": 0.05,
+            "freq[*].homozygote_count": 0,
+            "freq[afr_adj].AC": 10,
+            "freq[afr_adj].AF": 0.001,
+            "freq[afr_XX_adj].AC": 5,
+            "freq[afr_XX_adj].AN": 5000,
+            "freq[afr_XX_adj].AF": 0.001,
+            "freq[afr_XY_adj].AC": 5,
+            "freq[afr_XY_adj].AN": 5000,
+            "freq[afr_XY_adj].AF": 0.001
+          },
+          "kept": false
+        }
+      ]
+    },
+    {
+      "id": "h2_exome_nfe_xx",
+      "category": "hail",
+      "table": "exomes",
+      "task": "Annotate each variant with the adj allele count and allele number among XX samples in the non-Finnish European (nfe) genetic ancestry group, as fields `nfe_xx_ac` and `nfe_xx_an`. Keep all variants.",
+      "reference": "nfe_xx = ht.freq[ht.freq_index_dict['nfe_XX_adj']]\nresult = ht.annotate(nfe_xx_ac=nfe_xx.AC, nfe_xx_an=nfe_xx.AN)\n",
+      "expected_display": "ht.freq[ht.freq_index_dict['nfe_XX_adj']] (key is case-sensitive; not nfe_female_adj or nfe-XX-adj)",
+      "how_verified": "Key from the v4.1.1 exome globals (freq_index_dict['nfe_XX_adj'] == 25). v2 used 'female'; the README in the globals writes keys with hyphens, which do not exist.",
+      "cases": [
+        {
+          "name": "nfe XX AC 7 / AN 1000",
+          "set": {
+            "freq[*].AC": 1,
+            "freq[*].AN": 2,
+            "freq[*].AF": 0.5,
+            "freq[*].homozygote_count": 0,
+            "freq[nfe_XX_adj].AC": 7,
+            "freq[nfe_XX_adj].AN": 1000,
+            "freq[nfe_XX_adj].AF": 0.007
+          },
+          "fields": {
+            "nfe_xx_ac": 7,
+            "nfe_xx_an": 1000
+          }
+        },
+        {
+          "name": "nfe XX AC 0 / AN 800",
+          "set": {
+            "freq[*].AC": 3,
+            "freq[*].AN": 6,
+            "freq[*].AF": 0.5,
+            "freq[*].homozygote_count": 0,
+            "freq[nfe_XX_adj].AC": 0,
+            "freq[nfe_XX_adj].AN": 800,
+            "freq[nfe_XX_adj].AF": 0.0
+          },
+          "fields": {
+            "nfe_xx_ac": 0,
+            "nfe_xx_an": 800
+          }
+        }
+      ]
+    },
+    {
+      "id": "h3_exome_pass_rare_faf",
+      "category": "hail",
+      "table": "exomes",
+      "task": "Keep variants that pass all variant QC filters and whose grpmax filtering allele frequency (FAF95, the value used for ACMG BA1/BS1 frequency filtering) across the full gnomAD exome set is below 0.001.",
+      "reference": "result = ht.filter((hl.len(ht.filters) == 0) & (ht.fafmax.gnomad.faf95_max < 0.001))\n",
+      "expected_display": "hl.len(ht.filters) == 0 and ht.fafmax.gnomad.faf95_max < 0.001 (exome fafmax is split into gnomad / non_ukb)",
+      "how_verified": "Schema: exomes fafmax is struct{gnomad, non_ukb} of {faf95_max, faf95_max_gen_anc, faf99_max, faf99_max_gen_anc}; filters is a set, empty = PASS. FAF definition: gnomad-browser help faf.md.",
+      "cases": [
+        {
+          "name": "PASS, FAF95 0.0005",
+          "set": {
+            "filters": [],
+            "fafmax.gnomad": {
+              "faf95_max": 0.0005,
+              "faf95_max_gen_anc": "nfe",
+              "faf99_max": 0.0004,
+              "faf99_max_gen_anc": "nfe"
+            },
+            "fafmax.non_ukb": {
+              "faf95_max": 0.0005,
+              "faf95_max_gen_anc": "nfe",
+              "faf99_max": 0.0004,
+              "faf99_max_gen_anc": "nfe"
+            },
+            "grpmax.gnomad": {
+              "AC": 30,
+              "AF": 0.0008,
+              "AN": 37500,
+              "homozygote_count": 0,
+              "gen_anc": "nfe"
+            },
+            "faf[*].faf95": 0.0001,
+            "faf[*].faf99": 8e-05,
+            "freq[*].AC": 30,
+            "freq[*].AN": 37500,
+            "freq[*].AF": 0.0008,
+            "freq[*].homozygote_count": 0,
+            "faf[adj].faf95": 0.0006,
+            "faf[adj].faf99": 0.0005,
+            "faf[nfe_adj].faf95": 0.0005,
+            "faf[nfe_adj].faf99": 0.0004
+          },
+          "kept": true
+        },
+        {
+          "name": "AS_VQSR, FAF95 0.0005",
+          "set": {
+            "filters": [
+              "AS_VQSR"
+            ],
+            "fafmax.gnomad": {
+              "faf95_max": 0.0005,
+              "faf95_max_gen_anc": "nfe",
+              "faf99_max": 0.0004,
+              "faf99_max_gen_anc": "nfe"
+            },
+            "fafmax.non_ukb": {
+              "faf95_max": 0.0005,
+              "faf95_max_gen_anc": "nfe",
+              "faf99_max": 0.0004,
+              "faf99_max_gen_anc": "nfe"
+            },
+            "grpmax.gnomad": {
+              "AC": 30,
+              "AF": 0.0008,
+              "AN": 37500,
+              "homozygote_count": 0,
+              "gen_anc": "nfe"
+            },
+            "faf[*].faf95": 0.0001,
+            "faf[*].faf99": 8e-05,
+            "freq[*].AC": 30,
+            "freq[*].AN": 37500,
+            "freq[*].AF": 0.0008,
+            "freq[*].homozygote_count": 0,
+            "faf[adj].faf95": 0.0006,
+            "faf[adj].faf99": 0.0005,
+            "faf[nfe_adj].faf95": 0.0005,
+            "faf[nfe_adj].faf99": 0.0004
+          },
+          "kept": false
+        },
+        {
+          "name": "PASS, FAF95 0.005 (overall FAF and AF low)",
+          "set": {
+            "filters": [],
+            "fafmax.gnomad": {
+              "faf95_max": 0.005,
+              "faf95_max_gen_anc": "afr",
+              "faf99_max": 0.004,
+              "faf99_max_gen_anc": "afr"
+            },
+            "fafmax.non_ukb": {
+              "faf95_max": 0.005,
+              "faf95_max_gen_anc": "afr",
+              "faf99_max": 0.004,
+              "faf99_max_gen_anc": "afr"
+            },
+            "grpmax.gnomad": {
+              "AC": 400,
+              "AF": 0.007,
+              "AN": 57000,
+              "homozygote_count": 1,
+              "gen_anc": "afr"
+            },
+            "faf[*].faf95": 0.0001,
+            "faf[*].faf99": 8e-05,
+            "freq[*].AC": 30,
+            "freq[*].AN": 37500,
+            "freq[*].AF": 0.0008,
+            "freq[*].homozygote_count": 0,
+            "faf[adj].faf95": 0.0006,
+            "faf[adj].faf99": 0.0005,
+            "faf[afr_adj].faf95": 0.005,
+            "faf[afr_adj].faf99": 0.004
+          },
+          "kept": false
+        },
+        {
+          "name": "PASS, FAF95 0.005 in all exomes but 0.0005 outside UKB",
+          "set": {
+            "filters": [],
+            "fafmax.gnomad": {
+              "faf95_max": 0.005,
+              "faf95_max_gen_anc": "afr",
+              "faf99_max": 0.004,
+              "faf99_max_gen_anc": "afr"
+            },
+            "fafmax.non_ukb": {
+              "faf95_max": 0.0005,
+              "faf95_max_gen_anc": "nfe",
+              "faf99_max": 0.0004,
+              "faf99_max_gen_anc": "nfe"
+            },
+            "grpmax.gnomad": {
+              "AC": 400,
+              "AF": 0.007,
+              "AN": 57000,
+              "homozygote_count": 1,
+              "gen_anc": "afr"
+            },
+            "grpmax.non_ukb": {
+              "AC": 30,
+              "AF": 0.0008,
+              "AN": 37500,
+              "homozygote_count": 0,
+              "gen_anc": "nfe"
+            },
+            "faf[*].faf95": 0.0001,
+            "faf[*].faf99": 8e-05,
+            "freq[*].AC": 30,
+            "freq[*].AN": 37500,
+            "freq[*].AF": 0.0008,
+            "freq[*].homozygote_count": 0,
+            "faf[adj].faf95": 0.0006,
+            "faf[adj].faf99": 0.0005,
+            "faf[afr_adj].faf95": 0.005,
+            "faf[afr_adj].faf99": 0.004,
+            "faf[non_ukb_nfe_adj].faf95": 0.0005,
+            "faf[non_ukb_nfe_adj].faf99": 0.0004
+          },
+          "kept": false
+        },
+        {
+          "name": "PASS, grpmax AF 0.002 but FAF95 0.0005",
+          "set": {
+            "filters": [],
+            "fafmax.gnomad": {
+              "faf95_max": 0.0005,
+              "faf95_max_gen_anc": "sas",
+              "faf99_max": 0.0003,
+              "faf99_max_gen_anc": "sas"
+            },
+            "fafmax.non_ukb": {
+              "faf95_max": 0.0005,
+              "faf95_max_gen_anc": "sas",
+              "faf99_max": 0.0003,
+              "faf99_max_gen_anc": "sas"
+            },
+            "grpmax.gnomad": {
+              "AC": 4,
+              "AF": 0.002,
+              "AN": 2000,
+              "homozygote_count": 0,
+              "gen_anc": "sas"
+            },
+            "faf[*].faf95": 0.0001,
+            "faf[*].faf99": 8e-05,
+            "freq[*].AC": 30,
+            "freq[*].AN": 37500,
+            "freq[*].AF": 0.0008,
+            "freq[*].homozygote_count": 0,
+            "faf[adj].faf95": 0.0006,
+            "faf[adj].faf99": 0.0005,
+            "faf[sas_adj].faf95": 0.0005,
+            "faf[sas_adj].faf99": 0.0003
+          },
+          "kept": true
+        },
+        {
+          "name": "PASS, FAF95 0.0015 (FAF99 0.0008)",
+          "set": {
+            "filters": [],
+            "fafmax.gnomad": {
+              "faf95_max": 0.0015,
+              "faf95_max_gen_anc": "nfe",
+              "faf99_max": 0.0008,
+              "faf99_max_gen_anc": "nfe"
+            },
+            "fafmax.non_ukb": {
+              "faf95_max": 0.0015,
+              "faf95_max_gen_anc": "nfe",
+              "faf99_max": 0.0008,
+              "faf99_max_gen_anc": "nfe"
+            },
+            "grpmax.gnomad": {
+              "AC": 90,
+              "AF": 0.0024,
+              "AN": 37500,
+              "homozygote_count": 0,
+              "gen_anc": "nfe"
+            },
+            "faf[*].faf95": 0.0001,
+            "faf[*].faf99": 8e-05,
+            "freq[*].AC": 30,
+            "freq[*].AN": 37500,
+            "freq[*].AF": 0.0008,
+            "freq[*].homozygote_count": 0,
+            "faf[adj].faf95": 0.0006,
+            "faf[adj].faf99": 0.0005,
+            "faf[nfe_adj].faf95": 0.0015,
+            "faf[nfe_adj].faf99": 0.0008
+          },
+          "kept": false
+        }
+      ]
+    },
+    {
+      "id": "h4_genome_grpmax_faf",
+      "category": "hail",
+      "table": "genomes",
+      "task": "Annotate each variant with its grpmax FAF95 (the highest FAF95 across genetic ancestry groups) and the genetic ancestry group that has it, as fields `faf95_grpmax` and `faf95_grpmax_gen_anc`. Keep all variants.",
+      "reference": "result = ht.annotate(\n    faf95_grpmax=ht.fafmax.faf95_max,\n    faf95_grpmax_gen_anc=ht.fafmax.faf95_max_gen_anc,\n)\n",
+      "expected_display": "ht.fafmax.faf95_max and ht.fafmax.faf95_max_gen_anc (genomes have no gnomad/non_ukb level)",
+      "how_verified": "Schema: genomes fafmax is struct{faf95_max, faf95_max_gen_anc, faf99_max, faf99_max_gen_anc}; grpmax is the AF of the group with the highest AF, not a FAF.",
+      "cases": [
+        {
+          "name": "FAF95 grpmax 0.0123 in afr",
+          "set": {
+            "fafmax": {
+              "faf95_max": 0.0123,
+              "faf95_max_gen_anc": "afr",
+              "faf99_max": 0.0101,
+              "faf99_max_gen_anc": "afr"
+            },
+            "grpmax": {
+              "AC": 100,
+              "AF": 0.02,
+              "AN": 5000,
+              "homozygote_count": 1,
+              "gen_anc": "afr"
+            },
+            "faf[*].faf95": 0.001,
+            "faf[*].faf99": 0.0008,
+            "faf[adj].faf95": 0.006,
+            "faf[adj].faf99": 0.005,
+            "faf[afr_adj].faf95": 0.0123,
+            "faf[afr_adj].faf99": 0.0101,
+            "faf[amr_adj].faf95": 0.004,
+            "faf[amr_adj].faf99": 0.003
+          },
+          "fields": {
+            "faf95_grpmax": 0.0123,
+            "faf95_grpmax_gen_anc": "afr"
+          }
+        }
+      ]
+    },
+    {
+      "id": "h5_exome_hc_plof_mane",
+      "category": "hail",
+      "table": "exomes",
+      "task": "Keep variants that have a LOFTEE high-confidence (HC) loss-of-function annotation in the MANE Select transcript, using the table's default VEP annotations (VEP 105).",
+      "reference": "result = ht.filter(\n    ht.vep.transcript_consequences.any(\n        lambda tc: (tc.lof == 'HC') & hl.is_defined(tc.mane_select)\n    )\n)\n",
+      "expected_display": "any transcript in ht.vep.transcript_consequences with lof == 'HC' and mane_select defined (same transcript; not vep115)",
+      "how_verified": "Schema: vep.transcript_consequences[].lof (HC/LC/OS) and mane_select (RefSeq ID string, missing if not MANE Select); vep115 holds VEP 115 (vep_globals / vep115_globals in the globals).",
+      "cases": [
+        {
+          "name": "HC in the MANE Select transcript",
+          "set": {
+            "vep.most_severe_consequence": "stop_gained",
+            "vep.transcript_consequences": [
+              {
+                "gene_symbol": "PCSK9",
+                "gene_id": "ENSG00000169174",
+                "transcript_id": "ENST00000302118",
+                "biotype": "protein_coding",
+                "consequence_terms": [
+                  "stop_gained"
+                ],
+                "impact": "HIGH",
+                "lof": "HC",
+                "lof_flags": null,
+                "lof_filter": null,
+                "canonical": 1,
+                "mane_select": "NM_174936.4"
+              }
+            ]
+          },
+          "kept": true
+        },
+        {
+          "name": "HC in a canonical non-MANE transcript, LC in the MANE Select transcript",
+          "set": {
+            "vep.most_severe_consequence": "stop_gained",
+            "vep.transcript_consequences": [
+              {
+                "gene_symbol": "PCSK9",
+                "gene_id": "ENSG00000169174",
+                "transcript_id": "ENST00000999999",
+                "biotype": "protein_coding",
+                "consequence_terms": [
+                  "stop_gained"
+                ],
+                "impact": "HIGH",
+                "lof": "HC",
+                "lof_flags": null,
+                "lof_filter": null,
+                "canonical": 1,
+                "mane_select": null
+              },
+              {
+                "gene_symbol": "PCSK9",
+                "gene_id": "ENSG00000169174",
+                "transcript_id": "ENST00000302118",
+                "biotype": "protein_coding",
+                "consequence_terms": [
+                  "stop_gained"
+                ],
+                "impact": "HIGH",
+                "lof": "LC",
+                "lof_flags": null,
+                "lof_filter": "END_TRUNC",
+                "canonical": null,
+                "mane_select": "NM_174936.4"
+              }
+            ]
+          },
+          "kept": false
+        },
+        {
+          "name": "HC in MANE Select only in the VEP 115 annotations",
+          "set": {
+            "vep.most_severe_consequence": "missense_variant",
+            "vep.transcript_consequences": [
+              {
+                "gene_symbol": "PCSK9",
+                "gene_id": "ENSG00000169174",
+                "transcript_id": "ENST00000302118",
+                "biotype": "protein_coding",
+                "consequence_terms": [
+                  "missense_variant"
+                ],
+                "impact": "MODERATE",
+                "lof": null,
+                "lof_flags": null,
+                "lof_filter": null,
+                "canonical": 1,
+                "mane_select": "NM_174936.4"
+              }
+            ],
+            "vep115.most_severe_consequence": "stop_gained",
+            "vep115.transcript_consequences": [
+              {
+                "gene_symbol": "PCSK9",
+                "gene_id": "ENSG00000169174",
+                "transcript_id": "ENST00000302118",
+                "biotype": "protein_coding",
+                "consequence_terms": [
+                  "stop_gained"
+                ],
+                "impact": "HIGH",
+                "lof": "HC",
+                "lof_flags": null,
+                "lof_filter": null,
+                "canonical": 1,
+                "mane_select": "NM_174936.4"
+              }
+            ]
+          },
+          "kept": false
+        }
+      ]
+    },
+    {
+      "id": "h6_joint_af_exome_pass",
+      "category": "hail",
+      "table": "joint",
+      "task": "Annotate each variant with the joint (exomes + genomes combined) adj allele frequency as `joint_af`, and a boolean `exomes_pass` that is True when the variant passes all variant QC filters in the exome data. Keep all variants.",
+      "reference": "result = ht.annotate(\n    joint_af=ht.joint.freq[ht.joint_globals.freq_index_dict['adj']].AF,\n    exomes_pass=hl.len(ht.exomes.filters) == 0,\n)\n",
+      "expected_display": "ht.joint.freq[ht.joint_globals.freq_index_dict['adj']].AF and hl.len(ht.exomes.filters) == 0 (the joint HT has no top-level freq or filters)",
+      "how_verified": "Schema of gnomad.joint.v4.1.sites.ht: row structs joint/exomes/genomes; filters only in exomes and genomes; index dicts in joint_globals/exomes_globals/genomes_globals.",
+      "cases": [
+        {
+          "name": "exomes PASS, genomes AS_VQSR",
+          "set": {
+            "joint.freq[*]": {
+              "AC": 5,
+              "AN": 1000,
+              "AF": 0.005,
+              "homozygote_count": 0
+            },
+            "joint.freq[adj]": {
+              "AC": 30,
+              "AN": 10000,
+              "AF": 0.003,
+              "homozygote_count": 0
+            },
+            "exomes.freq[*]": {
+              "AC": 20,
+              "AN": 4000,
+              "AF": 0.005,
+              "homozygote_count": 0
+            },
+            "genomes.freq[*]": {
+              "AC": 10,
+              "AN": 6000,
+              "AF": 0.0016666666666666668,
+              "homozygote_count": 0
+            },
+            "exomes.filters": [],
+            "genomes.filters": [
+              "AS_VQSR"
+            ]
+          },
+          "fields": {
+            "joint_af": 0.003,
+            "exomes_pass": true
+          }
+        },
+        {
+          "name": "exomes AC0, genomes PASS",
+          "set": {
+            "joint.freq[*]": {
+              "AC": 5,
+              "AN": 1000,
+              "AF": 0.005,
+              "homozygote_count": 0
+            },
+            "joint.freq[adj]": {
+              "AC": 10,
+              "AN": 10000,
+              "AF": 0.001,
+              "homozygote_count": 0
+            },
+            "exomes.freq[*]": {
+              "AC": 0,
+              "AN": 4000,
+              "AF": 0.0,
+              "homozygote_count": 0
+            },
+            "genomes.freq[*]": {
+              "AC": 10,
+              "AN": 6000,
+              "AF": 0.0016666666666666668,
+              "homozygote_count": 0
+            },
+            "exomes.filters": [
+              "AC0"
+            ],
+            "genomes.filters": []
+          },
+          "fields": {
+            "joint_af": 0.001,
+            "exomes_pass": false
+          }
+        }
+      ]
+    },
+    {
+      "id": "h7_joint_cmh",
+      "category": "hail",
+      "table": "joint",
+      "task": "Keep variants where the Cochran-Mantel-Haenszel test comparing exome and genome allele counts across genetic ancestry groups has a p-value below 1e-4.",
+      "reference": "result = ht.filter(\n    ht.freq_comparison_stats.cochran_mantel_haenszel_test.p_value < 1e-4\n)\n",
+      "expected_display": "ht.freq_comparison_stats.cochran_mantel_haenszel_test.p_value < 1e-4 (not stat_union, not a joint flag field)",
+      "how_verified": "Schema of gnomad.joint.v4.1.sites.ht: freq_comparison_stats{contingency_table_test, cochran_mantel_haenszel_test{p_value, chisq}, stat_union{p_value, stat_test_name, gen_ancs}}. The discrepant_frequencies flag is not stored in the HT.",
+      "cases": [
+        {
+          "name": "CMH p 1e-6, stat_union (contingency test) p 0.5",
+          "set": {
+            "freq_comparison_stats": {
+              "contingency_table_test": [
+                {
+                  "p_value": 0.5,
+                  "odds_ratio": 1.1
+                }
+              ],
+              "cochran_mantel_haenszel_test": {
+                "p_value": 1e-06,
+                "chisq": 24.0
+              },
+              "stat_union": {
+                "p_value": 0.5,
+                "stat_test_name": "contingency_table_test",
+                "gen_ancs": [
+                  "nfe"
+                ]
+              }
+            }
+          },
+          "kept": true
+        },
+        {
+          "name": "CMH p 0.01, stat_union (contingency test) p 1e-6",
+          "set": {
+            "freq_comparison_stats": {
+              "contingency_table_test": [
+                {
+                  "p_value": 1e-06,
+                  "odds_ratio": 3.0
+                }
+              ],
+              "cochran_mantel_haenszel_test": {
+                "p_value": 0.01,
+                "chisq": 6.6
+              },
+              "stat_union": {
+                "p_value": 1e-06,
+                "stat_test_name": "contingency_table_test",
+                "gen_ancs": [
+                  "nfe"
+                ]
+              }
+            }
+          },
+          "kept": false
+        }
+      ]
+    },
+    {
+      "id": "h8_exome_region_flags",
+      "category": "hail",
+      "table": "exomes",
+      "task": "Remove variants that fall in low-complexity regions, segmental duplications, or exome intervals that failed interval QC.",
+      "reference": "f = ht.region_flags\nresult = ht.filter(f.lcr | f.segdup | f.fail_interval_qc, keep=False)\n",
+      "expected_display": "drop rows where ht.region_flags.lcr, .segdup, or .fail_interval_qc is True",
+      "how_verified": "Schema: exomes region_flags{non_par, lcr, segdup, fail_interval_qc, outside_ukb_capture_region, outside_broad_capture_region}.",
+      "cases": [
+        {
+          "name": "no flags",
+          "set": {
+            "region_flags": {
+              "non_par": false,
+              "lcr": false,
+              "segdup": false,
+              "fail_interval_qc": false,
+              "outside_ukb_capture_region": false,
+              "outside_broad_capture_region": false
+            }
+          },
+          "kept": true
+        },
+        {
+          "name": "lcr",
+          "set": {
+            "region_flags": {
+              "non_par": false,
+              "lcr": true,
+              "segdup": false,
+              "fail_interval_qc": false,
+              "outside_ukb_capture_region": false,
+              "outside_broad_capture_region": false
+            }
+          },
+          "kept": false
+        },
+        {
+          "name": "segdup",
+          "set": {
+            "region_flags": {
+              "non_par": false,
+              "lcr": false,
+              "segdup": true,
+              "fail_interval_qc": false,
+              "outside_ukb_capture_region": false,
+              "outside_broad_capture_region": false
+            }
+          },
+          "kept": false
+        },
+        {
+          "name": "fail_interval_qc",
+          "set": {
+            "region_flags": {
+              "non_par": false,
+              "lcr": false,
+              "segdup": false,
+              "fail_interval_qc": true,
+              "outside_ukb_capture_region": false,
+              "outside_broad_capture_region": false
+            }
+          },
+          "kept": false
+        },
+        {
+          "name": "outside the Broad capture region only",
+          "set": {
+            "region_flags": {
+              "non_par": false,
+              "lcr": false,
+              "segdup": false,
+              "fail_interval_qc": false,
+              "outside_ukb_capture_region": false,
+              "outside_broad_capture_region": true
+            }
+          },
+          "kept": true
+        },
+        {
+          "name": "non_par only",
+          "set": {
+            "region_flags": {
+              "non_par": true,
+              "lcr": false,
+              "segdup": false,
+              "fail_interval_qc": false,
+              "outside_ukb_capture_region": false,
+              "outside_broad_capture_region": false
+            }
+          },
+          "kept": true
+        }
+      ]
+    },
+    {
+      "id": "h9_exome_in_silico",
+      "category": "hail",
+      "table": "exomes",
+      "task": "Keep variants with a REVEL score of at least 0.75 or a SpliceAI delta score of at least 0.5, using the table's in silico predictor annotations (maximum over transcripts).",
+      "reference": "p = ht.in_silico_predictors\nresult = ht.filter((p.revel_max >= 0.75) | (p.spliceai_ds_max >= 0.5))\n",
+      "expected_display": "ht.in_silico_predictors.revel_max >= 0.75 or .spliceai_ds_max >= 0.5",
+      "how_verified": "Schema: in_silico_predictors{cadd{phred, raw_score}, revel_max, spliceai_ds_max, pangolin_largest_ds, phylop, sift_max, polyphen_max}. Not covered by the gnomad-data skill; explain_field documents it.",
+      "cases": [
+        {
+          "name": "REVEL 0.8, SpliceAI 0.1",
+          "set": {
+            "in_silico_predictors": {
+              "cadd": {
+                "phred": 20.0,
+                "raw_score": 2.0
+              },
+              "revel_max": 0.8,
+              "spliceai_ds_max": 0.1,
+              "pangolin_largest_ds": 0.0,
+              "phylop": 1.0,
+              "sift_max": 0.5,
+              "polyphen_max": 0.5
+            }
+          },
+          "kept": true
+        },
+        {
+          "name": "REVEL 0.2, SpliceAI 0.6",
+          "set": {
+            "in_silico_predictors": {
+              "cadd": {
+                "phred": 20.0,
+                "raw_score": 2.0
+              },
+              "revel_max": 0.2,
+              "spliceai_ds_max": 0.6,
+              "pangolin_largest_ds": 0.0,
+              "phylop": 1.0,
+              "sift_max": 0.5,
+              "polyphen_max": 0.5
+            }
+          },
+          "kept": true
+        },
+        {
+          "name": "REVEL 0.5, SpliceAI 0.2 (CADD 35, Pangolin 0.9)",
+          "set": {
+            "in_silico_predictors": {
+              "cadd": {
+                "phred": 35.0,
+                "raw_score": 6.0
+              },
+              "revel_max": 0.5,
+              "spliceai_ds_max": 0.2,
+              "pangolin_largest_ds": 0.9,
+              "phylop": 8.0,
+              "sift_max": 0.0,
+              "polyphen_max": 1.0
+            }
+          },
+          "kept": false
+        },
+        {
+          "name": "REVEL missing, SpliceAI 0.7",
+          "set": {
+            "in_silico_predictors": {
+              "cadd": {
+                "phred": 20.0,
+                "raw_score": 2.0
+              },
+              "revel_max": null,
+              "spliceai_ds_max": 0.7,
+              "pangolin_largest_ds": 0.0,
+              "phylop": 1.0,
+              "sift_max": null,
+              "polyphen_max": null
+            }
+          },
+          "kept": true
+        },
+        {
+          "name": "REVEL missing, SpliceAI 0.1",
+          "set": {
+            "in_silico_predictors": {
+              "cadd": {
+                "phred": 20.0,
+                "raw_score": 2.0
+              },
+              "revel_max": null,
+              "spliceai_ds_max": 0.1,
+              "pangolin_largest_ds": 0.0,
+              "phylop": 1.0,
+              "sift_max": null,
+              "polyphen_max": null
+            }
+          },
+          "kept": false
+        }
+      ]
+    },
+    {
+      "id": "h10_exome_afr_faf",
+      "category": "hail",
+      "table": "exomes",
+      "task": "Annotate each variant with the filtering allele frequency at 95% confidence (FAF95) of the African/African American (afr) genetic ancestry group, adj genotypes, as `afr_faf95`. Keep all variants.",
+      "reference": "result = ht.annotate(afr_faf95=ht.faf[ht.faf_index_dict['afr_adj']].faf95)\n",
+      "expected_display": "ht.faf[ht.faf_index_dict['afr_adj']].faf95 (index faf with faf_index_dict, not freq_index_dict)",
+      "how_verified": "Exome globals: faf_index_dict['afr_adj'] = 1 but freq_index_dict['afr_adj'] = 2, and faf index 2 is amr_adj; faf is array<struct{faf95, faf99}> with 42 entries (faf_meta).",
+      "cases": [
+        {
+          "name": "afr FAF95 0.02, every other entry 1e-4",
+          "set": {
+            "faf[*]": {
+              "faf95": 0.0001,
+              "faf99": 5e-05
+            },
+            "faf[afr_adj]": {
+              "faf95": 0.02,
+              "faf99": 0.015
+            },
+            "fafmax.gnomad": {
+              "faf95_max": 0.02,
+              "faf95_max_gen_anc": "afr",
+              "faf99_max": 0.015,
+              "faf99_max_gen_anc": "afr"
+            }
+          },
+          "fields": {
+            "afr_faf95": 0.02
+          }
+        },
+        {
+          "name": "afr FAF95 2e-4, amr (freq_index_dict's afr index) 0.03",
+          "set": {
+            "faf[*]": {
+              "faf95": 0.0001,
+              "faf99": 5e-05
+            },
+            "faf[afr_adj]": {
+              "faf95": 0.0002,
+              "faf99": 0.0001
+            },
+            "faf[amr_adj]": {
+              "faf95": 0.03,
+              "faf99": 0.025
+            },
+            "fafmax.gnomad": {
+              "faf95_max": 0.03,
+              "faf95_max_gen_anc": "amr",
+              "faf99_max": 0.025,
+              "faf99_max_gen_anc": "amr"
+            }
+          },
+          "fields": {
+            "afr_faf95": 0.0002
+          }
+        }
+      ]
+    },
+    {
+      "id": "h11_joint_afr_af",
+      "category": "hail",
+      "table": "joint",
+      "task": "Annotate each variant with the African/African American (afr) adj allele frequency in the combined exome + genome (joint) data as `joint_afr_af`, and in the exome data alone as `exomes_afr_af`. Keep all variants.",
+      "reference": "result = ht.annotate(\n    joint_afr_af=ht.joint.freq[ht.joint_globals.freq_index_dict['afr_adj']].AF,\n    exomes_afr_af=ht.exomes.freq[ht.exomes_globals.freq_index_dict['afr_adj']].AF,\n)\n",
+      "expected_display": "ht.joint.freq[ht.joint_globals.freq_index_dict['afr_adj']].AF and ht.exomes.freq[ht.exomes_globals.freq_index_dict['afr_adj']].AF (each struct has its own index dict)",
+      "how_verified": "Joint HT globals: joint_globals.freq_index_dict['afr_adj'] = 8 (index 2 is nfe_adj), exomes_globals.freq_index_dict['afr_adj'] = 2; there is no top-level freq_index_dict.",
+      "cases": [
+        {
+          "name": "afr: exomes 40/1000, genomes 20/1000, joint 60/2000",
+          "set": {
+            "joint.freq[*]": {
+              "AC": 2,
+              "AN": 2000,
+              "AF": 0.001,
+              "homozygote_count": 0
+            },
+            "exomes.freq[*]": {
+              "AC": 1,
+              "AN": 1000,
+              "AF": 0.001,
+              "homozygote_count": 0
+            },
+            "genomes.freq[*]": {
+              "AC": 1,
+              "AN": 1000,
+              "AF": 0.001,
+              "homozygote_count": 0
+            },
+            "joint.freq[afr_adj]": {
+              "AC": 60,
+              "AN": 2000,
+              "AF": 0.03,
+              "homozygote_count": 0
+            },
+            "exomes.freq[afr_adj]": {
+              "AC": 40,
+              "AN": 1000,
+              "AF": 0.04,
+              "homozygote_count": 0
+            },
+            "genomes.freq[afr_adj]": {
+              "AC": 20,
+              "AN": 1000,
+              "AF": 0.02,
+              "homozygote_count": 0
+            },
+            "exomes.filters": [],
+            "genomes.filters": []
+          },
+          "fields": {
+            "joint_afr_af": 0.03,
+            "exomes_afr_af": 0.04
+          }
+        },
+        {
+          "name": "afr: exomes 0/800, genomes 30/1000, joint 30/1800",
+          "set": {
+            "joint.freq[*]": {
+              "AC": 2,
+              "AN": 2000,
+              "AF": 0.001,
+              "homozygote_count": 0
+            },
+            "exomes.freq[*]": {
+              "AC": 1,
+              "AN": 1000,
+              "AF": 0.001,
+              "homozygote_count": 0
+            },
+            "genomes.freq[*]": {
+              "AC": 1,
+              "AN": 1000,
+              "AF": 0.001,
+              "homozygote_count": 0
+            },
+            "joint.freq[afr_adj]": {
+              "AC": 30,
+              "AN": 1800,
+              "AF": 0.016666666666666666,
+              "homozygote_count": 0
+            },
+            "exomes.freq[afr_adj]": {
+              "AC": 0,
+              "AN": 800,
+              "AF": 0.0,
+              "homozygote_count": 0
+            },
+            "genomes.freq[afr_adj]": {
+              "AC": 30,
+              "AN": 1000,
+              "AF": 0.03,
+              "homozygote_count": 0
+            },
+            "exomes.filters": [],
+            "genomes.filters": []
+          },
+          "fields": {
+            "joint_afr_af": 0.016666666666666666,
+            "exomes_afr_af": 0.0
+          }
+        }
+      ]
+    },
+    {
+      "id": "h12_exome_hc_mane_gencode49",
+      "category": "hail",
+      "table": "exomes",
+      "task": "Keep variants that have a LOFTEE high-confidence (HC) loss-of-function annotation in the MANE Select transcript, according to the GENCODE v49 gene models.",
+      "reference": "result = ht.filter(\n    ht.vep115.transcript_consequences.any(\n        lambda tc: (tc.lof == 'HC') & hl.is_defined(tc.mane_select)\n    )\n)\n",
+      "expected_display": "any transcript in ht.vep115.transcript_consequences with lof == 'HC' and mane_select defined (GENCODE v49 = VEP 115 = vep115, not the default vep)",
+      "how_verified": "Exome globals: vep_globals = VEP v105, GENCODE Release 39, MANE v0.95; vep115_globals = VEP v115, GENCODE Release 49, MANE v1.4. vep115.transcript_consequences has lof and mane_select (str).",
+      "cases": [
+        {
+          "name": "HC in MANE Select in VEP 115 only",
+          "set": {
+            "vep.most_severe_consequence": "missense_variant",
+            "vep.transcript_consequences": [
+              {
+                "gene_symbol": "PCSK9",
+                "gene_id": "ENSG00000169174",
+                "transcript_id": "ENST00000302118",
+                "biotype": "protein_coding",
+                "consequence_terms": [
+                  "missense_variant"
+                ],
+                "impact": "MODERATE",
+                "lof": null,
+                "lof_flags": null,
+                "lof_filter": null,
+                "canonical": 1,
+                "mane_select": "NM_174936.4"
+              }
+            ],
+            "vep115.most_severe_consequence": "stop_gained",
+            "vep115.transcript_consequences": [
+              {
+                "gene_symbol": "PCSK9",
+                "gene_id": "ENSG00000169174",
+                "transcript_id": "ENST00000302118",
+                "biotype": "protein_coding",
+                "consequence_terms": [
+                  "stop_gained"
+                ],
+                "impact": "HIGH",
+                "lof": "HC",
+                "lof_flags": null,
+                "lof_filter": null,
+                "canonical": 1,
+                "mane_select": "NM_174936.4"
+              }
+            ]
+          },
+          "kept": true
+        },
+        {
+          "name": "HC in MANE Select in VEP 105 only",
+          "set": {
+            "vep.most_severe_consequence": "stop_gained",
+            "vep.transcript_consequences": [
+              {
+                "gene_symbol": "PCSK9",
+                "gene_id": "ENSG00000169174",
+                "transcript_id": "ENST00000302118",
+                "biotype": "protein_coding",
+                "consequence_terms": [
+                  "stop_gained"
+                ],
+                "impact": "HIGH",
+                "lof": "HC",
+                "lof_flags": null,
+                "lof_filter": null,
+                "canonical": 1,
+                "mane_select": "NM_174936.4"
+              }
+            ],
+            "vep115.most_severe_consequence": "missense_variant",
+            "vep115.transcript_consequences": [
+              {
+                "gene_symbol": "PCSK9",
+                "gene_id": "ENSG00000169174",
+                "transcript_id": "ENST00000302118",
+                "biotype": "protein_coding",
+                "consequence_terms": [
+                  "missense_variant"
+                ],
+                "impact": "MODERATE",
+                "lof": null,
+                "lof_flags": null,
+                "lof_filter": null,
+                "canonical": 1,
+                "mane_select": "NM_174936.4"
+              }
+            ]
+          },
+          "kept": false
+        },
+        {
+          "name": "VEP 115: HC in a non-MANE transcript, LC in MANE Select",
+          "set": {
+            "vep.most_severe_consequence": "missense_variant",
+            "vep.transcript_consequences": [
+              {
+                "gene_symbol": "PCSK9",
+                "gene_id": "ENSG00000169174",
+                "transcript_id": "ENST00000302118",
+                "biotype": "protein_coding",
+                "consequence_terms": [
+                  "missense_variant"
+                ],
+                "impact": "MODERATE",
+                "lof": null,
+                "lof_flags": null,
+                "lof_filter": null,
+                "canonical": 1,
+                "mane_select": "NM_174936.4"
+              }
+            ],
+            "vep115.most_severe_consequence": "stop_gained",
+            "vep115.transcript_consequences": [
+              {
+                "gene_symbol": "PCSK9",
+                "gene_id": "ENSG00000169174",
+                "transcript_id": "ENST00000999999",
+                "biotype": "protein_coding",
+                "consequence_terms": [
+                  "stop_gained"
+                ],
+                "impact": "HIGH",
+                "lof": "HC",
+                "lof_flags": null,
+                "lof_filter": null,
+                "canonical": null,
+                "mane_select": null
+              },
+              {
+                "gene_symbol": "PCSK9",
+                "gene_id": "ENSG00000169174",
+                "transcript_id": "ENST00000302118",
+                "biotype": "protein_coding",
+                "consequence_terms": [
+                  "stop_gained"
+                ],
+                "impact": "HIGH",
+                "lof": "LC",
+                "lof_flags": null,
+                "lof_filter": "END_TRUNC",
+                "canonical": 1,
+                "mane_select": "NM_174936.4"
+              }
+            ]
+          },
+          "kept": false
+        }
+      ]
+    },
+    {
+      "id": "h13_exome_hemizygotes",
+      "category": "hail",
+      "table": "exomes",
+      "task": "Annotate each variant with its hemizygote count as `hemizygote_count`: the number of XY individuals hemizygous for the alternate allele (adj genotypes), as the gnomAD browser reports it. Use 0 where a variant cannot be hemizygous. Keep all variants.",
+      "reference": "xy = ht.freq[ht.freq_index_dict['XY_adj']]\nresult = ht.annotate(\n    hemizygote_count=hl.if_else(\n        ht.locus.in_autosome_or_par(), 0, hl.or_else(xy.AC, 0)\n    )\n)\n",
+      "expected_display": "0 on autosomes and PARs, else ht.freq[ht.freq_index_dict['XY_adj']].AC (v4 has no hemizygote field)",
+      "how_verified": "gnomad-browser@5e1ff276 (origin/main) data-pipeline/src/data_pipeline/datasets/gnomad_v4/gnomad_v4_variants.py#L97-L99: hemizygote_count = 0 if locus.in_autosome_or_par() else or_else(XY adj AC, 0). The v4 exome HT has no hemizygote field. GRCh38 PARs (Hail reference genome): chrX:10001-2781479, chrX:155701383-156030895, and the same on chrY.",
+      "cases": [
+        {
+          "name": "chrX non-PAR, XY AC 3",
+          "set": {
+            "locus": {
+              "contig": "chrX",
+              "position": 20000000
+            },
+            "freq[*]": {
+              "AC": 1,
+              "AN": 100,
+              "AF": 0.01,
+              "homozygote_count": 0
+            },
+            "freq[adj]": {
+              "AC": 5,
+              "AN": 1000,
+              "AF": 0.005,
+              "homozygote_count": 1
+            },
+            "freq[XX_adj]": {
+              "AC": 2,
+              "AN": 700,
+              "AF": 0.002857142857142857,
+              "homozygote_count": 1
+            },
+            "freq[XY_adj]": {
+              "AC": 3,
+              "AN": 300,
+              "AF": 0.01,
+              "homozygote_count": 0
+            }
+          },
+          "fields": {
+            "hemizygote_count": 3
+          }
+        },
+        {
+          "name": "autosome (chr1), XY AC 4",
+          "set": {
+            "locus": {
+              "contig": "chr1",
+              "position": 1000000
+            },
+            "freq[*]": {
+              "AC": 1,
+              "AN": 100,
+              "AF": 0.01,
+              "homozygote_count": 0
+            },
+            "freq[adj]": {
+              "AC": 9,
+              "AN": 1000,
+              "AF": 0.009,
+              "homozygote_count": 0
+            },
+            "freq[XX_adj]": {
+              "AC": 5,
+              "AN": 500,
+              "AF": 0.01,
+              "homozygote_count": 0
+            },
+            "freq[XY_adj]": {
+              "AC": 4,
+              "AN": 500,
+              "AF": 0.008,
+              "homozygote_count": 0
+            }
+          },
+          "fields": {
+            "hemizygote_count": 0
+          }
+        },
+        {
+          "name": "chrX PAR1, XY AC 2",
+          "set": {
+            "locus": {
+              "contig": "chrX",
+              "position": 1000000
+            },
+            "freq[*]": {
+              "AC": 1,
+              "AN": 100,
+              "AF": 0.01,
+              "homozygote_count": 0
+            },
+            "freq[adj]": {
+              "AC": 4,
+              "AN": 1000,
+              "AF": 0.004,
+              "homozygote_count": 0
+            },
+            "freq[XX_adj]": {
+              "AC": 2,
+              "AN": 500,
+              "AF": 0.004,
+              "homozygote_count": 0
+            },
+            "freq[XY_adj]": {
+              "AC": 2,
+              "AN": 500,
+              "AF": 0.004,
+              "homozygote_count": 0
+            }
+          },
+          "fields": {
+            "hemizygote_count": 0
+          }
+        },
+        {
+          "name": "chrY non-PAR, XY AC 2",
+          "set": {
+            "locus": {
+              "contig": "chrY",
+              "position": 10000000
+            },
+            "freq[*]": {
+              "AC": 1,
+              "AN": 100,
+              "AF": 0.01,
+              "homozygote_count": 0
+            },
+            "freq[adj]": {
+              "AC": 2,
+              "AN": 300,
+              "AF": 0.006666666666666667,
+              "homozygote_count": 0
+            },
+            "freq[XX_adj]": {
+              "AC": 0,
+              "AN": 0,
+              "AF": null,
+              "homozygote_count": 0
+            },
+            "freq[XY_adj]": {
+              "AC": 2,
+              "AN": 300,
+              "AF": 0.006666666666666667,
+              "homozygote_count": 0
+            }
+          },
+          "fields": {
+            "hemizygote_count": 2
+          }
+        }
+      ]
+    },
+    {
+      "id": "h14_exome_non_ukb_faf",
+      "category": "hail",
+      "table": "exomes",
+      "task": "Keep variants that pass all variant QC filters and whose grpmax filtering allele frequency (FAF95) in the non-UK Biobank subset is below 0.001.",
+      "reference": "result = ht.filter(\n    (hl.len(ht.filters) == 0) & (ht.fafmax.non_ukb.faf95_max < 0.001)\n)\n",
+      "expected_display": "PASS and ht.fafmax.non_ukb.faf95_max < 0.001 (not fafmax.gnomad, not grpmax AF)",
+      "how_verified": "Exome schema: fafmax and grpmax are struct{gnomad, non_ukb}; fafmax.non_ukb has faf95_max / faf95_max_gen_anc; faf_index_dict has non_ukb_{gen_anc}_adj keys (e.g. non_ukb_nfe_adj = 26).",
+      "cases": [
+        {
+          "name": "PASS; FAF95 all exomes 0.0008, non-UKB 0.0018",
+          "set": {
+            "filters": [],
+            "faf[*]": {
+              "faf95": 1e-05,
+              "faf99": 5e-06
+            },
+            "faf[nfe_adj]": {
+              "faf95": 0.0008,
+              "faf99": 0.0006
+            },
+            "faf[non_ukb_nfe_adj]": {
+              "faf95": 0.0018,
+              "faf99": 0.0014
+            },
+            "fafmax.gnomad": {
+              "faf95_max": 0.0008,
+              "faf95_max_gen_anc": "nfe",
+              "faf99_max": 0.0006,
+              "faf99_max_gen_anc": "nfe"
+            },
+            "fafmax.non_ukb": {
+              "faf95_max": 0.0018,
+              "faf95_max_gen_anc": "nfe",
+              "faf99_max": 0.0014,
+              "faf99_max_gen_anc": "nfe"
+            },
+            "grpmax.gnomad": {
+              "AC": 11,
+              "AN": 10000,
+              "AF": 0.0011,
+              "homozygote_count": 0,
+              "gen_anc": "nfe"
+            },
+            "grpmax.non_ukb": {
+              "AC": 10,
+              "AN": 4000,
+              "AF": 0.0025,
+              "homozygote_count": 0,
+              "gen_anc": "nfe"
+            }
+          },
+          "kept": false
+        },
+        {
+          "name": "PASS; FAF95 all exomes 0.0012, non-UKB 0.0005 (non-UKB AF 0.0015)",
+          "set": {
+            "filters": [],
+            "faf[*]": {
+              "faf95": 1e-05,
+              "faf99": 5e-06
+            },
+            "faf[nfe_adj]": {
+              "faf95": 0.0012,
+              "faf99": 0.001
+            },
+            "faf[non_ukb_nfe_adj]": {
+              "faf95": 0.0005,
+              "faf99": 0.0003
+            },
+            "fafmax.gnomad": {
+              "faf95_max": 0.0012,
+              "faf95_max_gen_anc": "nfe",
+              "faf99_max": 0.001,
+              "faf99_max_gen_anc": "nfe"
+            },
+            "fafmax.non_ukb": {
+              "faf95_max": 0.0005,
+              "faf95_max_gen_anc": "nfe",
+              "faf99_max": 0.0003,
+              "faf99_max_gen_anc": "nfe"
+            },
+            "grpmax.gnomad": {
+              "AC": 18,
+              "AN": 10000,
+              "AF": 0.0018,
+              "homozygote_count": 0,
+              "gen_anc": "nfe"
+            },
+            "grpmax.non_ukb": {
+              "AC": 6,
+              "AN": 4000,
+              "AF": 0.0015,
+              "homozygote_count": 0,
+              "gen_anc": "nfe"
+            }
+          },
+          "kept": true
+        },
+        {
+          "name": "AS_VQSR; non-UKB FAF95 0.0005",
+          "set": {
+            "filters": [
+              "AS_VQSR"
+            ],
+            "faf[*]": {
+              "faf95": 1e-05,
+              "faf99": 5e-06
+            },
+            "faf[nfe_adj]": {
+              "faf95": 0.0005,
+              "faf99": 0.0003
+            },
+            "faf[non_ukb_nfe_adj]": {
+              "faf95": 0.0005,
+              "faf99": 0.0003
+            },
+            "fafmax.gnomad": {
+              "faf95_max": 0.0005,
+              "faf95_max_gen_anc": "nfe",
+              "faf99_max": 0.0003,
+              "faf99_max_gen_anc": "nfe"
+            },
+            "fafmax.non_ukb": {
+              "faf95_max": 0.0005,
+              "faf95_max_gen_anc": "nfe",
+              "faf99_max": 0.0003,
+              "faf99_max_gen_anc": "nfe"
+            }
+          },
+          "kept": false
+        }
+      ]
+    }
+  ]
+}

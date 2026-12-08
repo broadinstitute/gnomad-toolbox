@@ -1,0 +1,2979 @@
+{
+  "description": "Held-out Hail code-writing tasks, graded like evals/hail_questions.json (same stand-in tables, 'tables' spec, and case format). Three agents wrote them (clinical, population genetics, QC/methods), briefed to work only from the public gnomAD docs and gnomad_methods source, without the gnomad-data skill, the MCP tools, or the existing question set. Each reference passes all its cases and each listed mistake fails them (evals/hail_grade.py). RULE: never use this set to tune the skill, the MCP tools or instructions, or gnomad_toolbox/assistant/fields.py. Run it to check for over-fitting, and fix a gap only after reproducing it with a new question outside this file.",
+  "questions": [
+    {
+      "id": "x_clin_xlinked_hemizygotes",
+      "category": "hail",
+      "table": "exomes",
+      "task": "I'm screening for an X-linked recessive disorder with the gnomAD v4.1.1 exomes. Restrict to variants on chromosome X that passed variant QC. For each, add `n_hemi`: the number of hemizygous XY individuals carrying the allele (high-quality genotypes only; it must be 0 inside the pseudoautosomal regions, where XY individuals are diploid), `n_hom_xx`: the number of homozygous XX individuals, and `n_het_xx`: the number of heterozygous XX carriers. Keep all other fields.",
+      "reference": "xy = ht.freq[ht.freq_index_dict['XY_adj']]\nxx = ht.freq[ht.freq_index_dict['XX_adj']]\nht = ht.annotate(\n    n_hemi=hl.if_else(ht.locus.in_autosome_or_par(), 0, xy.AC),\n    n_hom_xx=xx.homozygote_count,\n    n_het_xx=xx.AC - 2 * xx.homozygote_count,\n)\nresult = ht.filter((ht.locus.contig == 'chrX') & (hl.len(ht.filters) == 0))",
+      "expected_display": "n_hemi = if_else(locus.in_autosome_or_par(), 0, freq[freq_index_dict['XY_adj']].AC); XX via freq_index_dict['XX_adj']; PASS = hl.len(filters) == 0",
+      "how_verified": "exomes globals freq_index_dict: XX_adj=11, XY_adj=12. gnomad_methods gnomad/utils/annotations.py: 'Add hemizygote allele count if variant is non-autosomal/non-PAR. Only XY groups can be hemizygous' -> hemizygotes = freq[<grp>_XY_adj].AC under `if not in_autosome_or_par`. v4-hts.md filters: 'An empty set in this field indicates that the variant passed all variant filters.'",
+      "cases": [
+        {
+          "name": "non-PAR chrX, PASS",
+          "set": {
+            "locus": {
+              "contig": "chrX",
+              "position": 31000000
+            },
+            "region_flags.non_par": true,
+            "freq[adj]": {
+              "AC": 8,
+              "AF": 0.0026666666666666666,
+              "AN": 3000
+            },
+            "freq[XX_adj]": {
+              "AC": 5,
+              "AF": 0.0025,
+              "AN": 2000,
+              "homozygote_count": 1
+            },
+            "freq[XY_adj]": {
+              "AC": 3,
+              "AF": 0.003,
+              "AN": 1000
+            }
+          },
+          "kept": true,
+          "fields": {
+            "n_hemi": 3,
+            "n_hom_xx": 1,
+            "n_het_xx": 3
+          }
+        },
+        {
+          "name": "PAR1 chrX, XY diploid",
+          "set": {
+            "locus": {
+              "contig": "chrX",
+              "position": 1000000
+            },
+            "region_flags.non_par": false,
+            "freq[adj]": {
+              "AC": 10,
+              "AF": 0.0016666666666666668,
+              "AN": 6000,
+              "homozygote_count": 1
+            },
+            "freq[XX_adj]": {
+              "AC": 6,
+              "AF": 0.0015,
+              "AN": 4000,
+              "homozygote_count": 1
+            },
+            "freq[XY_adj]": {
+              "AC": 4,
+              "AF": 0.002,
+              "AN": 2000,
+              "homozygote_count": 0
+            }
+          },
+          "kept": true,
+          "fields": {
+            "n_hemi": 0,
+            "n_hom_xx": 1,
+            "n_het_xx": 4
+          }
+        },
+        {
+          "name": "non-PAR chrX, AS_VQSR filtered",
+          "set": {
+            "locus": {
+              "contig": "chrX",
+              "position": 31000500
+            },
+            "region_flags.non_par": true,
+            "filters": [
+              "AS_VQSR"
+            ],
+            "freq[XX_adj]": {
+              "AC": 2,
+              "AF": 0.001,
+              "AN": 2000,
+              "homozygote_count": 0
+            },
+            "freq[XY_adj]": {
+              "AC": 1,
+              "AF": 0.001,
+              "AN": 1000
+            }
+          },
+          "kept": false
+        },
+        {
+          "name": "autosome",
+          "set": {
+            "locus": {
+              "contig": "chr7",
+              "position": 117559590
+            },
+            "region_flags.non_par": false,
+            "freq[XX_adj]": {
+              "AC": 2,
+              "AF": 0.0005,
+              "AN": 4000,
+              "homozygote_count": 0
+            },
+            "freq[XY_adj]": {
+              "AC": 2,
+              "AF": 0.0005,
+              "AN": 4000,
+              "homozygote_count": 0
+            }
+          },
+          "kept": false
+        }
+      ],
+      "mistakes": [
+        {
+          "code": "xy = ht.freq[ht.freq_index_dict['XY_adj']]\nxx = ht.freq[ht.freq_index_dict['XX_adj']]\nht = ht.annotate(n_hemi=xy.AC, n_hom_xx=xx.homozygote_count, n_het_xx=xx.AC - 2 * xx.homozygote_count)\nresult = ht.filter((ht.locus.contig == 'chrX') & (hl.len(ht.filters) == 0))",
+          "why": "Counts XY AC as hemizygotes in the PARs too; XY individuals are diploid there (gnomad_methods only reports hemizygotes when not in_autosome_or_par)."
+        },
+        {
+          "code": "xy = ht.freq[ht.freq_index_dict['XY_adj']]\nxx = ht.freq[ht.freq_index_dict['XX_adj']]\nht = ht.annotate(n_hemi=hl.if_else(ht.locus.in_x_nonpar(), xy.AC // 2, 0), n_hom_xx=xx.homozygote_count, n_het_xx=xx.AC - 2 * xx.homozygote_count)\nresult = ht.filter((ht.locus.contig == 'chrX') & (hl.len(ht.filters) == 0))",
+          "why": "Assumes hemizygous XY calls are stored as diploid hom-alt (2 alleles each); gnomAD ploidy-adjusts them to haploid, so each hemizygote adds 1 to XY AC."
+        },
+        {
+          "code": "xy = ht.freq[ht.freq_index_dict['XY_adj']]\nxx = ht.freq[ht.freq_index_dict['XX_adj']]\nht = ht.annotate(n_hemi=hl.if_else(ht.locus.in_autosome_or_par(), 0, xy.AC), n_hom_xx=xx.homozygote_count, n_het_xx=xx.AC - 2 * xx.homozygote_count)\nresult = ht.filter((ht.locus.contig == 'chrX') & ht.filters.contains('PASS'))",
+          "why": "Looks for a 'PASS' string; in the v4 HTs a passing variant has an empty filters set."
+        },
+        {
+          "code": "xy = ht.freq[ht.freq_index_dict['XY_adj']]\nxx = ht.freq[ht.freq_index_dict['XX_adj']]\nht = ht.annotate(n_hemi=hl.if_else(ht.locus.in_autosome_or_par(), 0, xy.AC), n_hom_xx=xx.homozygote_count, n_het_xx=xx.AC - xx.homozygote_count)\nresult = ht.filter((ht.locus.contig == 'chrX') & (hl.len(ht.filters) == 0))",
+          "why": "Subtracts homozygotes once from AC; each XX homozygote contributes 2 alleles."
+        }
+      ]
+    },
+    {
+      "id": "x_clin_mane_hc_lof",
+      "category": "hail",
+      "table": "genomes",
+      "task": "I'm curating loss-of-function variants with the gnomAD v4.1.1 genomes. Keep variants that LOFTEE calls a high-confidence pLoF on the MANE Select transcript, using the Ensembl copy of that transcript (not the RefSeq one) from the VEP 105 annotation the browser displays, and only if LOFTEE raised no flags on that transcript. Add `gene` (gene symbol), `transcript` (the Ensembl transcript ID) and `hgvsc` (HGVS c. notation) from that transcript consequence. Do not filter on variant QC.",
+      "reference": "ht = ht.annotate(_mane_lof=ht.vep.transcript_consequences.filter(\n    lambda c: c.transcript_id.startswith('ENST')\n    & hl.is_defined(c.mane_select)\n    & (c.lof == 'HC')\n    & (hl.is_missing(c.lof_flags) | (c.lof_flags == ''))\n))\nht = ht.filter(hl.len(ht._mane_lof) > 0)\nresult = ht.annotate(\n    gene=ht._mane_lof[0].gene_symbol,\n    transcript=ht._mane_lof[0].transcript_id,\n    hgvsc=ht._mane_lof[0].hgvsc,\n).drop('_mane_lof')",
+      "expected_display": "vep.transcript_consequences.filter(transcript_id.startswith('ENST') & hl.is_defined(mane_select) & (lof == 'HC') & (is_missing(lof_flags) | (lof_flags == '')))",
+      "how_verified": "genomes schema: vep.transcript_consequences{transcript_id:String, mane_select:String, lof:String, lof_flags:String, hgvsc:String}. vep_globals.vep_config includes '--merged' (RefSeq + Ensembl). gnomad_methods gnomad/utils/vep.py filter_vep_transcript_csqs_expr: mane_select -> hl.is_defined(csq.mane_select); ensembl_only -> transcript_id.startswith('ENST') 'useful for deduplicating transcripts that are the same between RefSeq and Emsembl'; no_lof_flags -> hl.is_missing(csq.lof_flags) | (csq.lof_flags == ''). vep.md: browser uses Ensembl VEP 105.",
+      "cases": [
+        {
+          "name": "MANE HC frameshift, RefSeq copy listed first",
+          "set": {
+            "locus": {
+              "contig": "chr13",
+              "position": 32340300
+            },
+            "vep.most_severe_consequence": "frameshift_variant",
+            "vep.transcript_consequences": [
+              {
+                "transcript_id": "NM_000059.4",
+                "gene_symbol": "BRCA2",
+                "gene_id": "675",
+                "biotype": "protein_coding",
+                "canonical": 1,
+                "mane_select": "ENST00000380152.8",
+                "source": "RefSeq",
+                "consequence_terms": [
+                  "frameshift_variant"
+                ],
+                "lof": "HC",
+                "hgvsc": "NM_000059.4:c.5946del"
+              },
+              {
+                "transcript_id": "ENST00000380152",
+                "gene_symbol": "BRCA2",
+                "gene_id": "ENSG00000139618",
+                "biotype": "protein_coding",
+                "canonical": 1,
+                "mane_select": "NM_000059.4",
+                "source": "Ensembl",
+                "consequence_terms": [
+                  "frameshift_variant"
+                ],
+                "lof": "HC",
+                "hgvsc": "ENST00000380152.8:c.5946del"
+              }
+            ]
+          },
+          "kept": true,
+          "fields": {
+            "gene": "BRCA2",
+            "transcript": "ENST00000380152",
+            "hgvsc": "ENST00000380152.8:c.5946del"
+          }
+        },
+        {
+          "name": "HC only on a non-MANE transcript (MANE is LC)",
+          "set": {
+            "locus": {
+              "contig": "chr17",
+              "position": 7669600
+            },
+            "vep.most_severe_consequence": "stop_gained",
+            "vep.transcript_consequences": [
+              {
+                "transcript_id": "ENST00000269305",
+                "gene_symbol": "TP53",
+                "gene_id": "ENSG00000141510",
+                "biotype": "protein_coding",
+                "canonical": 1,
+                "mane_select": "NM_000546.6",
+                "source": "Ensembl",
+                "consequence_terms": [
+                  "stop_gained"
+                ],
+                "lof": "LC",
+                "lof_filter": "END_TRUNC",
+                "hgvsc": "ENST00000269305.9:c.1171G>T"
+              },
+              {
+                "transcript_id": "ENST00000413465",
+                "gene_symbol": "TP53",
+                "gene_id": "ENSG00000141510",
+                "biotype": "protein_coding",
+                "source": "Ensembl",
+                "consequence_terms": [
+                  "stop_gained"
+                ],
+                "lof": "HC",
+                "hgvsc": "ENST00000413465.6:c.700G>T"
+              }
+            ]
+          },
+          "kept": false
+        },
+        {
+          "name": "MANE HC with a LOFTEE flag",
+          "set": {
+            "locus": {
+              "contig": "chr17",
+              "position": 43063000
+            },
+            "vep.most_severe_consequence": "splice_acceptor_variant",
+            "vep.transcript_consequences": [
+              {
+                "transcript_id": "ENST00000357654",
+                "gene_symbol": "BRCA1",
+                "gene_id": "ENSG00000012048",
+                "biotype": "protein_coding",
+                "canonical": 1,
+                "mane_select": "NM_007294.4",
+                "source": "Ensembl",
+                "consequence_terms": [
+                  "splice_acceptor_variant"
+                ],
+                "lof": "HC",
+                "lof_flags": "NAGNAG_SITE",
+                "hgvsc": "ENST00000357654.9:c.4186-2A>G"
+              }
+            ]
+          },
+          "kept": false
+        }
+      ],
+      "mistakes": [
+        {
+          "code": "ht = ht.annotate(_c=ht.vep.transcript_consequences.filter(lambda c: c.transcript_id.startswith('ENST') & hl.is_defined(c.mane_select) & (c.lof == 'HC') & (c.lof_flags == '')))\nht = ht.filter(hl.len(ht._c) > 0)\nresult = ht.annotate(gene=ht._c[0].gene_symbol, transcript=ht._c[0].transcript_id, hgvsc=ht._c[0].hgvsc)",
+          "why": "Treats 'no flags' as an empty string; lof_flags is missing when LOFTEE raised none, and == '' on a missing value is missing, so filter() drops the transcript."
+        },
+        {
+          "code": "ht = ht.annotate(_c=ht.vep.transcript_consequences.filter(lambda c: hl.is_defined(c.mane_select) & (c.lof == 'HC') & (hl.is_missing(c.lof_flags) | (c.lof_flags == ''))))\nht = ht.filter(hl.len(ht._c) > 0)\nresult = ht.annotate(gene=ht._c[0].gene_symbol, transcript=ht._c[0].transcript_id, hgvsc=ht._c[0].hgvsc)",
+          "why": "Forgets that VEP ran with --merged: the RefSeq copy of the MANE transcript also has mane_select, so [0] can be the NM_ transcript."
+        },
+        {
+          "code": "ht = ht.annotate(_c=ht.vep.transcript_consequences.filter(lambda c: c.transcript_id.startswith('ENST') & (c.mane_select == True) & (c.lof == 'HC') & hl.is_missing(c.lof_flags)))\nht = ht.filter(hl.len(ht._c) > 0)\nresult = ht.annotate(gene=ht._c[0].gene_symbol, transcript=ht._c[0].transcript_id, hgvsc=ht._c[0].hgvsc)",
+          "why": "Treats mane_select as a boolean; it is a string (the matching RefSeq/Ensembl ID), so the comparison fails to type-check."
+        },
+        {
+          "code": "ht = ht.annotate(_c=ht.vep115.transcript_consequences.filter(lambda c: c.transcript_id.startswith('ENST') & hl.is_defined(c.mane_select) & (c.lof == 'HC') & (hl.is_missing(c.lof_flags) | (c.lof_flags == ''))))\nht = ht.filter(hl.len(ht._c) > 0)\nresult = ht.annotate(gene=ht._c[0].gene_symbol, transcript=ht._c[0].transcript_id, hgvsc=ht._c[0].hgvsc)",
+          "why": "Uses the VEP 115 (GENCODE basic) annotation instead of the VEP 105 `vep` field the browser shows."
+        }
+      ]
+    },
+    {
+      "id": "x_clin_joint_ba1_trusted",
+      "category": "hail",
+      "table": "joint",
+      "task": "Using the gnomAD v4.1 joint (exomes + genomes) table, I want an ACMG BA1 call from the combined data. Only keep variants whose combined frequency I can trust: drop any variant that failed variant QC in a data type where it was called (exomes or genomes), and drop variants flagged for discordant exome vs genome frequencies (the test p-value below 1e-4 that the browser warns about). Variants called in only one data type have no such test and should be kept. Add `faf95_max` (the combined group-max filtering allele frequency at 95% CI), `faf_gen_anc` (the genetic ancestry group it comes from), and `ba1` (true if `faf95_max` > 0.05; false otherwise, including when there is no FAF).",
+      "reference": "ex_ok = hl.is_missing(ht.exomes.filters) | (hl.len(ht.exomes.filters) == 0)\nge_ok = hl.is_missing(ht.genomes.filters) | (hl.len(ht.genomes.filters) == 0)\np = ht.freq_comparison_stats.stat_union.p_value\nht = ht.filter(ex_ok & ge_ok & (hl.is_missing(p) | (p >= 1e-4)))\nresult = ht.annotate(\n    faf95_max=ht.joint.fafmax.faf95_max,\n    faf_gen_anc=ht.joint.fafmax.faf95_max_gen_anc,\n    ba1=hl.or_else(ht.joint.fafmax.faf95_max > 0.05, False),\n)",
+      "expected_display": "joint.fafmax.faf95_max / faf95_max_gen_anc; missing-aware exomes.filters & genomes.filters; freq_comparison_stats.stat_union.p_value (missing kept)",
+      "how_verified": "joint schema: joint.fafmax{faf95_max, faf95_max_gen_anc} (flat), exomes.filters, genomes.filters, freq_comparison_stats.stat_union{p_value, stat_test_name, gen_ancs}, region_flags.not_called_in_exomes/genomes. combined-freq-stats.md: 'pinpointed variants where the contingency table test or CMH p-value is less than 10^-4 and have flagged these'. faf.md: FAF for BA1; 'GroupMax FAF'. gnomad_methods gen_anc_faf_max_expr: or_missing(faf > 0) -> faf95_max missing when no FAF.",
+      "cases": [
+        {
+          "name": "both PASS, concordant, common in afr",
+          "set": {
+            "locus": {
+              "contig": "chr11",
+              "position": 5227002
+            },
+            "region_flags.not_called_in_exomes": false,
+            "region_flags.not_called_in_genomes": false,
+            "exomes.filters": [],
+            "genomes.filters": [],
+            "freq_comparison_stats.stat_union": {
+              "p_value": 0.31,
+              "stat_test_name": "cochran_mantel_haenszel_test",
+              "gen_ancs": [
+                "afr",
+                "amr",
+                "nfe"
+              ]
+            },
+            "joint.fafmax": {
+              "faf95_max": 0.081,
+              "faf95_max_gen_anc": "afr",
+              "faf99_max": 0.078,
+              "faf99_max_gen_anc": "afr"
+            },
+            "joint.faf[adj]": {
+              "faf95": 0.0042,
+              "faf99": 0.0039
+            },
+            "joint.grpmax": {
+              "AC": 1800,
+              "AF": 0.085,
+              "AN": 21176,
+              "homozygote_count": 70,
+              "gen_anc": "afr"
+            },
+            "exomes.fafmax": {
+              "faf95_max": 0.04,
+              "faf95_max_gen_anc": "afr",
+              "faf99_max": 0.038,
+              "faf99_max_gen_anc": "afr"
+            },
+            "genomes.fafmax": {
+              "faf95_max": 0.09,
+              "faf95_max_gen_anc": "afr",
+              "faf99_max": 0.088,
+              "faf99_max_gen_anc": "afr"
+            }
+          },
+          "kept": true,
+          "fields": {
+            "faf95_max": 0.081,
+            "faf_gen_anc": "afr",
+            "ba1": true
+          }
+        },
+        {
+          "name": "genome-only variant, no discordance test",
+          "set": {
+            "locus": {
+              "contig": "chr2",
+              "position": 47403000
+            },
+            "region_flags.not_called_in_exomes": true,
+            "region_flags.not_called_in_genomes": false,
+            "genomes.filters": [],
+            "joint.fafmax": {
+              "faf95_max": 0.0011,
+              "faf95_max_gen_anc": "nfe",
+              "faf99_max": 0.0009,
+              "faf99_max_gen_anc": "nfe"
+            },
+            "joint.grpmax": {
+              "AC": 109,
+              "AF": 0.0016,
+              "AN": 68125,
+              "homozygote_count": 0,
+              "gen_anc": "nfe"
+            }
+          },
+          "kept": true,
+          "fields": {
+            "faf95_max": 0.0011,
+            "faf_gen_anc": "nfe",
+            "ba1": false
+          }
+        },
+        {
+          "name": "fails AS_VQSR in exomes",
+          "set": {
+            "locus": {
+              "contig": "chr3",
+              "position": 10000000
+            },
+            "exomes.filters": [
+              "AS_VQSR"
+            ],
+            "genomes.filters": [],
+            "freq_comparison_stats.stat_union": {
+              "p_value": 0.5,
+              "stat_test_name": "contingency_table_test",
+              "gen_ancs": [
+                "nfe"
+              ]
+            },
+            "joint.fafmax": {
+              "faf95_max": 0.002,
+              "faf95_max_gen_anc": "nfe",
+              "faf99_max": 0.0018,
+              "faf99_max_gen_anc": "nfe"
+            }
+          },
+          "kept": false
+        },
+        {
+          "name": "discordant exome vs genome frequency",
+          "set": {
+            "locus": {
+              "contig": "chr1",
+              "position": 55052214
+            },
+            "exomes.filters": [],
+            "genomes.filters": [],
+            "freq_comparison_stats.stat_union": {
+              "p_value": 3e-07,
+              "stat_test_name": "contingency_table_test",
+              "gen_ancs": [
+                "nfe"
+              ]
+            },
+            "joint.fafmax": {
+              "faf95_max": 0.06,
+              "faf95_max_gen_anc": "nfe",
+              "faf99_max": 0.058,
+              "faf99_max_gen_anc": "nfe"
+            }
+          },
+          "kept": false
+        },
+        {
+          "name": "exome-only, no FAF (carriers only in bottlenecked groups)",
+          "set": {
+            "locus": {
+              "contig": "chr5",
+              "position": 70000000
+            },
+            "region_flags.not_called_in_exomes": false,
+            "region_flags.not_called_in_genomes": true,
+            "exomes.filters": []
+          },
+          "kept": true,
+          "fields": {
+            "faf95_max": null,
+            "faf_gen_anc": null,
+            "ba1": false
+          }
+        },
+        {
+          "name": "small group AF > 5% but FAF below",
+          "set": {
+            "locus": {
+              "contig": "chr4",
+              "position": 1000000
+            },
+            "exomes.filters": [],
+            "genomes.filters": [],
+            "freq_comparison_stats.stat_union": {
+              "p_value": 0.02,
+              "stat_test_name": "contingency_table_test",
+              "gen_ancs": [
+                "mid"
+              ]
+            },
+            "joint.grpmax": {
+              "AC": 11,
+              "AF": 0.055,
+              "AN": 200,
+              "homozygote_count": 0,
+              "gen_anc": "mid"
+            },
+            "joint.fafmax": {
+              "faf95_max": 0.031,
+              "faf95_max_gen_anc": "mid",
+              "faf99_max": 0.026,
+              "faf99_max_gen_anc": "mid"
+            }
+          },
+          "kept": true,
+          "fields": {
+            "faf95_max": 0.031,
+            "faf_gen_anc": "mid",
+            "ba1": false
+          }
+        }
+      ],
+      "mistakes": [
+        {
+          "code": "p = ht.freq_comparison_stats.stat_union.p_value\nht = ht.filter((hl.len(ht.exomes.filters) == 0) & (hl.len(ht.genomes.filters) == 0) & (hl.is_missing(p) | (p >= 1e-4)))\nresult = ht.annotate(faf95_max=ht.joint.fafmax.faf95_max, faf_gen_anc=ht.joint.fafmax.faf95_max_gen_anc, ba1=hl.or_else(ht.joint.fafmax.faf95_max > 0.05, False))",
+          "why": "In the joint HT a data type where the variant was not called has missing filters; hl.len(missing) == 0 is missing, so single-data-type variants are dropped."
+        },
+        {
+          "code": "ex_ok = hl.is_missing(ht.exomes.filters) | (hl.len(ht.exomes.filters) == 0)\nge_ok = hl.is_missing(ht.genomes.filters) | (hl.len(ht.genomes.filters) == 0)\nht = ht.filter(ex_ok & ge_ok & (ht.freq_comparison_stats.stat_union.p_value >= 1e-4))\nresult = ht.annotate(faf95_max=ht.joint.fafmax.faf95_max, faf_gen_anc=ht.joint.fafmax.faf95_max_gen_anc, ba1=hl.or_else(ht.joint.fafmax.faf95_max > 0.05, False))",
+          "why": "stat_union is only computed when both data types have the variant; the missing p-value drops single-data-type variants."
+        },
+        {
+          "code": "ex_ok = hl.is_missing(ht.exomes.filters) | (hl.len(ht.exomes.filters) == 0)\nge_ok = hl.is_missing(ht.genomes.filters) | (hl.len(ht.genomes.filters) == 0)\np = ht.freq_comparison_stats.stat_union.p_value\nht = ht.filter(ex_ok & ge_ok & (hl.is_missing(p) | (p >= 1e-4)))\nf = ht.joint.faf[ht.joint_globals.faf_index_dict['adj']].faf95\nresult = ht.annotate(faf95_max=f, faf_gen_anc=ht.joint.fafmax.faf95_max_gen_anc, ba1=hl.or_else(f > 0.05, False))",
+          "why": "Uses the all-samples FAF instead of the group-max FAF that BA1 calls for."
+        },
+        {
+          "code": "ex_ok = hl.is_missing(ht.exomes.filters) | (hl.len(ht.exomes.filters) == 0)\nge_ok = hl.is_missing(ht.genomes.filters) | (hl.len(ht.genomes.filters) == 0)\np = ht.freq_comparison_stats.stat_union.p_value\nht = ht.filter(ex_ok & ge_ok & (hl.is_missing(p) | (p >= 1e-4)))\nresult = ht.annotate(faf95_max=ht.joint.fafmax.gnomad.faf95_max, faf_gen_anc=ht.joint.fafmax.gnomad.faf95_max_gen_anc, ba1=hl.or_else(ht.joint.fafmax.gnomad.faf95_max > 0.05, False))",
+          "why": "Applies the exomes-HT nesting (fafmax.gnomad) to the joint table, whose fafmax is flat."
+        },
+        {
+          "code": "ex_ok = hl.is_missing(ht.exomes.filters) | (hl.len(ht.exomes.filters) == 0)\nge_ok = hl.is_missing(ht.genomes.filters) | (hl.len(ht.genomes.filters) == 0)\np = ht.freq_comparison_stats.stat_union.p_value\nht = ht.filter(ex_ok & ge_ok & (hl.is_missing(p) | (p >= 1e-4)))\nresult = ht.annotate(faf95_max=ht.joint.fafmax.faf95_max, faf_gen_anc=ht.joint.fafmax.faf95_max_gen_anc, ba1=ht.joint.grpmax.AF > 0.05)",
+          "why": "Uses the group-max AF (point estimate) instead of the FAF, and leaves ba1 missing when there is no grpmax."
+        }
+      ]
+    },
+    {
+      "id": "x_clin_splice_pp3",
+      "category": "hail",
+      "table": "exomes",
+      "task": "For ACMG PP3 in-silico evidence on the gnomAD v4.1.1 exomes, use the precomputed predictor scores in the table. Add `splice_pp3`: true if the SpliceAI max delta score is at least 0.2, or the Pangolin score shows a splice-site change (gain or loss) of magnitude at least 0.2. Add `missense_pp3`: true if REVEL is at least 0.644. A missing score never meets a threshold, and both fields must be true or false, never missing. Keep only variants where at least one of them is true.",
+      "reference": "isp = ht.in_silico_predictors\nht = ht.annotate(\n    splice_pp3=(hl.or_else(isp.spliceai_ds_max, 0.0) >= 0.2)\n    | (hl.or_else(hl.abs(isp.pangolin_largest_ds), 0.0) >= 0.2),\n    missense_pp3=hl.or_else(isp.revel_max >= 0.644, False),\n)\nresult = ht.filter(ht.splice_pp3 | ht.missense_pp3)",
+      "expected_display": "in_silico_predictors.spliceai_ds_max >= 0.2 | abs(in_silico_predictors.pangolin_largest_ds) >= 0.2; in_silico_predictors.revel_max >= 0.644; missing -> False",
+      "how_verified": "exomes schema in_silico_predictors{spliceai_ds_max:Float32, pangolin_largest_ds:Float64, revel_max:Float64}. v4-hts.md pangolin_largest_ds: 'splice loss as the decrease in splice usage (scores range from 0 to -1). The Pangolin authors proposed a cutoff of >|0.2|'. The same doc calls the SpliceAI field `splice_ai_ds_max`, which is not the schema name.",
+      "cases": [
+        {
+          "name": "Pangolin splice loss only",
+          "set": {
+            "in_silico_predictors.spliceai_ds_max": 0.04,
+            "in_silico_predictors.pangolin_largest_ds": -0.47
+          },
+          "kept": true,
+          "fields": {
+            "splice_pp3": true,
+            "missense_pp3": false
+          }
+        },
+        {
+          "name": "SpliceAI only",
+          "set": {
+            "in_silico_predictors.spliceai_ds_max": 0.62,
+            "in_silico_predictors.pangolin_largest_ds": 0.15
+          },
+          "kept": true,
+          "fields": {
+            "splice_pp3": true,
+            "missense_pp3": false
+          }
+        },
+        {
+          "name": "REVEL only, no splice scores",
+          "set": {
+            "in_silico_predictors.revel_max": 0.81
+          },
+          "kept": true,
+          "fields": {
+            "splice_pp3": false,
+            "missense_pp3": true
+          }
+        },
+        {
+          "name": "below all thresholds",
+          "set": {
+            "in_silico_predictors.spliceai_ds_max": 0.01,
+            "in_silico_predictors.pangolin_largest_ds": -0.05,
+            "in_silico_predictors.revel_max": 0.21
+          },
+          "kept": false
+        }
+      ],
+      "mistakes": [
+        {
+          "code": "isp = ht.in_silico_predictors\nht = ht.annotate(splice_pp3=(hl.or_else(isp.spliceai_ds_max, 0.0) >= 0.2) | (hl.or_else(isp.pangolin_largest_ds, 0.0) >= 0.2), missense_pp3=hl.or_else(isp.revel_max >= 0.644, False))\nresult = ht.filter(ht.splice_pp3 | ht.missense_pp3)",
+          "why": "Ignores that pangolin_largest_ds is signed: splice loss is negative (0 to -1)."
+        },
+        {
+          "code": "isp = ht.in_silico_predictors\nht = ht.annotate(splice_pp3=(hl.or_else(isp.splice_ai_ds_max, 0.0) >= 0.2) | (hl.or_else(hl.abs(isp.pangolin_largest_ds), 0.0) >= 0.2), missense_pp3=hl.or_else(isp.revel_max >= 0.644, False))\nresult = ht.filter(ht.splice_pp3 | ht.missense_pp3)",
+          "why": "Uses the field name from the help page (splice_ai_ds_max); the HT field is spliceai_ds_max."
+        },
+        {
+          "code": "ht = ht.annotate(splice_pp3=(hl.or_else(ht.in_silico_predictors.spliceai_ds_max, 0.0) >= 0.2) | (hl.or_else(hl.abs(ht.in_silico_predictors.pangolin_largest_ds), 0.0) >= 0.2), missense_pp3=hl.or_else(ht.revel.revel_score >= 0.644, False))\nresult = ht.filter(ht.splice_pp3 | ht.missense_pp3)",
+          "why": "Uses the v3-era top-level revel.revel_score struct; v4 has in_silico_predictors.revel_max."
+        },
+        {
+          "code": "isp = ht.in_silico_predictors\nht = ht.annotate(splice_pp3=(isp.spliceai_ds_max >= 0.2) | (hl.abs(isp.pangolin_largest_ds) >= 0.2), missense_pp3=isp.revel_max >= 0.644)\nresult = ht.filter(ht.splice_pp3 | ht.missense_pp3)",
+          "why": "Doesn't handle missing scores, so the flags are missing for variants lacking a predictor."
+        }
+      ]
+    },
+    {
+      "id": "x_clin_asj_carrier",
+      "category": "hail",
+      "table": "genomes",
+      "task": "For an Ashkenazi Jewish carrier-screening panel, using the gnomAD v4.1.1 genomes: keep variants that passed variant QC and have at least one Ashkenazi Jewish alternate allele (high-quality genotypes). Add `asj_carrier_freq`: the fraction of Ashkenazi Jewish individuals who are heterozygous carriers, computed from the observed allele and homozygote counts (not a Hardy-Weinberg estimate). Add `founder_like`: true if the Ashkenazi Jewish AF is more than 10 times the group-max AF that gnomAD reports for the variant; if gnomAD reports no group-max AF for the variant, count it as founder-like.",
+      "reference": "asj = ht.freq[ht.freq_index_dict['asj_adj']]\nht = ht.annotate(\n    asj_carrier_freq=(asj.AC - 2 * asj.homozygote_count) / (asj.AN / 2),\n    founder_like=hl.if_else(hl.is_defined(ht.grpmax.AF), asj.AF > 10 * ht.grpmax.AF, True),\n)\nresult = ht.filter((ht.freq[ht.freq_index_dict['asj_adj']].AC > 0) & (hl.len(ht.filters) == 0))",
+      "expected_display": "freq[freq_index_dict['asj_adj']]; (AC - 2*homozygote_count) / (AN/2); grpmax.AF (flat in genomes, missing -> founder_like True)",
+      "how_verified": "genomes globals freq_index_dict asj_adj=7 (exomes asj_adj=4; genomes index 4 is mid_adj). genomes schema grpmax{AC, AF, AN, homozygote_count, gen_anc} flat (exomes nests by gnomad/non_ukb). grpmax.md: 'this calculation excludes Amish (ami), Ashkenazi Jewish (asj), European Finnish (fin), and Remaining'. gnomad_methods grpmax_expr: groups filtered to AC > 0, hl.or_missing(hl.len(sorted_freqs) > 0, ...) -> missing when only excluded groups carry it.",
+      "cases": [
+        {
+          "name": "classic founder variant",
+          "set": {
+            "locus": {
+              "contig": "chr15",
+              "position": 72346580
+            },
+            "freq[adj]": {
+              "AC": 52,
+              "AF": 0.00034210526315789477,
+              "AN": 152000,
+              "homozygote_count": 1
+            },
+            "freq[asj_adj]": {
+              "AC": 30,
+              "AF": 0.01,
+              "AN": 3000,
+              "homozygote_count": 1
+            },
+            "grpmax": {
+              "AC": 20,
+              "AF": 0.00029411764705882356,
+              "AN": 68000,
+              "homozygote_count": 0,
+              "gen_anc": "nfe"
+            }
+          },
+          "kept": true,
+          "fields": {
+            "asj_carrier_freq": 0.018666666666666668,
+            "founder_like": true
+          }
+        },
+        {
+          "name": "elevated in asj but also frequent in amr",
+          "set": {
+            "locus": {
+              "contig": "chr13",
+              "position": 20189500
+            },
+            "freq[adj]": {
+              "AC": 120,
+              "AF": 0.0008,
+              "AN": 150000,
+              "homozygote_count": 0
+            },
+            "freq[asj_adj]": {
+              "AC": 30,
+              "AF": 0.01,
+              "AN": 3000,
+              "homozygote_count": 0
+            },
+            "grpmax": {
+              "AC": 30,
+              "AF": 0.002,
+              "AN": 15000,
+              "homozygote_count": 0,
+              "gen_anc": "amr"
+            }
+          },
+          "kept": true,
+          "fields": {
+            "asj_carrier_freq": 0.02,
+            "founder_like": false
+          }
+        },
+        {
+          "name": "carriers only in excluded groups (no grpmax)",
+          "set": {
+            "locus": {
+              "contig": "chr11",
+              "position": 6390000
+            },
+            "freq[adj]": {
+              "AC": 4,
+              "AF": 2.631578947368421e-05,
+              "AN": 152000,
+              "homozygote_count": 0
+            },
+            "freq[asj_adj]": {
+              "AC": 3,
+              "AF": 0.001,
+              "AN": 3000,
+              "homozygote_count": 0
+            }
+          },
+          "kept": true,
+          "fields": {
+            "asj_carrier_freq": 0.002,
+            "founder_like": true
+          }
+        },
+        {
+          "name": "no asj alleles",
+          "set": {
+            "locus": {
+              "contig": "chr1",
+              "position": 1000000
+            },
+            "freq[asj_adj]": {
+              "AC": 0,
+              "AF": 0.0,
+              "AN": 3000,
+              "homozygote_count": 0
+            },
+            "grpmax": {
+              "AC": 68,
+              "AF": 0.001,
+              "AN": 68000,
+              "homozygote_count": 0,
+              "gen_anc": "nfe"
+            }
+          },
+          "kept": false
+        },
+        {
+          "name": "fails QC",
+          "set": {
+            "locus": {
+              "contig": "chr1",
+              "position": 2000000
+            },
+            "filters": [
+              "AS_VQSR"
+            ],
+            "freq[asj_adj]": {
+              "AC": 5,
+              "AF": 0.0016666666666666668,
+              "AN": 3000,
+              "homozygote_count": 0
+            }
+          },
+          "kept": false
+        }
+      ],
+      "mistakes": [
+        {
+          "code": "asj = ht.freq[ht.freq_index_dict['asj_adj']]\nht = ht.annotate(asj_carrier_freq=(asj.AC - 2 * asj.homozygote_count) / (asj.AN / 2), founder_like=hl.if_else(hl.is_defined(ht.grpmax.gnomad.AF), asj.AF > 10 * ht.grpmax.gnomad.AF, True))\nresult = ht.filter((ht.freq[ht.freq_index_dict['asj_adj']].AC > 0) & (hl.len(ht.filters) == 0))",
+          "why": "Applies the exomes grpmax nesting (grpmax.gnomad) to the genomes table, where grpmax is flat."
+        },
+        {
+          "code": "asj = ht.freq[ht.freq_index_dict['asj_adj']]\nht = ht.annotate(asj_carrier_freq=(asj.AC - 2 * asj.homozygote_count) / (asj.AN / 2), founder_like=asj.AF > 10 * ht.grpmax.AF)\nresult = ht.filter((ht.freq[ht.freq_index_dict['asj_adj']].AC > 0) & (hl.len(ht.filters) == 0))",
+          "why": "Doesn't expect grpmax to be missing; it is missing when only excluded (bottlenecked) groups such as asj carry the allele."
+        },
+        {
+          "code": "asj = ht.freq[ht.freq_index_dict['asj_adj']]\nht = ht.annotate(asj_carrier_freq=(asj.AC - 2 * asj.homozygote_count) / (asj.AN / 2), founder_like=hl.or_else(ht.grpmax.gen_anc == 'asj', True))\nresult = ht.filter((ht.freq[ht.freq_index_dict['asj_adj']].AC > 0) & (hl.len(ht.filters) == 0))",
+          "why": "Assumes grpmax can be asj; asj is excluded from grpmax, so this is never true when grpmax exists."
+        },
+        {
+          "code": "asj = ht.freq[4]\nht = ht.annotate(asj_carrier_freq=(asj.AC - 2 * asj.homozygote_count) / (asj.AN / 2), founder_like=hl.if_else(hl.is_defined(ht.grpmax.AF), asj.AF > 10 * ht.grpmax.AF, True))\nresult = ht.filter((ht.freq[4].AC > 0) & (hl.len(ht.filters) == 0))",
+          "why": "Hard-codes the exomes index for asj; the genomes freq array has a different order (index 4 is mid_adj)."
+        }
+      ]
+    },
+    {
+      "id": "x_pop_tgp_aims",
+      "category": "hail",
+      "table": "genomes",
+      "task": "Using the 1000 Genomes samples in the gnomAD v4 genomes, I want candidate ancestry-informative markers between Yoruba (YRI) and Utah Europeans (CEU). For each PASS variant give the high-quality-genotype allele frequency in 1KG YRI (`tgp_yri_af`) and 1KG CEU (`tgp_ceu_af`), plus the AF in the HGDP Yoruba samples for replication (`hgdp_yoruba_af`). Keep variants with 1KG YRI AF of at least 0.5 and 1KG CEU AF of at most 0.05. Keep only those three fields.",
+      "reference": "ht = ht.filter(hl.len(ht.filters) == 0)\nfi = ht.freq_index_dict\nresult = ht.select(\n    tgp_yri_af=ht.freq[fi['tgp_yri_adj']].AF,\n    tgp_ceu_af=ht.freq[fi['tgp_ceu_adj']].AF,\n    hgdp_yoruba_af=ht.freq[fi['hgdp_yoruba_adj']].AF)\nresult = result.filter((result.tgp_yri_af >= 0.5) & (result.tgp_ceu_af <= 0.05))\n",
+      "expected_display": "ht.freq[ht.freq_index_dict['tgp_yri_adj']].AF, ...['tgp_ceu_adj'], ...['hgdp_yoruba_adj']; hl.len(ht.filters) == 0",
+      "how_verified": "gnomad.genomes.v4.1.1.sites.globals.json freq_index_dict has 'tgp_yri_adj' (54), 'tgp_ceu_adj' (42), 'hgdp_yoruba_adj' (146); freq_meta for them is {gen_anc: yri/ceu/yoruba, group: adj, subset: tgp/hgdp}. v4-hts.md: 'HGDP, 1KG (Download Hail Table only)' subsets with project-specified ancestry labels.",
+      "cases": [
+        {
+          "name": "aim_kept",
+          "set": {
+            "freq[tgp_yri_adj]": {
+              "AC": 145,
+              "AF": 0.625,
+              "AN": 232,
+              "homozygote_count": 45
+            },
+            "freq[tgp_ceu_adj]": {
+              "AC": 2,
+              "AF": 0.01,
+              "AN": 200,
+              "homozygote_count": 0
+            },
+            "freq[hgdp_yoruba_adj]": {
+              "AC": 27,
+              "AF": 0.75,
+              "AN": 36,
+              "homozygote_count": 10
+            },
+            "freq[afr_adj]": {
+              "AC": 8000,
+              "AF": 0.2,
+              "AN": 40000,
+              "homozygote_count": 800
+            },
+            "freq[nfe_adj]": {
+              "AC": 340,
+              "AF": 0.005,
+              "AN": 68000,
+              "homozygote_count": 1
+            }
+          },
+          "kept": true,
+          "fields": {
+            "tgp_yri_af": 0.625,
+            "tgp_ceu_af": 0.01,
+            "hgdp_yoruba_af": 0.75
+          }
+        },
+        {
+          "name": "ceu_too_common",
+          "set": {
+            "freq[tgp_yri_adj]": {
+              "AC": 174,
+              "AF": 0.75,
+              "AN": 232,
+              "homozygote_count": 60
+            },
+            "freq[tgp_ceu_adj]": {
+              "AC": 20,
+              "AF": 0.1,
+              "AN": 200,
+              "homozygote_count": 1
+            },
+            "freq[hgdp_yoruba_adj]": {
+              "AC": 30,
+              "AF": 0.75,
+              "AN": 40,
+              "homozygote_count": 11
+            },
+            "freq[afr_adj]": {
+              "AC": 28000,
+              "AF": 0.7,
+              "AN": 40000,
+              "homozygote_count": 9800
+            },
+            "freq[nfe_adj]": {
+              "AC": 680,
+              "AF": 0.01,
+              "AN": 68000,
+              "homozygote_count": 3
+            }
+          },
+          "kept": false
+        },
+        {
+          "name": "filtered",
+          "set": {
+            "freq[tgp_yri_adj]": {
+              "AC": 145,
+              "AF": 0.625,
+              "AN": 232,
+              "homozygote_count": 45
+            },
+            "freq[tgp_ceu_adj]": {
+              "AC": 2,
+              "AF": 0.01,
+              "AN": 200,
+              "homozygote_count": 0
+            },
+            "freq[hgdp_yoruba_adj]": {
+              "AC": 27,
+              "AF": 0.75,
+              "AN": 36,
+              "homozygote_count": 10
+            },
+            "freq[afr_adj]": {
+              "AC": 8000,
+              "AF": 0.2,
+              "AN": 40000,
+              "homozygote_count": 800
+            },
+            "freq[nfe_adj]": {
+              "AC": 340,
+              "AF": 0.005,
+              "AN": 68000,
+              "homozygote_count": 1
+            },
+            "filters": [
+              "AS_VQSR"
+            ]
+          },
+          "kept": false
+        }
+      ],
+      "mistakes": [
+        {
+          "code": "ht = ht.filter(hl.len(ht.filters) == 0)\nfi = ht.freq_index_dict\nresult = ht.select(\n    tgp_yri_af=ht.freq[fi['1kg_yri_adj']].AF,\n    tgp_ceu_af=ht.freq[fi['1kg_ceu_adj']].AF,\n    hgdp_yoruba_af=ht.freq[fi['hgdp_yoruba_adj']].AF)\nresult = result.filter((result.tgp_yri_af >= 0.5) & (result.tgp_ceu_af <= 0.05))\n",
+          "why": "The 1000 Genomes subset is keyed 'tgp', not '1kg'; the key does not exist."
+        },
+        {
+          "code": "ht = ht.filter(hl.len(ht.filters) == 0)\nfi = ht.freq_index_dict\nresult = ht.select(\n    tgp_yri_af=ht.freq[fi['afr_adj']].AF,\n    tgp_ceu_af=ht.freq[fi['nfe_adj']].AF,\n    hgdp_yoruba_af=ht.freq[fi['afr_adj']].AF)\nresult = result.filter((result.tgp_yri_af >= 0.5) & (result.tgp_ceu_af <= 0.05))\n",
+          "why": "Uses the gnomAD-wide inferred ancestry groups instead of the 1KG/HGDP project populations."
+        },
+        {
+          "code": "ht = ht.filter(hl.len(ht.filters) == 0)\nfi = ht.freq_index_dict\nresult = ht.select(\n    tgp_yri_af=ht.freq[fi['tgp_yri_adj']].AF,\n    tgp_ceu_af=ht.freq[fi['tgp_ceu_adj']].AF,\n    hgdp_yoruba_af=ht.freq[fi['hgdp_yri_adj']].AF)\nresult = result.filter((result.tgp_yri_af >= 0.5) & (result.tgp_ceu_af <= 0.05))\n",
+          "why": "HGDP uses its own population labels ('yoruba'), not 1KG codes; 'hgdp_yri_adj' does not exist."
+        }
+      ]
+    },
+    {
+      "id": "x_pop_chrx_hemi_nonukb",
+      "category": "hail",
+      "table": "exomes",
+      "task": "I'm looking at X-linked variation in the non-UKB exomes. For variants in the non-pseudoautosomal part of chrX only (drop everything else), give the number of hemizygous individuals (`n_hemi`), the number of homozygous-alternate individuals (`n_hom`), and their sum (`n_hom_or_hemi`), all from the non-UKB subset using high-quality genotypes. Keep only those fields.",
+      "reference": "ht = ht.filter(ht.locus.in_x_nonpar())\nfi = ht.freq_index_dict\nallf = ht.freq[fi['non_ukb_adj']]\nxy = ht.freq[fi['non_ukb_XY_adj']]\nresult = ht.select(n_hemi=xy.AC, n_hom=allf.homozygote_count)\nresult = result.annotate(n_hom_or_hemi=result.n_hom + result.n_hemi)\n",
+      "expected_display": "ht.locus.in_x_nonpar(); ht.freq[ht.freq_index_dict['non_ukb_XY_adj']].AC; ht.freq[ht.freq_index_dict['non_ukb_adj']].homozygote_count",
+      "how_verified": "gnomad_methods sample_qc/sex.py adjusted_sex_ploidy_expr: 'convert XY to haploid on non-PAR X/Y'; Hail call_stats docstring: homozygote_count 'Only **diploid** genotype calls are counted'; gnomad_methods utils/annotations.py GKS export: 'Add hemizygote count if not autosomal or PAR' -> freq[freq_index_dict['XY_adj']].AC. Exomes freq_index_dict has 'non_ukb_adj' and 'non_ukb_XY_adj'.",
+      "cases": [
+        {
+          "name": "x_nonpar",
+          "set": {
+            "locus": {
+              "contig": "chrX",
+              "position": 73000000
+            },
+            "region_flags.non_par": true,
+            "freq[non_ukb_adj]": {
+              "AC": 13,
+              "AF": 0.009285714285714286,
+              "AN": 1400,
+              "homozygote_count": 2
+            },
+            "freq[non_ukb_XX_adj]": {
+              "AC": 10,
+              "AF": 0.01,
+              "AN": 1000,
+              "homozygote_count": 2
+            },
+            "freq[non_ukb_XY_adj]": {
+              "AC": 3,
+              "AF": 0.0075,
+              "AN": 400,
+              "homozygote_count": 0
+            },
+            "freq[adj]": {
+              "AC": 40,
+              "AF": 0.01,
+              "AN": 4000,
+              "homozygote_count": 5
+            },
+            "freq[XX_adj]": {
+              "AC": 31,
+              "AF": 0.01107142857142857,
+              "AN": 2800,
+              "homozygote_count": 5
+            },
+            "freq[XY_adj]": {
+              "AC": 9,
+              "AF": 0.0075,
+              "AN": 1200,
+              "homozygote_count": 0
+            }
+          },
+          "kept": true,
+          "fields": {
+            "n_hemi": 3,
+            "n_hom": 2,
+            "n_hom_or_hemi": 5
+          }
+        },
+        {
+          "name": "x_par1",
+          "set": {
+            "locus": {
+              "contig": "chrX",
+              "position": 1500000
+            },
+            "region_flags.non_par": false,
+            "freq[non_ukb_adj]": {
+              "AC": 20,
+              "AF": 0.01,
+              "AN": 2000,
+              "homozygote_count": 1
+            },
+            "freq[non_ukb_XY_adj]": {
+              "AC": 8,
+              "AF": 0.01,
+              "AN": 800,
+              "homozygote_count": 0
+            }
+          },
+          "kept": false
+        },
+        {
+          "name": "chrY_nonpar",
+          "set": {
+            "locus": {
+              "contig": "chrY",
+              "position": 7000000
+            },
+            "region_flags.non_par": true,
+            "freq[non_ukb_adj]": {
+              "AC": 5,
+              "AF": 0.01,
+              "AN": 500,
+              "homozygote_count": 0
+            },
+            "freq[non_ukb_XY_adj]": {
+              "AC": 5,
+              "AF": 0.01,
+              "AN": 500,
+              "homozygote_count": 0
+            }
+          },
+          "kept": false
+        },
+        {
+          "name": "autosome",
+          "set": {
+            "locus": {
+              "contig": "chr2",
+              "position": 1000000
+            },
+            "region_flags.non_par": false,
+            "freq[non_ukb_adj]": {
+              "AC": 20,
+              "AF": 0.01,
+              "AN": 2000,
+              "homozygote_count": 1
+            },
+            "freq[non_ukb_XY_adj]": {
+              "AC": 8,
+              "AF": 0.01,
+              "AN": 800,
+              "homozygote_count": 0
+            }
+          },
+          "kept": false
+        }
+      ],
+      "mistakes": [
+        {
+          "code": "ht = ht.filter(ht.locus.in_x_nonpar())\nfi = ht.freq_index_dict\nallf = ht.freq[fi['non_ukb_adj']]\nxy = ht.freq[fi['non_ukb_XY_adj']]\nresult = ht.select(n_hemi=xy.homozygote_count, n_hom=allf.homozygote_count)\nresult = result.annotate(n_hom_or_hemi=result.n_hom + result.n_hemi)\n",
+          "why": "XY genotypes on non-PAR chrX are haploid and call_stats counts only diploid homozygotes, so XY homozygote_count is 0; hemizygotes are the XY AC."
+        },
+        {
+          "code": "ht = ht.filter(ht.locus.in_x_nonpar())\nfi = ht.freq_index_dict\nallf = ht.freq[fi['non_ukb_adj']]\nxy = ht.freq[fi['non_ukb_XY_adj']]\nresult = ht.select(n_hemi=xy.AC, n_hom=allf.homozygote_count - xy.AC)\nresult = result.annotate(n_hom_or_hemi=result.n_hom + result.n_hemi)\n",
+          "why": "Assumes the overall homozygote_count includes hemizygous XY individuals; it does not (only diploid homs are counted)."
+        },
+        {
+          "code": "ht = ht.filter(ht.region_flags.non_par)\nfi = ht.freq_index_dict\nallf = ht.freq[fi['non_ukb_adj']]\nxy = ht.freq[fi['non_ukb_XY_adj']]\nresult = ht.select(n_hemi=xy.AC, n_hom=allf.homozygote_count)\nresult = result.annotate(n_hom_or_hemi=result.n_hom + result.n_hemi)\n",
+          "why": "region_flags.non_par is true on chrY non-PAR too, so chrY variants are kept."
+        },
+        {
+          "code": "ht = ht.filter(ht.locus.in_x_nonpar())\nfi = ht.freq_index_dict\nallf = ht.freq[fi['adj']]\nxy = ht.freq[fi['XY_adj']]\nresult = ht.select(n_hemi=xy.AC, n_hom=allf.homozygote_count)\nresult = result.annotate(n_hom_or_hemi=result.n_hom + result.n_hemi)\n",
+          "why": "Uses the full gnomAD groups instead of the non-UKB subset groups."
+        }
+      ]
+    },
+    {
+      "id": "x_pop_joint_nfe_discordant",
+      "category": "hail",
+      "table": "joint",
+      "task": "From the joint exome+genome table, I want European (non-Finnish) frequencies for variants gnomAD flags as having discordant exome vs genome frequencies (the p-value gnomAD uses for that flag below 1e-4). Give the NFE AF in the exomes (`exome_nfe_af`), in the genomes (`genome_nfe_af`), combined (`joint_nfe_af`), and that p-value (`discordance_p`). Keep only those fields.",
+      "reference": "result = ht.select(\n    exome_nfe_af=ht.exomes.freq[ht.exomes_globals.freq_index_dict['nfe_adj']].AF,\n    genome_nfe_af=ht.genomes.freq[ht.genomes_globals.freq_index_dict['nfe_adj']].AF,\n    joint_nfe_af=ht.joint.freq[ht.joint_globals.freq_index_dict['nfe_adj']].AF,\n    discordance_p=ht.freq_comparison_stats.stat_union.p_value)\nresult = result.filter(result.discordance_p < 1e-4)\n",
+      "expected_display": "ht.exomes.freq[ht.exomes_globals.freq_index_dict['nfe_adj']].AF (likewise genomes_/joint_globals); ht.freq_comparison_stats.stat_union.p_value < 1e-4",
+      "how_verified": "Joint globals: exomes_globals.freq_index_dict['nfe_adj'] = 8 but genomes_/joint_globals = 2. v4-hts.md stat_union: 'When the variant is observed in only one inferred genetic ancestry group, the results from contingency_table_test are used. When there are multiple ... cochran_mantel_haenszel_test'; combined-freq-stats.md: flagged where 'the contingency table test or CMH p-value is less than 10^-4'.",
+      "cases": [
+        {
+          "name": "flagged_single_group",
+          "set": {
+            "exomes.freq[nfe_adj]": {
+              "AC": 400,
+              "AF": 0.002,
+              "AN": 200000,
+              "homozygote_count": 0
+            },
+            "exomes.freq[afr_adj]": {
+              "AC": 0,
+              "AF": 0.0,
+              "AN": 30000,
+              "homozygote_count": 0
+            },
+            "genomes.freq[nfe_adj]": {
+              "AC": 340,
+              "AF": 0.005,
+              "AN": 68000,
+              "homozygote_count": 0
+            },
+            "joint.freq[nfe_adj]": {
+              "AC": 740,
+              "AF": 0.0027611940298507462,
+              "AN": 268000,
+              "homozygote_count": 0
+            },
+            "freq_comparison_stats.stat_union": {
+              "p_value": 1e-09,
+              "stat_test_name": "contingency_table_test",
+              "gen_ancs": [
+                "nfe"
+              ]
+            },
+            "freq_comparison_stats.cochran_mantel_haenszel_test": {
+              "p_value": 3e-09,
+              "chisq": 35.0
+            },
+            "freq_comparison_stats.contingency_table_test": [
+              {
+                "p_value": 1e-07,
+                "odds_ratio": 0.5
+              },
+              {
+                "p_value": 1e-07,
+                "odds_ratio": 0.5
+              },
+              {
+                "p_value": 1e-09,
+                "odds_ratio": 0.4
+              }
+            ]
+          },
+          "kept": true,
+          "fields": {
+            "exome_nfe_af": 0.002,
+            "genome_nfe_af": 0.005,
+            "joint_nfe_af": 0.0027611940298507462,
+            "discordance_p": 1e-09
+          }
+        },
+        {
+          "name": "cmh_not_flagged",
+          "set": {
+            "exomes.freq[nfe_adj]": {
+              "AC": 1000,
+              "AF": 0.005,
+              "AN": 200000,
+              "homozygote_count": 2
+            },
+            "exomes.freq[afr_adj]": {
+              "AC": 450,
+              "AF": 0.015,
+              "AN": 30000,
+              "homozygote_count": 3
+            },
+            "genomes.freq[nfe_adj]": {
+              "AC": 374,
+              "AF": 0.0055,
+              "AN": 68000,
+              "homozygote_count": 1
+            },
+            "joint.freq[nfe_adj]": {
+              "AC": 1374,
+              "AF": 0.005126865671641791,
+              "AN": 268000,
+              "homozygote_count": 3
+            },
+            "freq_comparison_stats.stat_union": {
+              "p_value": 0.03,
+              "stat_test_name": "cochran_mantel_haenszel_test",
+              "gen_ancs": [
+                "afr",
+                "nfe"
+              ]
+            },
+            "freq_comparison_stats.cochran_mantel_haenszel_test": {
+              "p_value": 0.03,
+              "chisq": 4.7
+            },
+            "freq_comparison_stats.contingency_table_test": [
+              {
+                "p_value": 1e-06,
+                "odds_ratio": 0.6
+              },
+              {
+                "p_value": 1e-06,
+                "odds_ratio": 0.6
+              },
+              {
+                "p_value": 0.2,
+                "odds_ratio": 0.9
+              }
+            ]
+          },
+          "kept": false
+        }
+      ],
+      "mistakes": [
+        {
+          "code": "result = ht.select(\n    exome_nfe_af=ht.exomes.freq[ht.joint_globals.freq_index_dict['nfe_adj']].AF,\n    genome_nfe_af=ht.genomes.freq[ht.joint_globals.freq_index_dict['nfe_adj']].AF,\n    joint_nfe_af=ht.joint.freq[ht.joint_globals.freq_index_dict['nfe_adj']].AF,\n    discordance_p=ht.freq_comparison_stats.stat_union.p_value)\nresult = result.filter(result.discordance_p < 1e-4)\n",
+          "why": "Each data type's freq array has its own index dict; in exomes, index 2 is afr_adj, not nfe_adj."
+        },
+        {
+          "code": "result = ht.select(\n    exome_nfe_af=ht.exomes.freq[ht.freq_index_dict['nfe_adj']].AF,\n    genome_nfe_af=ht.genomes.freq[ht.freq_index_dict['nfe_adj']].AF,\n    joint_nfe_af=ht.joint.freq[ht.freq_index_dict['nfe_adj']].AF,\n    discordance_p=ht.freq_comparison_stats.stat_union.p_value)\nresult = result.filter(result.discordance_p < 1e-4)\n",
+          "why": "The joint table has no top-level freq_index_dict; the globals are nested per data type."
+        },
+        {
+          "code": "result = ht.select(\n    exome_nfe_af=ht.exomes.freq[ht.exomes_globals.freq_index_dict['nfe_adj']].AF,\n    genome_nfe_af=ht.genomes.freq[ht.genomes_globals.freq_index_dict['nfe_adj']].AF,\n    joint_nfe_af=ht.joint.freq[ht.joint_globals.freq_index_dict['nfe_adj']].AF,\n    discordance_p=ht.freq_comparison_stats.contingency_table_test[0].p_value)\nresult = result.filter(result.discordance_p < 1e-4)\n",
+          "why": "Uses the overall (adj) contingency test instead of stat_union, which is ancestry-controlled (CMH) for multi-group variants."
+        }
+      ]
+    },
+    {
+      "id": "x_pop_joint_mid_faf",
+      "category": "hail",
+      "table": "joint",
+      "task": "For Middle Eastern (MID) individuals, give the filtering allele frequency at 95% confidence from the combined exome+genome data (`mid_faf95_joint`) and from the exomes alone (`mid_faf95_exomes`). Keep variants where the combined MID FAF95 is above 0.001, and keep only those two fields.",
+      "reference": "result = ht.select(\n    mid_faf95_joint=ht.joint.faf[ht.joint_globals.faf_index_dict['mid_adj']].faf95,\n    mid_faf95_exomes=ht.exomes.faf[ht.exomes_globals.faf_index_dict['mid_adj']].faf95)\nresult = result.filter(result.mid_faf95_joint > 0.001)\n",
+      "expected_display": "ht.joint.faf[ht.joint_globals.faf_index_dict['mid_adj']].faf95; ht.exomes.faf[ht.exomes_globals.faf_index_dict['mid_adj']].faf95",
+      "how_verified": "Joint globals faf_index_dict: joint_globals mid_adj = 2, exomes_globals mid_adj = 4, genomes_globals has no mid; freq_index_dict mid_adj = 4 (joint) / 7 (exomes). faf.md: 'the exome FAF and joint (combined exome and genome) FAF calculations included the Middle Eastern (mid) group. However ... the genome FAF calculations did not include mid.'",
+      "cases": [
+        {
+          "name": "kept",
+          "set": {
+            "joint.faf[*]": {
+              "faf95": 0.0001,
+              "faf99": 5e-05
+            },
+            "joint.faf[mid_adj]": {
+              "faf95": 0.004,
+              "faf99": 0.003
+            },
+            "exomes.faf[*]": {
+              "faf95": 0.0002,
+              "faf99": 0.0001
+            },
+            "exomes.faf[mid_adj]": {
+              "faf95": 0.0035,
+              "faf99": 0.0025
+            },
+            "joint.fafmax": {
+              "faf95_max": 0.02,
+              "faf95_max_gen_anc": "afr",
+              "faf99_max": 0.015,
+              "faf99_max_gen_anc": "afr"
+            },
+            "exomes.fafmax": {
+              "faf95_max": 0.018,
+              "faf95_max_gen_anc": "afr",
+              "faf99_max": 0.014,
+              "faf99_max_gen_anc": "afr"
+            }
+          },
+          "kept": true,
+          "fields": {
+            "mid_faf95_joint": 0.004,
+            "mid_faf95_exomes": 0.0035
+          }
+        },
+        {
+          "name": "low_mid",
+          "set": {
+            "joint.faf[*]": {
+              "faf95": 0.01,
+              "faf99": 0.008
+            },
+            "joint.faf[mid_adj]": {
+              "faf95": 0.0005,
+              "faf99": 0.0003
+            },
+            "exomes.faf[*]": {
+              "faf95": 0.01,
+              "faf99": 0.008
+            },
+            "exomes.faf[mid_adj]": {
+              "faf95": 0.0004,
+              "faf99": 0.0002
+            },
+            "joint.fafmax": {
+              "faf95_max": 0.01,
+              "faf95_max_gen_anc": "afr",
+              "faf99_max": 0.008,
+              "faf99_max_gen_anc": "afr"
+            },
+            "exomes.fafmax": {
+              "faf95_max": 0.01,
+              "faf95_max_gen_anc": "afr",
+              "faf99_max": 0.008,
+              "faf99_max_gen_anc": "afr"
+            }
+          },
+          "kept": false
+        }
+      ],
+      "mistakes": [
+        {
+          "code": "result = ht.select(\n    mid_faf95_joint=ht.joint.faf[ht.joint_globals.faf_index_dict['mid_adj']].faf95,\n    mid_faf95_exomes=ht.exomes.faf[ht.joint_globals.faf_index_dict['mid_adj']].faf95)\nresult = result.filter(result.mid_faf95_joint > 0.001)\n",
+          "why": "The exome faf array has its own order (mid_adj is index 4, not 2); reusing the joint index reads amr."
+        },
+        {
+          "code": "result = ht.select(\n    mid_faf95_joint=ht.joint.faf[ht.joint_globals.freq_index_dict['mid_adj']].faf95,\n    mid_faf95_exomes=ht.exomes.faf[ht.exomes_globals.freq_index_dict['mid_adj']].faf95)\nresult = result.filter(result.mid_faf95_joint > 0.001)\n",
+          "why": "faf arrays are indexed by faf_index_dict, not freq_index_dict (different orders)."
+        },
+        {
+          "code": "result = ht.select(\n    mid_faf95_joint=ht.joint.fafmax.faf95_max,\n    mid_faf95_exomes=ht.exomes.fafmax.faf95_max)\nresult = result.filter(result.mid_faf95_joint > 0.001)\n",
+          "why": "fafmax is the maximum over groups, not the MID-specific FAF."
+        }
+      ]
+    },
+    {
+      "id": "x_pop_downsample_matched",
+      "category": "hail",
+      "table": "exomes",
+      "task": "To compare variant discovery between African/African-American and non-Finnish European individuals at the same sample size without UK Biobank, use the 5,000-sample downsampling of the non-UKB exomes: give the allele count in each group (`afr_ac_5k`, `nfe_ac_5k`) and keep variants seen at least once in either group. Keep only those two fields.",
+      "reference": "fi = ht.freq_index_dict\nresult = ht.select(\n    afr_ac_5k=ht.freq[fi['non_ukb_5000_afr_adj']].AC,\n    nfe_ac_5k=ht.freq[fi['non_ukb_5000_nfe_adj']].AC)\nresult = result.filter((result.afr_ac_5k > 0) | (result.nfe_ac_5k > 0))\n",
+      "expected_display": "ht.freq[ht.freq_index_dict['non_ukb_5000_afr_adj']].AC, ht.freq[ht.freq_index_dict['non_ukb_5000_nfe_adj']].AC",
+      "how_verified": "Exomes freq_index_dict 'non_ukb_5000_afr_adj' (258) and 'non_ukb_5000_nfe_adj' (263), freq_meta {downsampling: '5000', gen_anc, group: adj, subset: non_ukb}, freq_meta_sample_count 5000 each. v4-hts.md: 'downsamplings are available in the v4 exomes with two stratifications: across the full gnomAD release and across the non-UKB subset only' (its example key '10_adj_eas' does not match the real '10_eas_adj' order).",
+      "cases": [
+        {
+          "name": "afr_only",
+          "set": {
+            "freq[non_ukb_5000_afr_adj]": {
+              "AC": 3,
+              "AF": 0.0003,
+              "AN": 10000,
+              "homozygote_count": 0
+            },
+            "freq[non_ukb_5000_nfe_adj]": {
+              "AC": 0,
+              "AF": 0.0,
+              "AN": 10000,
+              "homozygote_count": 0
+            },
+            "freq[5000_afr_adj]": {
+              "AC": 2,
+              "AF": 0.0002,
+              "AN": 10000,
+              "homozygote_count": 0
+            },
+            "freq[5000_nfe_adj]": {
+              "AC": 0,
+              "AF": 0.0,
+              "AN": 10000,
+              "homozygote_count": 0
+            },
+            "freq[non_ukb_afr_adj]": {
+              "AC": 5,
+              "AF": 0.0002941176470588235,
+              "AN": 17000,
+              "homozygote_count": 0
+            },
+            "freq[non_ukb_nfe_adj]": {
+              "AC": 1,
+              "AF": 2.8571428571428573e-06,
+              "AN": 350000,
+              "homozygote_count": 0
+            }
+          },
+          "kept": true,
+          "fields": {
+            "afr_ac_5k": 3,
+            "nfe_ac_5k": 0
+          }
+        },
+        {
+          "name": "outside_downsample",
+          "set": {
+            "freq[non_ukb_5000_afr_adj]": {
+              "AC": 0,
+              "AF": 0.0,
+              "AN": 10000,
+              "homozygote_count": 0
+            },
+            "freq[non_ukb_5000_nfe_adj]": {
+              "AC": 0,
+              "AF": 0.0,
+              "AN": 10000,
+              "homozygote_count": 0
+            },
+            "freq[5000_afr_adj]": {
+              "AC": 0,
+              "AF": 0.0,
+              "AN": 10000,
+              "homozygote_count": 0
+            },
+            "freq[5000_nfe_adj]": {
+              "AC": 1,
+              "AF": 0.0001,
+              "AN": 10000,
+              "homozygote_count": 0
+            },
+            "freq[non_ukb_afr_adj]": {
+              "AC": 0,
+              "AF": 0.0,
+              "AN": 17000,
+              "homozygote_count": 0
+            },
+            "freq[non_ukb_nfe_adj]": {
+              "AC": 3,
+              "AF": 8.571428571428571e-06,
+              "AN": 350000,
+              "homozygote_count": 0
+            }
+          },
+          "kept": false
+        }
+      ],
+      "mistakes": [
+        {
+          "code": "fi = ht.freq_index_dict\nresult = ht.select(\n    afr_ac_5k=ht.freq[fi['non_ukb_5000_adj_afr']].AC,\n    nfe_ac_5k=ht.freq[fi['non_ukb_5000_adj_nfe']].AC)\nresult = result.filter((result.afr_ac_5k > 0) | (result.nfe_ac_5k > 0))\n",
+          "why": "Follows the browser docs' '10_adj_eas' pattern; real downsampling keys put the group before 'adj' ('non_ukb_5000_afr_adj')."
+        },
+        {
+          "code": "fi = ht.freq_index_dict\nresult = ht.select(\n    afr_ac_5k=ht.freq[fi['5000_afr_adj']].AC,\n    nfe_ac_5k=ht.freq[fi['5000_nfe_adj']].AC)\nresult = result.filter((result.afr_ac_5k > 0) | (result.nfe_ac_5k > 0))\n",
+          "why": "Uses the full-gnomAD downsampling (includes UKB) instead of the non-UKB one."
+        },
+        {
+          "code": "fi = ht.freq_index_dict\nresult = ht.select(\n    afr_ac_5k=ht.freq[fi['non_ukb_afr_adj']].AC,\n    nfe_ac_5k=ht.freq[fi['non_ukb_nfe_adj']].AC)\nresult = result.filter((result.afr_ac_5k > 0) | (result.nfe_ac_5k > 0))\n",
+          "why": "Uses the full non-UKB groups, not the 5,000-sample downsampling."
+        }
+      ]
+    },
+    {
+      "id": "x_pop_genome_bottleneck_grpmax",
+      "category": "hail",
+      "table": "genomes",
+      "task": "In the genomes, find variants where at least one of the genetic ancestry groups that gnomAD leaves out of the genome grpmax calculation has a higher allele frequency than grpmax. Include variants seen only in those groups, which have no grpmax (treat their grpmax AF as 0). Output `grpmax_af` (0 when there is no grpmax), `grpmax_gen_anc`, and `max_excluded_af` (the highest AF among the excluded groups); keep only those fields.",
+      "reference": "fi = ht.freq_index_dict\nexcluded = ['ami', 'asj', 'fin', 'mid', 'remaining']\nafs = [ht.freq[fi[g + '_adj']].AF for g in excluded]\nresult = ht.select(\n    grpmax_af=hl.coalesce(ht.grpmax.AF, 0.0),\n    grpmax_gen_anc=ht.grpmax.gen_anc,\n    max_excluded_af=hl.max(*afs))\nresult = result.filter(result.max_excluded_af > result.grpmax_af)\n",
+      "expected_display": "hl.max over ht.freq[ht.freq_index_dict[g + '_adj']].AF for ami, asj, fin, mid, remaining; hl.coalesce(ht.grpmax.AF, 0.0)",
+      "how_verified": "grpmax.md: 'excludes Amish (ami), Ashkenazi Jewish (asj), European Finnish (fin), and Remaining Individuals ... we also did not include the Middle Eastern (mid) group in genome grpmax'; v4-hts.md genomes grpmax 'Excludes ami, asj, fin, mid, and remaining'. Genomes freq_index_dict uses 'remaining_adj' (no 'rmi'); genome grpmax is a flat struct. gnomad_methods grpmax_expr: hl.or_missing(hl.len(sorted_freqs) > 0, ...) -> missing when no included group has AC > 0.",
+      "cases": [
+        {
+          "name": "ami_higher",
+          "set": {
+            "grpmax": {
+              "AC": 340,
+              "AF": 0.005,
+              "AN": 68000,
+              "homozygote_count": 0,
+              "gen_anc": "nfe"
+            },
+            "freq[ami_adj]": {
+              "AC": 20,
+              "AF": 0.025,
+              "AN": 800,
+              "homozygote_count": 0
+            },
+            "freq[asj_adj]": {
+              "AC": 3,
+              "AF": 0.001,
+              "AN": 3000,
+              "homozygote_count": 0
+            },
+            "freq[fin_adj]": {
+              "AC": 10,
+              "AF": 0.001,
+              "AN": 10000,
+              "homozygote_count": 0
+            },
+            "freq[mid_adj]": {
+              "AC": 0,
+              "AF": 0.0,
+              "AN": 250,
+              "homozygote_count": 0
+            },
+            "freq[remaining_adj]": {
+              "AC": 2,
+              "AF": 0.001,
+              "AN": 2000,
+              "homozygote_count": 0
+            }
+          },
+          "kept": true,
+          "fields": {
+            "grpmax_af": 0.005,
+            "grpmax_gen_anc": "nfe",
+            "max_excluded_af": 0.025
+          }
+        },
+        {
+          "name": "mid_higher",
+          "set": {
+            "grpmax": {
+              "AC": 340,
+              "AF": 0.005,
+              "AN": 68000,
+              "homozygote_count": 0,
+              "gen_anc": "nfe"
+            },
+            "freq[ami_adj]": {
+              "AC": 0,
+              "AF": 0.0,
+              "AN": 800,
+              "homozygote_count": 0
+            },
+            "freq[asj_adj]": {
+              "AC": 3,
+              "AF": 0.001,
+              "AN": 3000,
+              "homozygote_count": 0
+            },
+            "freq[fin_adj]": {
+              "AC": 10,
+              "AF": 0.001,
+              "AN": 10000,
+              "homozygote_count": 0
+            },
+            "freq[mid_adj]": {
+              "AC": 3,
+              "AF": 0.012,
+              "AN": 250,
+              "homozygote_count": 0
+            },
+            "freq[remaining_adj]": {
+              "AC": 2,
+              "AF": 0.001,
+              "AN": 2000,
+              "homozygote_count": 0
+            }
+          },
+          "kept": true,
+          "fields": {
+            "grpmax_af": 0.005,
+            "grpmax_gen_anc": "nfe",
+            "max_excluded_af": 0.012
+          }
+        },
+        {
+          "name": "fin_only",
+          "set": {
+            "freq[ami_adj]": {
+              "AC": 0,
+              "AF": 0.0,
+              "AN": 800,
+              "homozygote_count": 0
+            },
+            "freq[asj_adj]": {
+              "AC": 0,
+              "AF": 0.0,
+              "AN": 3000,
+              "homozygote_count": 0
+            },
+            "freq[fin_adj]": {
+              "AC": 4,
+              "AF": 0.0004,
+              "AN": 10000,
+              "homozygote_count": 0
+            },
+            "freq[mid_adj]": {
+              "AC": 0,
+              "AF": 0.0,
+              "AN": 250,
+              "homozygote_count": 0
+            },
+            "freq[remaining_adj]": {
+              "AC": 0,
+              "AF": 0.0,
+              "AN": 2000,
+              "homozygote_count": 0
+            }
+          },
+          "kept": true,
+          "fields": {
+            "grpmax_af": 0.0,
+            "grpmax_gen_anc": null,
+            "max_excluded_af": 0.0004
+          }
+        },
+        {
+          "name": "grpmax_highest",
+          "set": {
+            "grpmax": {
+              "AC": 2000,
+              "AF": 0.05,
+              "AN": 40000,
+              "homozygote_count": 30,
+              "gen_anc": "afr"
+            },
+            "freq[ami_adj]": {
+              "AC": 8,
+              "AF": 0.01,
+              "AN": 800,
+              "homozygote_count": 0
+            },
+            "freq[asj_adj]": {
+              "AC": 3,
+              "AF": 0.001,
+              "AN": 3000,
+              "homozygote_count": 0
+            },
+            "freq[fin_adj]": {
+              "AC": 10,
+              "AF": 0.001,
+              "AN": 10000,
+              "homozygote_count": 0
+            },
+            "freq[mid_adj]": {
+              "AC": 2,
+              "AF": 0.008,
+              "AN": 250,
+              "homozygote_count": 0
+            },
+            "freq[remaining_adj]": {
+              "AC": 2,
+              "AF": 0.001,
+              "AN": 2000,
+              "homozygote_count": 0
+            }
+          },
+          "kept": false
+        }
+      ],
+      "mistakes": [
+        {
+          "code": "fi = ht.freq_index_dict\nexcluded = ['ami', 'asj', 'fin', 'mid', 'remaining']\nafs = [ht.freq[fi[g + '_adj']].AF for g in excluded]\nresult = ht.select(\n    grpmax_af=hl.coalesce(ht.grpmax.gnomad.AF, 0.0),\n    grpmax_gen_anc=ht.grpmax.gnomad.gen_anc,\n    max_excluded_af=hl.max(*afs))\nresult = result.filter(result.max_excluded_af > result.grpmax_af)\n",
+          "why": "Applies the exome grpmax nesting (gnomad/non_ukb); the genome grpmax struct is flat."
+        },
+        {
+          "code": "fi = ht.freq_index_dict\nexcluded = ['ami', 'asj', 'fin', 'remaining']\nafs = [ht.freq[fi[g + '_adj']].AF for g in excluded]\nresult = ht.select(\n    grpmax_af=hl.coalesce(ht.grpmax.AF, 0.0),\n    grpmax_gen_anc=ht.grpmax.gen_anc,\n    max_excluded_af=hl.max(*afs))\nresult = result.filter(result.max_excluded_af > result.grpmax_af)\n",
+          "why": "Uses the exome/joint exclusion list; genome grpmax also excludes mid."
+        },
+        {
+          "code": "fi = ht.freq_index_dict\nexcluded = ['ami', 'asj', 'fin', 'mid', 'rmi']\nafs = [ht.freq[fi[g + '_adj']].AF for g in excluded]\nresult = ht.select(\n    grpmax_af=hl.coalesce(ht.grpmax.AF, 0.0),\n    grpmax_gen_anc=ht.grpmax.gen_anc,\n    max_excluded_af=hl.max(*afs))\nresult = result.filter(result.max_excluded_af > result.grpmax_af)\n",
+          "why": "The browser help calls the group 'rmi', but the freq_index_dict key is 'remaining_adj'."
+        },
+        {
+          "code": "fi = ht.freq_index_dict\nexcluded = ['ami', 'asj', 'fin', 'mid', 'remaining']\nafs = [ht.freq[fi[g + '_adj']].AF for g in excluded]\nresult = ht.select(\n    grpmax_af=ht.grpmax.AF,\n    grpmax_gen_anc=ht.grpmax.gen_anc,\n    max_excluded_af=hl.max(*afs))\nresult = result.filter(result.max_excluded_af > result.grpmax_af)\n",
+          "why": "grpmax is missing when only excluded groups carry the variant; without coalescing, the comparison is missing and the row is dropped."
+        }
+      ]
+    },
+    {
+      "id": "x_qc_vqslod_margin",
+      "category": "hail",
+      "table": "exomes",
+      "task": "I'm reviewing borderline VQSR calls in the v4.1.1 exomes. For every variant, compute `vqslod_margin`: the variant's allele-specific VQSLOD minus the VQSR cutoff that applies to it (the SNV cutoff if this allele is an SNV, otherwise the indel cutoff; decide SNV vs not from the table's own allele annotations rather than recomputing it from the alleles). Take the cutoffs from the filtering-model metadata that ships with the table rather than typing numbers in. Also output `cutoff_used`. Keep only variants that passed all variant filters and whose margin is below 1.",
+      "reference": "fm = ht.filtering_model\ncutoff = hl.if_else(ht.allele_info.allele_type == 'snv', fm.snv_cutoff.min_score, fm.indel_cutoff.min_score)\nht = ht.annotate(cutoff_used=cutoff, vqslod_margin=ht.info.AS_VQSLOD - cutoff)\nresult = ht.filter((hl.len(ht.filters) == 0) & (ht.vqslod_margin < 1))",
+      "expected_display": "hl.if_else(ht.allele_info.allele_type == 'snv', ht.filtering_model.snv_cutoff.min_score, ht.filtering_model.indel_cutoff.min_score); ht.info.AS_VQSLOD (or ht.vqsr_results.AS_VQSLOD); hl.len(ht.filters) == 0",
+      "how_verified": "exomes globals.json: filtering_model = {filter_name: 'AS_VQSR', score_name: 'AS_VQSLOD', snv_cutoff.min_score: -1.4521, indel_cutoff.min_score: 0.073}. Schema: allele_info.allele_type (per-allele, set after split_multi in gnomad_methods annotate_allele_info: 'snv'/'ins'/'del'/'complex') vs allele_info.variant_type (site-level, 'multi-snv' for split multi-allelic SNVs, gnomad/utils/annotations.py add_variant_type). v4-hts.md filters: 'AS_VQSR: Failed allele-specific VQSR filtering thresholds of -4.0598 for SNPs and 0.1078 for indels' is stale relative to the globals; 'An empty set in this field indicates that the variant passed all variant filters.'",
+      "cases": [
+        {
+          "name": "split multi-allelic SNV near cutoff uses SNV cutoff",
+          "set": {
+            "locus": {
+              "contig": "chr2",
+              "position": 1000000
+            },
+            "alleles": [
+              "A",
+              "C"
+            ],
+            "was_split": true,
+            "a_index": 2,
+            "allele_info": {
+              "variant_type": "multi-snv",
+              "n_alt_alleles": 2,
+              "has_star": false,
+              "allele_type": "snv",
+              "was_mixed": false
+            },
+            "filters": [],
+            "info.AS_VQSLOD": -1.0,
+            "vqsr_results.AS_VQSLOD": -1.0
+          },
+          "kept": true,
+          "fields": {
+            "vqslod_margin": 0.4521,
+            "cutoff_used": -1.4521
+          }
+        },
+        {
+          "name": "biallelic insertion uses indel cutoff",
+          "set": {
+            "locus": {
+              "contig": "chr2",
+              "position": 2000000
+            },
+            "alleles": [
+              "A",
+              "AT"
+            ],
+            "was_split": false,
+            "a_index": 1,
+            "allele_info": {
+              "variant_type": "indel",
+              "n_alt_alleles": 1,
+              "has_star": false,
+              "allele_type": "ins",
+              "was_mixed": false
+            },
+            "filters": [],
+            "info.AS_VQSLOD": 0.5,
+            "vqsr_results.AS_VQSLOD": 0.5
+          },
+          "kept": true,
+          "fields": {
+            "vqslod_margin": 0.427,
+            "cutoff_used": 0.073
+          }
+        },
+        {
+          "name": "biallelic SNV well above cutoff dropped",
+          "set": {
+            "locus": {
+              "contig": "chr2",
+              "position": 1000000
+            },
+            "alleles": [
+              "A",
+              "C"
+            ],
+            "was_split": false,
+            "a_index": 1,
+            "allele_info": {
+              "variant_type": "snv",
+              "n_alt_alleles": 1,
+              "has_star": false,
+              "allele_type": "snv",
+              "was_mixed": false
+            },
+            "filters": [],
+            "info.AS_VQSLOD": 3.0,
+            "vqsr_results.AS_VQSLOD": 3.0
+          },
+          "kept": false
+        },
+        {
+          "name": "SNV failing AS_VQSR dropped",
+          "set": {
+            "locus": {
+              "contig": "chr2",
+              "position": 1000000
+            },
+            "alleles": [
+              "A",
+              "C"
+            ],
+            "was_split": true,
+            "a_index": 2,
+            "allele_info": {
+              "variant_type": "multi-snv",
+              "n_alt_alleles": 2,
+              "has_star": false,
+              "allele_type": "snv",
+              "was_mixed": false
+            },
+            "filters": [
+              "AS_VQSR"
+            ],
+            "info.AS_VQSLOD": -2.0,
+            "vqsr_results.AS_VQSLOD": -2.0
+          },
+          "kept": false
+        }
+      ],
+      "mistakes": [
+        {
+          "code": "fm = ht.filtering_model\ncutoff = hl.if_else(ht.allele_info.variant_type == 'snv', fm.snv_cutoff.min_score, fm.indel_cutoff.min_score)\nht = ht.annotate(cutoff_used=cutoff, vqslod_margin=ht.info.AS_VQSLOD - cutoff)\nresult = ht.filter((hl.len(ht.filters) == 0) & (ht.vqslod_margin < 1))",
+          "why": "allele_info.variant_type is a site-level label from before splitting ('multi-snv' for SNVs from multi-allelic sites); the per-allele type is allele_info.allele_type, so split SNVs get the indel cutoff."
+        },
+        {
+          "code": "cutoff = hl.if_else(ht.allele_info.allele_type == 'snv', -4.0598, 0.1078)\nht = ht.annotate(cutoff_used=cutoff, vqslod_margin=ht.info.AS_VQSLOD - cutoff)\nresult = ht.filter((hl.len(ht.filters) == 0) & (ht.vqslod_margin < 1))",
+          "why": "Hard-codes the thresholds quoted in the browser's filters description; the cutoffs actually stored in the table's filtering_model global differ (-1.4521 SNV, 0.073 indel)."
+        },
+        {
+          "code": "fm = ht.filtering_model\ncutoff = hl.if_else(ht.allele_info.allele_type == 'snv', fm.snv_cutoff.min_score, fm.indel_cutoff.min_score)\nht = ht.annotate(cutoff_used=cutoff, vqslod_margin=ht.info.AS_VQSLOD - cutoff)\nresult = ht.filter(ht.filters.contains('PASS') & (ht.vqslod_margin < 1))",
+          "why": "PASS is an empty filters set in the release HT, not a 'PASS' element, so this drops every variant."
+        },
+        {
+          "code": "cutoff = hl.if_else(ht.allele_info.allele_type == 'snv', ht.filtering_model.snv_cutoff, ht.filtering_model.indel_cutoff)\nht = ht.annotate(cutoff_used=cutoff, vqslod_margin=ht.info.AS_VQSLOD - cutoff)\nresult = ht.filter((hl.len(ht.filters) == 0) & (ht.vqslod_margin < 1))",
+          "why": "snv_cutoff/indel_cutoff are structs (bin, min_score); the score cutoff is the nested min_score field."
+        }
+      ]
+    },
+    {
+      "id": "x_qc_joint_qc_discordance",
+      "category": "hail",
+      "table": "joint",
+      "task": "Using the v4.1 joint exome+genome table, find variants where the exome and genome callsets disagree on QC: the variant is present in both data types, passes all variant filters in one of them and fails in the other. Output `failing_data_type` ('exomes' or 'genomes', whichever failed) and `freq_discordant`: True when the exome-vs-genome frequency comparison that gnomAD uses for its discordant-frequency browser warning has p < 1e-4 (the test gnomAD selected for that variant, not a fixed test), else False.",
+      "reference": "ht = ht.annotate(\n    ex_pass=hl.len(ht.exomes.filters) == 0,\n    ge_pass=hl.len(ht.genomes.filters) == 0,\n)\nht = ht.filter(hl.is_defined(ht.ex_pass) & hl.is_defined(ht.ge_pass) & (ht.ex_pass != ht.ge_pass))\nresult = ht.select(\n    failing_data_type=hl.if_else(ht.ex_pass, 'genomes', 'exomes'),\n    freq_discordant=ht.freq_comparison_stats.stat_union.p_value < 1e-4,\n)",
+      "expected_display": "hl.len(ht.exomes.filters) == 0 != hl.len(ht.genomes.filters) == 0 (both defined); ht.freq_comparison_stats.stat_union.p_value < 1e-4",
+      "how_verified": "joint metadata schema: row has exomes.filters and genomes.filters (Set[String]) and no top-level filters; freq_comparison_stats{contingency_table_test: Array[...], cochran_mantel_haenszel_test, stat_union{p_value, stat_test_name, gen_ancs}}. v4-hts.md: stat_union 'Struct containing the selected results from the contingency table and Cochran-Mantel-Haenszel tests ... When the variant is observed in only one inferred genetic ancestry group, the results from contingency_table_test are used.' combined-freq-stats.md: 'pinpointed variants where the contingency table test or CMH p-value is less than 10^-4 and have flagged these variants'. Exome/genome-absent rows have a missing struct and region_flags.not_called_in_* = True.",
+      "cases": [
+        {
+          "name": "exome PASS, genome AS_VQSR, single-ancestry CTT significant",
+          "set": {
+            "locus": {
+              "contig": "chr1",
+              "position": 55052214
+            },
+            "alleles": [
+              "G",
+              "T"
+            ],
+            "region_flags.not_called_in_exomes": false,
+            "region_flags.not_called_in_genomes": false,
+            "exomes.filters": [],
+            "genomes.filters": [
+              "AS_VQSR"
+            ],
+            "freq_comparison_stats.contingency_table_test": [
+              {
+                "p_value": 0.5,
+                "odds_ratio": 1.0
+              },
+              {
+                "p_value": 0.5,
+                "odds_ratio": 1.0
+              },
+              {
+                "p_value": 1e-06,
+                "odds_ratio": 3.0
+              },
+              {
+                "p_value": 0.5,
+                "odds_ratio": 1.0
+              },
+              {
+                "p_value": 0.5,
+                "odds_ratio": 1.0
+              },
+              {
+                "p_value": 0.5,
+                "odds_ratio": 1.0
+              },
+              {
+                "p_value": 0.5,
+                "odds_ratio": 1.0
+              },
+              {
+                "p_value": 0.5,
+                "odds_ratio": 1.0
+              },
+              {
+                "p_value": 0.5,
+                "odds_ratio": 1.0
+              },
+              {
+                "p_value": 0.5,
+                "odds_ratio": 1.0
+              },
+              {
+                "p_value": 0.5,
+                "odds_ratio": 1.0
+              },
+              {
+                "p_value": 0.5,
+                "odds_ratio": 1.0
+              },
+              {
+                "p_value": 0.5,
+                "odds_ratio": 1.0
+              },
+              {
+                "p_value": 0.5,
+                "odds_ratio": 1.0
+              },
+              {
+                "p_value": 0.5,
+                "odds_ratio": 1.0
+              },
+              {
+                "p_value": 0.5,
+                "odds_ratio": 1.0
+              },
+              {
+                "p_value": 0.5,
+                "odds_ratio": 1.0
+              },
+              {
+                "p_value": 0.5,
+                "odds_ratio": 1.0
+              },
+              {
+                "p_value": 0.5,
+                "odds_ratio": 1.0
+              },
+              {
+                "p_value": 0.5,
+                "odds_ratio": 1.0
+              },
+              {
+                "p_value": 0.5,
+                "odds_ratio": 1.0
+              },
+              {
+                "p_value": 0.5,
+                "odds_ratio": 1.0
+              },
+              {
+                "p_value": 0.5,
+                "odds_ratio": 1.0
+              },
+              {
+                "p_value": 0.5,
+                "odds_ratio": 1.0
+              },
+              {
+                "p_value": 0.5,
+                "odds_ratio": 1.0
+              },
+              {
+                "p_value": 0.5,
+                "odds_ratio": 1.0
+              },
+              {
+                "p_value": 0.5,
+                "odds_ratio": 1.0
+              },
+              {
+                "p_value": 0.5,
+                "odds_ratio": 1.0
+              },
+              {
+                "p_value": 0.5,
+                "odds_ratio": 1.0
+              },
+              {
+                "p_value": 0.5,
+                "odds_ratio": 1.0
+              },
+              {
+                "p_value": 0.5,
+                "odds_ratio": 1.0
+              },
+              {
+                "p_value": 0.5,
+                "odds_ratio": 1.0
+              },
+              {
+                "p_value": 0.5,
+                "odds_ratio": 1.0
+              },
+              {
+                "p_value": 0.5,
+                "odds_ratio": 1.0
+              }
+            ],
+            "freq_comparison_stats.cochran_mantel_haenszel_test": {
+              "p_value": 0.5,
+              "chisq": 0.45
+            },
+            "freq_comparison_stats.stat_union": {
+              "p_value": 1e-06,
+              "stat_test_name": "contingency_table_test",
+              "gen_ancs": [
+                "nfe"
+              ]
+            }
+          },
+          "kept": true,
+          "fields": {
+            "failing_data_type": "genomes",
+            "freq_discordant": true
+          }
+        },
+        {
+          "name": "exome AC0, genome PASS, multi-ancestry CMH not significant",
+          "set": {
+            "locus": {
+              "contig": "chr1",
+              "position": 55039847
+            },
+            "alleles": [
+              "G",
+              "A"
+            ],
+            "region_flags.not_called_in_exomes": false,
+            "region_flags.not_called_in_genomes": false,
+            "exomes.filters": [
+              "AC0"
+            ],
+            "genomes.filters": [],
+            "freq_comparison_stats.contingency_table_test": [
+              {
+                "p_value": 1e-05,
+                "odds_ratio": 3.0
+              },
+              {
+                "p_value": 0.3,
+                "odds_ratio": 1.0
+              },
+              {
+                "p_value": 0.3,
+                "odds_ratio": 1.0
+              },
+              {
+                "p_value": 0.3,
+                "odds_ratio": 1.0
+              },
+              {
+                "p_value": 0.3,
+                "odds_ratio": 1.0
+              },
+              {
+                "p_value": 0.3,
+                "odds_ratio": 1.0
+              },
+              {
+                "p_value": 0.3,
+                "odds_ratio": 1.0
+              },
+              {
+                "p_value": 0.3,
+                "odds_ratio": 1.0
+              },
+              {
+                "p_value": 0.3,
+                "odds_ratio": 1.0
+              },
+              {
+                "p_value": 0.3,
+                "odds_ratio": 1.0
+              },
+              {
+                "p_value": 0.3,
+                "odds_ratio": 1.0
+              },
+              {
+                "p_value": 0.3,
+                "odds_ratio": 1.0
+              },
+              {
+                "p_value": 0.3,
+                "odds_ratio": 1.0
+              },
+              {
+                "p_value": 0.3,
+                "odds_ratio": 1.0
+              },
+              {
+                "p_value": 0.3,
+                "odds_ratio": 1.0
+              },
+              {
+                "p_value": 0.3,
+                "odds_ratio": 1.0
+              },
+              {
+                "p_value": 0.3,
+                "odds_ratio": 1.0
+              },
+              {
+                "p_value": 0.3,
+                "odds_ratio": 1.0
+              },
+              {
+                "p_value": 0.3,
+                "odds_ratio": 1.0
+              },
+              {
+                "p_value": 0.3,
+                "odds_ratio": 1.0
+              },
+              {
+                "p_value": 0.3,
+                "odds_ratio": 1.0
+              },
+              {
+                "p_value": 0.3,
+                "odds_ratio": 1.0
+              },
+              {
+                "p_value": 0.3,
+                "odds_ratio": 1.0
+              },
+              {
+                "p_value": 0.3,
+                "odds_ratio": 1.0
+              },
+              {
+                "p_value": 0.3,
+                "odds_ratio": 1.0
+              },
+              {
+                "p_value": 0.3,
+                "odds_ratio": 1.0
+              },
+              {
+                "p_value": 0.3,
+                "odds_ratio": 1.0
+              },
+              {
+                "p_value": 0.3,
+                "odds_ratio": 1.0
+              },
+              {
+                "p_value": 0.3,
+                "odds_ratio": 1.0
+              },
+              {
+                "p_value": 0.3,
+                "odds_ratio": 1.0
+              },
+              {
+                "p_value": 0.3,
+                "odds_ratio": 1.0
+              },
+              {
+                "p_value": 0.3,
+                "odds_ratio": 1.0
+              },
+              {
+                "p_value": 0.3,
+                "odds_ratio": 1.0
+              },
+              {
+                "p_value": 0.3,
+                "odds_ratio": 1.0
+              }
+            ],
+            "freq_comparison_stats.cochran_mantel_haenszel_test": {
+              "p_value": 0.3,
+              "chisq": 1.07
+            },
+            "freq_comparison_stats.stat_union": {
+              "p_value": 0.3,
+              "stat_test_name": "cochran_mantel_haenszel_test",
+              "gen_ancs": [
+                "afr",
+                "nfe"
+              ]
+            }
+          },
+          "kept": true,
+          "fields": {
+            "failing_data_type": "exomes",
+            "freq_discordant": false
+          }
+        },
+        {
+          "name": "PASS in both dropped",
+          "set": {
+            "locus": {
+              "contig": "chr1",
+              "position": 1000
+            },
+            "alleles": [
+              "C",
+              "T"
+            ],
+            "region_flags.not_called_in_exomes": false,
+            "region_flags.not_called_in_genomes": false,
+            "exomes.filters": [],
+            "genomes.filters": [],
+            "freq_comparison_stats.stat_union": {
+              "p_value": 1e-08,
+              "stat_test_name": "contingency_table_test",
+              "gen_ancs": [
+                "nfe"
+              ]
+            }
+          },
+          "kept": false
+        },
+        {
+          "name": "exome PASS but not in genomes dropped",
+          "set": {
+            "locus": {
+              "contig": "chr1",
+              "position": 2000
+            },
+            "alleles": [
+              "C",
+              "T"
+            ],
+            "region_flags.not_called_in_exomes": false,
+            "region_flags.not_called_in_genomes": true,
+            "exomes.filters": []
+          },
+          "kept": false
+        },
+        {
+          "name": "fails in both dropped",
+          "set": {
+            "locus": {
+              "contig": "chr1",
+              "position": 3000
+            },
+            "alleles": [
+              "C",
+              "T"
+            ],
+            "region_flags.not_called_in_exomes": false,
+            "region_flags.not_called_in_genomes": false,
+            "exomes.filters": [
+              "AS_VQSR"
+            ],
+            "genomes.filters": [
+              "AC0"
+            ]
+          },
+          "kept": false
+        }
+      ],
+      "mistakes": [
+        {
+          "code": "ht = ht.annotate(\n    ex_pass=hl.len(ht.exomes.filters) == 0,\n    ge_pass=hl.len(ht.genomes.filters) == 0,\n)\nht = ht.filter(hl.is_defined(ht.ex_pass) & hl.is_defined(ht.ge_pass) & (ht.ex_pass != ht.ge_pass))\nresult = ht.select(\n    failing_data_type=hl.if_else(ht.ex_pass, 'genomes', 'exomes'),\n    freq_discordant=ht.freq_comparison_stats.cochran_mantel_haenszel_test.p_value < 1e-4,\n)",
+          "why": "Always uses the CMH test; gnomAD's warning uses stat_union, which takes the contingency-table test when the variant is seen in a single ancestry group."
+        },
+        {
+          "code": "ht = ht.annotate(\n    ex_pass=hl.len(ht.exomes.filters) == 0,\n    ge_pass=hl.len(ht.genomes.filters) == 0,\n)\nht = ht.filter(hl.is_defined(ht.ex_pass) & hl.is_defined(ht.ge_pass) & (ht.ex_pass != ht.ge_pass))\nresult = ht.select(\n    failing_data_type=hl.if_else(ht.ex_pass, 'genomes', 'exomes'),\n    freq_discordant=ht.freq_comparison_stats.contingency_table_test[0].p_value < 1e-4,\n)",
+          "why": "Uses the overall (adj) contingency-table test instead of the per-variant selected test in stat_union."
+        },
+        {
+          "code": "ht = ht.filter(hl.len(ht.filters) > 0)\nresult = ht.select(failing_data_type='joint', freq_discordant=ht.freq_comparison_stats.stat_union.p_value < 1e-4)",
+          "why": "The joint table has no top-level filters field; QC filters are kept separately under exomes and genomes."
+        },
+        {
+          "code": "ht = ht.annotate(\n    ex_pass=hl.or_else(hl.len(ht.exomes.filters) == 0, False),\n    ge_pass=hl.or_else(hl.len(ht.genomes.filters) == 0, False),\n)\nht = ht.filter(ht.ex_pass != ht.ge_pass)\nresult = ht.select(\n    failing_data_type=hl.if_else(ht.ex_pass, 'genomes', 'exomes'),\n    freq_discordant=ht.freq_comparison_stats.stat_union.p_value < 1e-4,\n)",
+          "why": "Treats a missing exomes/genomes struct (variant absent from that data type) as a QC failure, so single-data-type variants are reported as discordant."
+        },
+        {
+          "code": "ht = ht.annotate(\n    ex_pass=ht.exomes.filters.contains('PASS'),\n    ge_pass=ht.genomes.filters.contains('PASS'),\n)\nht = ht.filter(ht.ex_pass != ht.ge_pass)\nresult = ht.select(\n    failing_data_type=hl.if_else(ht.ex_pass, 'genomes', 'exomes'),\n    freq_discordant=ht.freq_comparison_stats.stat_union.p_value < 1e-4,\n)",
+          "why": "PASS is an empty filters set, not a 'PASS' element."
+        }
+      ]
+    },
+    {
+      "id": "x_qc_vep115_new_hc_lof",
+      "category": "hail",
+      "table": "exomes",
+      "task": "The v4.1.1 exomes HT carries both the original VEP 105 annotation and the newer VEP 115 annotation. I want the variants that gained a pLoF call: under VEP 115 the variant is a LOFTEE high-confidence LoF with no LOFTEE flags in at least one MANE Select transcript, but under VEP 105 it has no such transcript (including variants with no transcript consequences at all in VEP 105). Output `gene_symbol` (from the qualifying VEP 115 transcript) and `old_most_severe` (the VEP 105 most severe consequence).",
+      "reference": "def hc_mane(tcs):\n    return tcs.filter(lambda tc: hl.is_defined(tc.mane_select) & (tc.lof == 'HC')\n                      & (hl.is_missing(tc.lof_flags) | (tc.lof_flags == '')))\nht = ht.annotate(new_hc=hc_mane(ht.vep115.transcript_consequences),\n                 old_hc=hc_mane(ht.vep.transcript_consequences))\nht = ht.filter((hl.len(ht.new_hc) > 0) & ~hl.or_else(hl.len(ht.old_hc) > 0, False))\nresult = ht.select(gene_symbol=ht.new_hc[0].gene_symbol,\n                   old_most_severe=ht.vep.most_severe_consequence)",
+      "expected_display": "ht.vep115.transcript_consequences / ht.vep.transcript_consequences filtered on hl.is_defined(tc.mane_select) & (tc.lof == 'HC') & (hl.is_missing(tc.lof_flags) | (tc.lof_flags == '')); missing VEP 105 consequences count as no HC",
+      "how_verified": "exomes schema: vep and vep115 are separate row structs; transcript_consequences elements have mane_select:String, lof:String, lof_flags:String, canonical:Int32. globals vep_globals.vep_version 'v105', vep115_globals.vep_version 'v115'. v4-hts.md: 'vep115: Consequence annotations from Ensembl VEP version 115 ... run using the LOFTEE plugin'. gnomad/utils/vep.py filter_vep_transcript_csqs_expr: mane_select -> hl.is_defined(csq.mane_select); no_lof_flags -> hl.is_missing(csq.lof_flags) | (csq.lof_flags == ''); LOFTEE_LABELS = ['HC', 'LC', 'OS'].",
+      "cases": [
+        {
+          "name": "HC MANE in 115, LC in 105",
+          "set": {
+            "locus": {
+              "contig": "chr3",
+              "position": 100
+            },
+            "alleles": [
+              "C",
+              "T"
+            ],
+            "vep115.transcript_consequences": [
+              {
+                "gene_symbol": "GENE1",
+                "gene_id": "ENSG0000001",
+                "transcript_id": "ENST00000000001",
+                "biotype": "protein_coding",
+                "canonical": 1,
+                "mane_select": "NM_000001.1",
+                "consequence_terms": [
+                  "stop_gained"
+                ],
+                "lof": "HC",
+                "lof_flags": null,
+                "lof_filter": null
+              }
+            ],
+            "vep.transcript_consequences": [
+              {
+                "gene_symbol": "GENE1",
+                "gene_id": "ENSG0000001",
+                "transcript_id": "ENST00000000001",
+                "biotype": "protein_coding",
+                "canonical": 1,
+                "mane_select": "NM_000001.1",
+                "consequence_terms": [
+                  "stop_gained"
+                ],
+                "lof": "LC",
+                "lof_flags": null,
+                "lof_filter": "END_TRUNC"
+              }
+            ],
+            "vep.most_severe_consequence": "stop_gained"
+          },
+          "kept": true,
+          "fields": {
+            "gene_symbol": "GENE1",
+            "old_most_severe": "stop_gained"
+          }
+        },
+        {
+          "name": "HC MANE in both dropped",
+          "set": {
+            "locus": {
+              "contig": "chr3",
+              "position": 200
+            },
+            "alleles": [
+              "C",
+              "T"
+            ],
+            "vep115.transcript_consequences": [
+              {
+                "gene_symbol": "GENE2",
+                "gene_id": "ENSG0000002",
+                "transcript_id": "ENST00000000002",
+                "biotype": "protein_coding",
+                "canonical": 1,
+                "mane_select": "NM_000002.1",
+                "consequence_terms": [
+                  "stop_gained"
+                ],
+                "lof": "HC",
+                "lof_flags": null,
+                "lof_filter": null
+              }
+            ],
+            "vep.transcript_consequences": [
+              {
+                "gene_symbol": "GENE2",
+                "gene_id": "ENSG0000002",
+                "transcript_id": "ENST00000000002",
+                "biotype": "protein_coding",
+                "canonical": 1,
+                "mane_select": "NM_000002.1",
+                "consequence_terms": [
+                  "stop_gained"
+                ],
+                "lof": "HC",
+                "lof_flags": null,
+                "lof_filter": null
+              }
+            ],
+            "vep.most_severe_consequence": "stop_gained"
+          },
+          "kept": false
+        },
+        {
+          "name": "flagged HC in 115 dropped",
+          "set": {
+            "locus": {
+              "contig": "chr3",
+              "position": 300
+            },
+            "alleles": [
+              "C",
+              "T"
+            ],
+            "vep115.transcript_consequences": [
+              {
+                "gene_symbol": "GENE3",
+                "gene_id": "ENSG0000003",
+                "transcript_id": "ENST00000000003",
+                "biotype": "protein_coding",
+                "canonical": 1,
+                "mane_select": "NM_000003.1",
+                "consequence_terms": [
+                  "stop_gained"
+                ],
+                "lof": "HC",
+                "lof_flags": "SINGLE_EXON",
+                "lof_filter": null
+              }
+            ],
+            "vep.transcript_consequences": [
+              {
+                "gene_symbol": "GENE3",
+                "gene_id": "ENSG0000003",
+                "transcript_id": "ENST00000000003",
+                "biotype": "protein_coding",
+                "canonical": 1,
+                "mane_select": "NM_000003.1",
+                "consequence_terms": [
+                  "stop_gained"
+                ],
+                "lof": "LC",
+                "lof_flags": null,
+                "lof_filter": null
+              }
+            ],
+            "vep.most_severe_consequence": "stop_gained"
+          },
+          "kept": false
+        },
+        {
+          "name": "HC only in non-MANE transcript in 115 dropped",
+          "set": {
+            "locus": {
+              "contig": "chr3",
+              "position": 400
+            },
+            "alleles": [
+              "C",
+              "T"
+            ],
+            "vep115.transcript_consequences": [
+              {
+                "gene_symbol": "GENE4",
+                "gene_id": "ENSG0000004",
+                "transcript_id": "ENST00000000004",
+                "biotype": "protein_coding",
+                "canonical": 1,
+                "mane_select": null,
+                "consequence_terms": [
+                  "stop_gained"
+                ],
+                "lof": "HC",
+                "lof_flags": null,
+                "lof_filter": null
+              },
+              {
+                "gene_symbol": "GENE4",
+                "gene_id": "ENSG0000044",
+                "transcript_id": "ENST00000000044",
+                "biotype": "protein_coding",
+                "canonical": null,
+                "mane_select": "NM_000004.1",
+                "consequence_terms": [
+                  "intron_variant"
+                ],
+                "lof": null,
+                "lof_flags": null,
+                "lof_filter": null
+              }
+            ],
+            "vep.transcript_consequences": [
+              {
+                "gene_symbol": "GENE4",
+                "gene_id": "ENSG0000044",
+                "transcript_id": "ENST00000000044",
+                "biotype": "protein_coding",
+                "canonical": 1,
+                "mane_select": "NM_000004.1",
+                "consequence_terms": [
+                  "intron_variant"
+                ],
+                "lof": null,
+                "lof_flags": null,
+                "lof_filter": null
+              }
+            ],
+            "vep.most_severe_consequence": "intron_variant"
+          },
+          "kept": false
+        },
+        {
+          "name": "new gene in 115, intergenic in 105",
+          "set": {
+            "locus": {
+              "contig": "chr3",
+              "position": 500
+            },
+            "alleles": [
+              "C",
+              "T"
+            ],
+            "vep115.transcript_consequences": [
+              {
+                "gene_symbol": "GENE5",
+                "gene_id": "ENSG0000005",
+                "transcript_id": "ENST00000000005",
+                "biotype": "protein_coding",
+                "canonical": 1,
+                "mane_select": "NM_000005.1",
+                "consequence_terms": [
+                  "frameshift_variant"
+                ],
+                "lof": "HC",
+                "lof_flags": null,
+                "lof_filter": null
+              }
+            ],
+            "vep.transcript_consequences": null,
+            "vep.most_severe_consequence": "intergenic_variant"
+          },
+          "kept": true,
+          "fields": {
+            "gene_symbol": "GENE5",
+            "old_most_severe": "intergenic_variant"
+          }
+        }
+      ],
+      "mistakes": [
+        {
+          "code": "def hc_mane(tcs):\n    return tcs.any(lambda tc: (tc.mane_select == True) & (tc.lof == 'HC') & hl.is_missing(tc.lof_flags))\nht = ht.filter(hc_mane(ht.vep115.transcript_consequences) & ~hc_mane(ht.vep.transcript_consequences))\nresult = ht.select(gene_symbol=ht.vep115.transcript_consequences[0].gene_symbol, old_most_severe=ht.vep.most_severe_consequence)",
+          "why": "mane_select is the MANE transcript ID string (missing when not MANE), not a boolean; comparing it to True is a type error."
+        },
+        {
+          "code": "def hc_mane(tcs):\n    return tcs.filter(lambda tc: hl.is_defined(tc.mane_select) & (tc.lof == 'HC') & (tc.lof_flags == ''))\nht = ht.annotate(new_hc=hc_mane(ht.vep115.transcript_consequences),\n                 old_hc=hc_mane(ht.vep.transcript_consequences))\nht = ht.filter((hl.len(ht.new_hc) > 0) & ~hl.or_else(hl.len(ht.old_hc) > 0, False))\nresult = ht.select(gene_symbol=ht.new_hc[0].gene_symbol, old_most_severe=ht.vep.most_severe_consequence)",
+          "why": "Unflagged LOFTEE calls have a missing lof_flags, and missing == '' is missing, so unflagged HC transcripts are filtered out."
+        },
+        {
+          "code": "def hc_mane(tcs):\n    return tcs.any(lambda tc: hl.is_defined(tc.mane_select) & (tc.lof == 'HC') & hl.is_missing(tc.lof_flags))\nht = ht.filter(hc_mane(ht.vep115.transcript_consequences) & ~hc_mane(ht.vep.transcript_consequences))\nresult = ht.select(gene_symbol=ht.vep115.transcript_consequences.find(lambda tc: hl.is_defined(tc.mane_select) & (tc.lof == 'HC')).gene_symbol, old_most_severe=ht.vep.most_severe_consequence)",
+          "why": "When VEP 105 has no transcript_consequences (missing array), any() is missing and ~missing drops the row, losing variants in genes new to VEP 115."
+        },
+        {
+          "code": "def hc_mane(tcs):\n    return tcs.filter(lambda tc: hl.is_defined(tc.mane_select) & (tc.lof == 'HC')\n                      & (hl.is_missing(tc.lof_flags) | (tc.lof_flags == '')))\nht = ht.annotate(new_hc=hc_mane(ht.vep.transcript_consequences),\n                 old_hc=hc_mane(ht.vep.transcript_consequences))\nht = ht.filter((hl.len(ht.new_hc) > 0) & ~hl.or_else(hl.len(ht.old_hc) > 0, False))\nresult = ht.select(gene_symbol=ht.new_hc[0].gene_symbol,\n                   old_most_severe=ht.vep.most_severe_consequence)",
+          "why": "Assumes the default vep field is the newer annotation; VEP 115 lives in the separate vep115 struct, so this compares VEP 105 with itself."
+        },
+        {
+          "code": "def hc_mane(tcs):\n    return tcs.filter(lambda tc: hl.is_defined(tc.mane_select) & (tc.lof == 'HC')\n                      & (hl.is_missing(tc.lof_flags) | (tc.lof_flags == '')))\nht = ht.annotate(new_hc=hc_mane(ht.vep_115.transcript_consequences),\n                 old_hc=hc_mane(ht.vep.transcript_consequences))\nht = ht.filter((hl.len(ht.new_hc) > 0) & ~hl.or_else(hl.len(ht.old_hc) > 0, False))\nresult = ht.select(gene_symbol=ht.new_hc[0].gene_symbol,\n                   old_most_severe=ht.vep.most_severe_consequence)",
+          "why": "Guesses the field name; the VEP 115 struct is vep115."
+        }
+      ]
+    },
+    {
+      "id": "x_qc_splice_predictors",
+      "category": "hail",
+      "table": "genomes",
+      "task": "For v4.1.1 genome variants that pass all variant filters and are not in a low-complexity region, annotate `splice_altering`: True if the SpliceAI max delta score is at least 0.5, or the Pangolin largest delta score indicates a change in splice-site usage of at least 0.5 in either direction (gain or loss); otherwise False. A tool with no score for the variant counts as not predicting a splice effect, so `splice_altering` should never be missing. Also output `cadd_phred` (the CADD PHRED score). Drop variants that fail filters or are in an LCR.",
+      "reference": "ht = ht.filter((hl.len(ht.filters) == 0) & ~ht.region_flags.lcr)\nisp = ht.in_silico_predictors\nresult = ht.select(\n    splice_altering=hl.or_else(isp.spliceai_ds_max >= 0.5, False)\n    | hl.or_else(hl.abs(isp.pangolin_largest_ds) >= 0.5, False),\n    cadd_phred=isp.cadd.phred,\n)",
+      "expected_display": "hl.or_else(ht.in_silico_predictors.spliceai_ds_max >= 0.5, False) | hl.or_else(hl.abs(ht.in_silico_predictors.pangolin_largest_ds) >= 0.5, False); ht.in_silico_predictors.cadd.phred; ~ht.region_flags.lcr",
+      "how_verified": "genomes schema: in_silico_predictors{cadd{phred:Float32, raw_score}, revel_max, spliceai_ds_max:Float32, pangolin_largest_ds:Float64, ...}; region_flags{non_par, lcr, segdup}. v4-hts.md documents the field as `splice_ai_ds_max` (does not exist in the HT) and: 'pangolin_largest_ds ... splice gain is noted as the increase in splice usage (scores range from 0 to 1) and splice loss as the decrease in splice usage (scores range from 0 to -1).'",
+      "cases": [
+        {
+          "name": "Pangolin splice loss (negative) counts",
+          "set": {
+            "locus": {
+              "contig": "chr7",
+              "position": 117559590
+            },
+            "alleles": [
+              "G",
+              "A"
+            ],
+            "filters": [],
+            "region_flags.lcr": false,
+            "region_flags.segdup": false,
+            "region_flags.non_par": false,
+            "in_silico_predictors.spliceai_ds_max": 0.1,
+            "in_silico_predictors.pangolin_largest_ds": -0.7,
+            "in_silico_predictors.cadd.phred": 22.5
+          },
+          "kept": true,
+          "fields": {
+            "splice_altering": true,
+            "cadd_phred": 22.5
+          }
+        },
+        {
+          "name": "Pangolin missing, SpliceAI low -> False not missing",
+          "set": {
+            "locus": {
+              "contig": "chr7",
+              "position": 117559590
+            },
+            "alleles": [
+              "G",
+              "A"
+            ],
+            "filters": [],
+            "region_flags.lcr": false,
+            "region_flags.segdup": false,
+            "region_flags.non_par": false,
+            "in_silico_predictors.spliceai_ds_max": 0.25,
+            "in_silico_predictors.cadd.phred": 12.0
+          },
+          "kept": true,
+          "fields": {
+            "splice_altering": false,
+            "cadd_phred": 12.0
+          }
+        },
+        {
+          "name": "SpliceAI missing, Pangolin gain",
+          "set": {
+            "locus": {
+              "contig": "chr7",
+              "position": 117559590
+            },
+            "alleles": [
+              "G",
+              "A"
+            ],
+            "filters": [],
+            "region_flags.lcr": false,
+            "region_flags.segdup": false,
+            "region_flags.non_par": false,
+            "in_silico_predictors.pangolin_largest_ds": 0.6,
+            "in_silico_predictors.cadd.phred": 30.0
+          },
+          "kept": true,
+          "fields": {
+            "splice_altering": true,
+            "cadd_phred": 30.0
+          }
+        },
+        {
+          "name": "SpliceAI high but LCR dropped",
+          "set": {
+            "locus": {
+              "contig": "chr7",
+              "position": 117559590
+            },
+            "alleles": [
+              "G",
+              "A"
+            ],
+            "filters": [],
+            "region_flags.lcr": true,
+            "region_flags.segdup": false,
+            "region_flags.non_par": false,
+            "in_silico_predictors.spliceai_ds_max": 0.9
+          },
+          "kept": false
+        },
+        {
+          "name": "SpliceAI high but AS_VQSR dropped",
+          "set": {
+            "locus": {
+              "contig": "chr7",
+              "position": 117559590
+            },
+            "alleles": [
+              "G",
+              "A"
+            ],
+            "filters": [
+              "AS_VQSR"
+            ],
+            "region_flags.lcr": false,
+            "region_flags.segdup": false,
+            "region_flags.non_par": false,
+            "in_silico_predictors.spliceai_ds_max": 0.9
+          },
+          "kept": false
+        }
+      ],
+      "mistakes": [
+        {
+          "code": "ht = ht.filter((hl.len(ht.filters) == 0) & ~ht.region_flags.lcr)\nisp = ht.in_silico_predictors\nresult = ht.select(\n    splice_altering=hl.or_else(isp.splice_ai_ds_max >= 0.5, False)\n    | hl.or_else(hl.abs(isp.pangolin_largest_ds) >= 0.5, False),\n    cadd_phred=isp.cadd.phred,\n)",
+          "why": "Uses the field name from the browser docs (splice_ai_ds_max); the HT field is spliceai_ds_max."
+        },
+        {
+          "code": "ht = ht.filter((hl.len(ht.filters) == 0) & ~ht.region_flags.lcr)\nisp = ht.in_silico_predictors\nresult = ht.select(\n    splice_altering=hl.or_else(isp.spliceai_ds_max >= 0.5, False)\n    | hl.or_else(isp.pangolin_largest_ds >= 0.5, False),\n    cadd_phred=isp.cadd.phred,\n)",
+          "why": "Pangolin reports splice loss as a negative delta score, so a one-sided >= 0.5 misses splice-loss predictions."
+        },
+        {
+          "code": "ht = ht.filter((hl.len(ht.filters) == 0) & ~ht.region_flags.lcr)\nisp = ht.in_silico_predictors\nresult = ht.select(\n    splice_altering=(isp.spliceai_ds_max >= 0.5) | (hl.abs(isp.pangolin_largest_ds) >= 0.5),\n    cadd_phred=isp.cadd.phred,\n)",
+          "why": "Predictor scores are missing for many variants; False | missing is missing in Hail, so the flag is missing instead of False."
+        },
+        {
+          "code": "ht = ht.filter((hl.len(ht.filters) == 0) & ~ht.info.lcr)\nisp = ht.in_silico_predictors\nresult = ht.select(\n    splice_altering=hl.or_else(isp.spliceai_ds_max >= 0.5, False)\n    | hl.or_else(hl.abs(isp.pangolin_largest_ds) >= 0.5, False),\n    cadd_phred=isp.cadd_phred,\n)",
+          "why": "lcr lives in region_flags (not info, as in older VCF-style layouts) and CADD is a nested struct (cadd.phred)."
+        }
+      ]
+    },
+    {
+      "id": "x_qc_biallelic_snv_truthset",
+      "category": "hail",
+      "table": "genomes",
+      "task": "I'm building a high-confidence SNV set from the v4.1.1 genomes for benchmarking. Keep SNVs that came from sites that were biallelic in the original callset (not alleles split out of a multi-allelic site), that passed all variant filters, and that fall outside both low-complexity and segmental-duplication regions (classify SNVs with the table's allele-type annotation rather than recomputing from the alleles). Output `vqslod` (the allele-specific VQSLOD) and `culprit` (the annotation VQSR flagged as worst-performing for the allele).",
+      "reference": "ht = ht.filter(\n    ~ht.was_split\n    & (ht.allele_info.allele_type == 'snv')\n    & (hl.len(ht.filters) == 0)\n    & ~ht.region_flags.lcr\n    & ~ht.region_flags.segdup\n)\nresult = ht.select(vqslod=ht.vqsr_results.AS_VQSLOD, culprit=ht.vqsr_results.AS_culprit)",
+      "expected_display": "~ht.was_split (or ht.allele_info.variant_type == 'snv' / n_alt_alleles == 1); ht.region_flags.lcr / segdup; ht.vqsr_results.AS_culprit",
+      "how_verified": "genomes schema: was_split:Boolean, a_index, allele_info{allele_type, n_alt_alleles, variant_type, was_mixed}, region_flags{non_par, lcr, segdup}, vqsr_results{AS_VQSLOD, AS_culprit, positive_train_site, negative_train_site}; info has AS_VQSLOD but no culprit. v4-hts.md: 'was_split: True if this variant was originally multiallelic'; 'variant_type: Variant type (snv, indel, multi-snv, multi-indel, or mixed)'. Release HT is split (key locus, alleles; a_index), so len(alleles) == 2 for every row.",
+      "cases": [
+        {
+          "name": "biallelic PASS SNV kept",
+          "set": {
+            "locus": {
+              "contig": "chr4",
+              "position": 5000000
+            },
+            "alleles": [
+              "A",
+              "G"
+            ],
+            "was_split": false,
+            "a_index": 1,
+            "allele_info": {
+              "allele_type": "snv",
+              "n_alt_alleles": 1,
+              "variant_type": "snv",
+              "was_mixed": false
+            },
+            "filters": [],
+            "region_flags.lcr": false,
+            "region_flags.segdup": false,
+            "region_flags.non_par": false,
+            "info.AS_VQSLOD": 5.2,
+            "vqsr_results": {
+              "AS_VQSLOD": 5.2,
+              "AS_culprit": "AS_QD",
+              "positive_train_site": false,
+              "negative_train_site": false
+            }
+          },
+          "kept": true,
+          "fields": {
+            "vqslod": 5.2,
+            "culprit": "AS_QD"
+          }
+        },
+        {
+          "name": "SNV split from multi-allelic site dropped",
+          "set": {
+            "locus": {
+              "contig": "chr4",
+              "position": 5000000
+            },
+            "alleles": [
+              "A",
+              "G"
+            ],
+            "was_split": true,
+            "a_index": 2,
+            "allele_info": {
+              "allele_type": "snv",
+              "n_alt_alleles": 2,
+              "variant_type": "multi-snv",
+              "was_mixed": false
+            },
+            "filters": [],
+            "region_flags.lcr": false,
+            "region_flags.segdup": false,
+            "region_flags.non_par": false,
+            "info.AS_VQSLOD": 5.2,
+            "vqsr_results": {
+              "AS_VQSLOD": 5.2,
+              "AS_culprit": "AS_QD",
+              "positive_train_site": false,
+              "negative_train_site": false
+            }
+          },
+          "kept": false
+        },
+        {
+          "name": "SNV split from mixed site dropped",
+          "set": {
+            "locus": {
+              "contig": "chr4",
+              "position": 5000000
+            },
+            "alleles": [
+              "A",
+              "G"
+            ],
+            "was_split": true,
+            "a_index": 1,
+            "allele_info": {
+              "allele_type": "snv",
+              "n_alt_alleles": 2,
+              "variant_type": "mixed",
+              "was_mixed": true
+            },
+            "filters": [],
+            "region_flags.lcr": false,
+            "region_flags.segdup": false,
+            "region_flags.non_par": false,
+            "info.AS_VQSLOD": 5.2,
+            "vqsr_results": {
+              "AS_VQSLOD": 5.2,
+              "AS_culprit": "AS_QD",
+              "positive_train_site": false,
+              "negative_train_site": false
+            }
+          },
+          "kept": false
+        },
+        {
+          "name": "segdup dropped",
+          "set": {
+            "locus": {
+              "contig": "chr4",
+              "position": 5000000
+            },
+            "alleles": [
+              "A",
+              "G"
+            ],
+            "was_split": false,
+            "a_index": 1,
+            "allele_info": {
+              "allele_type": "snv",
+              "n_alt_alleles": 1,
+              "variant_type": "snv",
+              "was_mixed": false
+            },
+            "filters": [],
+            "region_flags.lcr": false,
+            "region_flags.segdup": true,
+            "region_flags.non_par": false,
+            "info.AS_VQSLOD": 5.2,
+            "vqsr_results": {
+              "AS_VQSLOD": 5.2,
+              "AS_culprit": "AS_QD",
+              "positive_train_site": false,
+              "negative_train_site": false
+            }
+          },
+          "kept": false
+        },
+        {
+          "name": "biallelic insertion dropped",
+          "set": {
+            "locus": {
+              "contig": "chr4",
+              "position": 5000000
+            },
+            "alleles": [
+              "A",
+              "AG"
+            ],
+            "was_split": false,
+            "a_index": 1,
+            "allele_info": {
+              "allele_type": "ins",
+              "n_alt_alleles": 1,
+              "variant_type": "indel",
+              "was_mixed": false
+            },
+            "filters": [],
+            "region_flags.lcr": false,
+            "region_flags.segdup": false,
+            "region_flags.non_par": false,
+            "info.AS_VQSLOD": 5.2,
+            "vqsr_results": {
+              "AS_VQSLOD": 5.2,
+              "AS_culprit": "AS_QD",
+              "positive_train_site": false,
+              "negative_train_site": false
+            }
+          },
+          "kept": false
+        }
+      ],
+      "mistakes": [
+        {
+          "code": "ht = ht.filter(\n    (hl.len(ht.alleles) == 2)\n    & (ht.allele_info.allele_type == 'snv')\n    & (hl.len(ht.filters) == 0)\n    & ~ht.region_flags.lcr\n    & ~ht.region_flags.segdup\n)\nresult = ht.select(vqslod=ht.vqsr_results.AS_VQSLOD, culprit=ht.vqsr_results.AS_culprit)",
+          "why": "The release HT is already split, so every row has exactly two alleles; original multi-allelic status is in was_split / allele_info."
+        },
+        {
+          "code": "ht = ht.filter(\n    ~ht.was_split\n    & (ht.allele_info.allele_type == 'snv')\n    & (hl.len(ht.filters) == 0)\n    & ~ht.region_flags.lcr\n    & ~ht.region_flags.segdup\n)\nresult = ht.select(vqslod=ht.info.AS_VQSLOD, culprit=ht.info.AS_culprit)",
+          "why": "AS_culprit is only in the vqsr_results struct; info carries AS_VQSLOD but not the culprit."
+        },
+        {
+          "code": "ht = ht.filter(\n    ~ht.was_split\n    & (ht.allele_info.allele_type == 'snv')\n    & (hl.len(ht.filters) == 0)\n    & ~ht.region_flags.lcr\n    & ~ht.region_flags.segdup\n    & ~ht.region_flags.fail_interval_qc\n)\nresult = ht.select(vqslod=ht.vqsr_results.AS_VQSLOD, culprit=ht.vqsr_results.AS_culprit)",
+          "why": "fail_interval_qc (and the capture-region flags) exist only on the exomes HT; the genomes region_flags struct has just non_par, lcr and segdup."
+        },
+        {
+          "code": "ht = ht.filter(\n    (ht.allele_info.variant_type != 'mixed')\n    & (ht.allele_info.allele_type == 'snv')\n    & (hl.len(ht.filters) == 0)\n    & ~ht.region_flags.lcr\n    & ~ht.region_flags.segdup\n)\nresult = ht.select(vqslod=ht.vqsr_results.AS_VQSLOD, culprit=ht.vqsr_results.AS_culprit)",
+          "why": "Only excludes mixed sites; multi-allelic SNV sites have variant_type 'multi-snv', not 'mixed'."
+        }
+      ]
+    },
+    {
+      "id": "x_qc_ac0_raw_evidence",
+      "category": "hail",
+      "table": "exomes",
+      "task": "In the v4.1.1 exomes, look at sites whose only failing filter is the AC0 filter (no other filter), i.e. all alternate genotypes were removed as low quality. For these, report the evidence that was thrown away: `raw_AC`, `raw_AN` and `raw_hom` (homozygote count) from the unfiltered (all-genotype) frequencies, and `monoallelic` (the site's monoallelic flag). Keep only sites with a raw allele count of at least 5.",
+      "reference": "raw = ht.freq[ht.freq_index_dict['raw']]\nht = ht.filter((ht.filters == hl.set(['AC0'])) & (raw.AC >= 5))\nraw = ht.freq[ht.freq_index_dict['raw']]\nresult = ht.select(raw_AC=raw.AC, raw_AN=raw.AN, raw_hom=raw.homozygote_count, monoallelic=ht.info.monoallelic)",
+      "expected_display": "ht.filters == hl.set(['AC0']); ht.freq[ht.freq_index_dict['raw']].AC/AN/homozygote_count; ht.info.monoallelic",
+      "how_verified": "exomes globals: freq_index_dict has 'adj' -> 0 and 'raw' -> 1 (also 'non_ukb_raw'); freq_meta[1] = {group: raw}. Schema: filters Set[String], info.monoallelic Boolean, freq homozygote_count Int64. v4-hts.md: 'AC0: Allele count is zero after filtering out low-confidence genotypes (GQ < 20; DP < 10; and AB < 0.2 for het calls)'; allele-count-zero.md: 'some gnomAD exome samples had alternate genotype calls, but all of the alternate genotype calls were filtered due to their low quality'.",
+      "cases": [
+        {
+          "name": "AC0-only with raw AC 8 kept",
+          "set": {
+            "locus": {
+              "contig": "chr5",
+              "position": 7000000
+            },
+            "alleles": [
+              "T",
+              "C"
+            ],
+            "filters": [
+              "AC0"
+            ],
+            "freq[adj].AC": 0,
+            "freq[adj].AN": 1200000,
+            "freq[adj].AF": 0.0,
+            "freq[adj].homozygote_count": 0,
+            "freq[raw].AC": 8,
+            "freq[raw].AN": 1400000,
+            "freq[raw].AF": 5.7142857142857145e-06,
+            "freq[raw].homozygote_count": 1,
+            "info.monoallelic": false
+          },
+          "kept": true,
+          "fields": {
+            "raw_AC": 8,
+            "raw_AN": 1400000,
+            "raw_hom": 1,
+            "monoallelic": false
+          }
+        },
+        {
+          "name": "AC0-only monoallelic with raw AC 6 kept",
+          "set": {
+            "locus": {
+              "contig": "chr5",
+              "position": 7000000
+            },
+            "alleles": [
+              "T",
+              "C"
+            ],
+            "filters": [
+              "AC0"
+            ],
+            "freq[adj].AC": 0,
+            "freq[adj].AN": 1200000,
+            "freq[adj].AF": 0.0,
+            "freq[adj].homozygote_count": 0,
+            "freq[raw].AC": 6,
+            "freq[raw].AN": 1400000,
+            "freq[raw].AF": 4.2857142857142855e-06,
+            "freq[raw].homozygote_count": 3,
+            "info.monoallelic": true
+          },
+          "kept": true,
+          "fields": {
+            "raw_AC": 6,
+            "raw_AN": 1400000,
+            "raw_hom": 3,
+            "monoallelic": true
+          }
+        },
+        {
+          "name": "AC0 plus AS_VQSR dropped",
+          "set": {
+            "locus": {
+              "contig": "chr5",
+              "position": 7000000
+            },
+            "alleles": [
+              "T",
+              "C"
+            ],
+            "filters": [
+              "AC0",
+              "AS_VQSR"
+            ],
+            "freq[adj].AC": 0,
+            "freq[adj].AN": 1200000,
+            "freq[adj].AF": 0.0,
+            "freq[adj].homozygote_count": 0,
+            "freq[raw].AC": 8,
+            "freq[raw].AN": 1400000,
+            "freq[raw].AF": 5.7142857142857145e-06,
+            "freq[raw].homozygote_count": 1,
+            "info.monoallelic": false
+          },
+          "kept": false
+        },
+        {
+          "name": "AC0-only with raw AC 2 dropped",
+          "set": {
+            "locus": {
+              "contig": "chr5",
+              "position": 7000000
+            },
+            "alleles": [
+              "T",
+              "C"
+            ],
+            "filters": [
+              "AC0"
+            ],
+            "freq[adj].AC": 0,
+            "freq[adj].AN": 1200000,
+            "freq[adj].AF": 0.0,
+            "freq[adj].homozygote_count": 0,
+            "freq[raw].AC": 2,
+            "freq[raw].AN": 1400000,
+            "freq[raw].AF": 1.4285714285714286e-06,
+            "freq[raw].homozygote_count": 0,
+            "info.monoallelic": false
+          },
+          "kept": false
+        },
+        {
+          "name": "PASS site with raw AC 50 dropped",
+          "set": {
+            "locus": {
+              "contig": "chr5",
+              "position": 7000000
+            },
+            "alleles": [
+              "T",
+              "C"
+            ],
+            "filters": [],
+            "freq[adj].AC": 40,
+            "freq[adj].AN": 1200000,
+            "freq[adj].AF": 3.3333333333333335e-05,
+            "freq[adj].homozygote_count": 0,
+            "freq[raw].AC": 50,
+            "freq[raw].AN": 1400000,
+            "freq[raw].AF": 3.571428571428572e-05,
+            "freq[raw].homozygote_count": 1,
+            "info.monoallelic": false
+          },
+          "kept": false
+        }
+      ],
+      "mistakes": [
+        {
+          "code": "ht = ht.filter(ht.filters.contains('AC0') & (ht.freq[1].AC >= 5))\nresult = ht.select(raw_AC=ht.freq[1].AC, raw_AN=ht.freq[1].AN, raw_hom=ht.freq[1].homozygote_count, monoallelic=ht.info.monoallelic)",
+          "why": "contains('AC0') also keeps sites failing other filters (e.g. AC0 + AS_VQSR); 'only AC0' needs set equality."
+        },
+        {
+          "code": "ht = ht.filter((ht.filters == hl.set(['AC0'])) & (ht.freq[0].AC >= 5))\nresult = ht.select(raw_AC=ht.freq[0].AC, raw_AN=ht.freq[0].AN, raw_hom=ht.freq[0].homozygote_count, monoallelic=ht.info.monoallelic)",
+          "why": "freq[0] is the adj (high-quality) group, which is 0 at AC0 sites; raw is at freq_index_dict['raw'] (index 1)."
+        },
+        {
+          "code": "raw = ht.freq[ht.freq_index_dict['raw']]\nht = ht.filter((ht.filters == hl.set(['AC0'])) & (raw.AC >= 5))\nraw = ht.freq[ht.freq_index_dict['raw']]\nresult = ht.select(raw_AC=raw.AC, raw_AN=raw.AN, raw_hom=raw.homozygote_count, monoallelic=ht.allele_info.monoallelic)",
+          "why": "monoallelic is an info field, not part of allele_info."
+        },
+        {
+          "code": "raw = ht.freq[ht.freq_index_dict['gnomad_raw']]\nht = ht.filter((ht.filters == hl.set(['AC0'])) & (raw.AC >= 5))\nraw = ht.freq[ht.freq_index_dict['gnomad_raw']]\nresult = ht.select(raw_AC=raw.AC, raw_AN=raw.AN, raw_hom=raw.homozygote_count, monoallelic=ht.info.monoallelic)",
+          "why": "Uses a v2-style freq_index_dict key; the v4 key for the full raw group is 'raw'."
+        }
+      ]
+    }
+  ]
+}
