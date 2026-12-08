@@ -10,6 +10,11 @@ with open("requirements.txt", "r") as requirements_file:
     for req in (line.strip() for line in requirements_file):
         install_requires.append(req)
 
+# The MCP server for AI agents needs the mcp package.
+with open("requirements-mcp.txt", "r") as requirements_file:
+    extras_require = {
+        "mcp": [line.strip() for line in requirements_file if line.strip()]
+    }
 
 setuptools.setup(
     name="gnomad_toolbox",
@@ -22,7 +27,9 @@ setuptools.setup(
     url="https://github.com/broadinstitute/gnomad-toolbox",
     packages=setuptools.find_namespace_packages(include=["gnomad_toolbox*"]),
     include_package_data=True,
-    package_data={"gnomad_toolbox": ["notebooks/*.ipynb", "configs/**"]},
+    package_data={
+        "gnomad_toolbox": ["notebooks/*.ipynb", "configs/**", "assistant/data/*.json"]
+    },
     project_urls={
         "Documentation": "https://broadinstitute.github.io/gnomad-toolbox/",
         "Source Code": "https://github.com/broadinstitute/gnomad-toolbox",
@@ -39,9 +46,12 @@ setuptools.setup(
     python_requires=">=3.9",
     entry_points={
         "console_scripts": [
+            "gnomad-toolbox=gnomad_toolbox.cli:main",
+            "gnomad-toolbox-mcp=gnomad_toolbox.mcp_server:main",
             "copy-gnomad-toolbox-notebooks=gnomad_toolbox.scripts:copy_notebooks_cli",
             "gnomad-toolbox-jupyter=gnomad_toolbox.scripts:run_jupyter_cli",
         ],
     },
     install_requires=install_requires,
+    extras_require=extras_require,
 )
