@@ -1,0 +1,10 @@
+# Send only what the image needs (see Dockerfile).
+*
+!setup.py
+!MANIFEST.in
+!README.md
+!requirements.txt
+!requirements-mcp.txt
+!gnomad_toolbox/
+!docker/
+**/__pycache__

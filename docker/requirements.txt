@@ -1,0 +1,8 @@
+# What the image installs: the toolbox's CLI and MCP server dependencies, without the
+# notebook ones in requirements.txt (Jupyter). docker/constraints.txt pins everything
+# these pull in; rerun docker/lock.py after changing this file.
+hail==0.2.135
+pyspark==3.5.10
+gnomad==0.9.1
+click==8.1.7
+mcp==2.3.0
