@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-from gnomad_toolbox.assistant import web
+from gnomad_toolbox.assistant import examples, web
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TOKEN = "test-token"
@@ -95,10 +95,8 @@ def test_run_and_recipe_options(monkeypatch) -> None:
 @pytest.fixture
 def server(no_hail):
     """Serve the real page on a free port."""
-    with open(web.PAGE_PATH, encoding="utf-8") as f:
-        page = f.read()
     httpd = ThreadingHTTPServer(
-        ("127.0.0.1", 0), web.make_handler(TOKEN, page, "127.0.0.1")
+        ("127.0.0.1", 0), web.make_handler(TOKEN, web.load_page(), "127.0.0.1")
     )
     thread = threading.Thread(target=httpd.serve_forever, daemon=True)
     thread.start()
@@ -146,6 +144,28 @@ def test_page_has_token_and_nonce(server) -> None:
     assert res.getheader("Cache-Control") == "no-store"
     second = request(server, "GET", f"/?token={TOKEN}")[1]
     assert second.getheader("Content-Security-Policy") != csp
+
+
+def test_page_has_examples_and_browser_frame(server) -> None:
+    """The page embeds every notebook example and may frame only the gnomAD browser."""
+    status, res, body = request(server, "GET", f"/?token={TOKEN}")
+    html = body.decode()
+    assert status == 200 and "__EXAMPLES__" not in html
+    data = re.search(r"const NOTEBOOK_EXAMPLES = (.*);\n", html).group(1)
+    assert json.loads(data) == json.loads(json.dumps(examples.notebook_examples()))
+    csp = res.getheader("Content-Security-Policy")
+    assert "frame-src https://gnomad.broadinstitute.org;" in csp
+    assert 'id="gb-frame"' in html and "allow-top-navigation" not in html
+
+
+def test_examples_cannot_end_the_script(monkeypatch) -> None:
+    """Text in an example is escaped so it cannot close the page's script."""
+    sneaky = [{"file": "x", "title": "</script><script>alert(1)</script>"}]
+    monkeypatch.setattr(web, "notebook_examples", lambda: sneaky)
+    page = web.load_page()
+    assert "</script><script>alert(1)" not in page
+    data = re.search(r"const NOTEBOOK_EXAMPLES = (.*);\n", page).group(1)
+    assert json.loads(data) == sneaky
 
 
 def test_api_checks(server) -> None:

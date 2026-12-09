@@ -26,6 +26,8 @@ PRESENT = (
     "list `filters_applied` and `filters_not_applied`, and name the data type and "
     "gnomAD version. Quote numbers only from `answer`/`result`."
 )
+# Printed output returned to the model, from the end; the runner keeps much more.
+MAX_STDOUT = 2000
 
 INSTRUCTIONS = f"""\
 Answer gnomAD questions by running gnomad-toolbox code on the public gnomAD release
@@ -279,7 +281,10 @@ def run_toolbox_code(code: str, limit: int = 50) -> Dict[str, Any]:
     :return: Dict with ok, code, result or error, toolbox_functions (with applies and
         does_not_apply), tables_read, runtime_s, and cache.
     """
-    return {**run_code(code, limit=limit), "present_as": PRESENT}
+    out = run_code(code, limit=limit)
+    if "stdout" in out:
+        out["stdout"] = out["stdout"][-MAX_STDOUT:]
+    return {**out, "present_as": PRESENT}
 
 
 @tool(OFFLINE)

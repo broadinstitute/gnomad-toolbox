@@ -119,7 +119,10 @@
   table { border-collapse: collapse; width: 100%; font-size: 13px; }
   th, td { padding: 6px 10px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
   thead th { position: sticky; top: 0; background: var(--accent-soft); z-index: 1; }
+  td { max-width: 560px; overflow-wrap: anywhere; }
   td.num { text-align: right; font-variant-numeric: tabular-nums; }
+  details.long summary { cursor: pointer; }
+  details.long[open] summary { color: var(--muted); }
   tbody th { font-weight: 500; color: var(--muted); white-space: nowrap; }
   .missing { color: var(--muted); }
   pre.code {
@@ -150,6 +153,55 @@
   @keyframes spin { to { transform: rotate(360deg); } }
   @media (prefers-reduced-motion: reduce) { .spinner { animation-duration: 4s; } }
   .source code { font-size: 12px; }
+  pre.printed { max-height: 360px; }
+  .navrow { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; margin-top: 14px; }
+  .navrow nav { margin-top: 0; }
+  .gbopen, .gbbar button, .gbbar a {
+    font: inherit; font-size: 13px; border: 1px solid var(--line); background: transparent;
+    color: var(--text); border-radius: 6px; padding: 4px 10px; cursor: pointer; text-decoration: none;
+  }
+  .gbopen { margin-left: auto; }
+
+  /* Notebook examples. */
+  .nbtitle { margin: 26px 0 2px; }
+  .nbtitle:first-of-type { margin-top: 14px; }
+  .examples { list-style: none; padding: 0; margin: 0; }
+  .example { border: 1px solid var(--line); border-radius: 8px; padding: 6px 12px; margin: 0 0 6px; }
+  .exhead { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+  .exbuttons { display: flex; gap: 6px; flex: none; }
+  .exbuttons button {
+    font: inherit; font-size: 13px; border-radius: 6px; padding: 3px 12px; cursor: pointer;
+    border: 1px solid var(--accent);
+  }
+  .exnote { margin: 4px 0 0; font-size: 13px; color: var(--muted); }
+  .example pre.code { margin-top: 8px; }
+  .example pre.code[hidden] { display: none; }
+  .exbuttons button[aria-expanded="true"] { background: var(--accent-soft); }
+
+  /* The gnomAD browser, docked at the bottom of the window. */
+  :root { --gb-height: 55vh; }
+  #gb {
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; height: var(--gb-height);
+    display: flex; flex-direction: column; background: var(--card);
+    border-top: 2px solid var(--accent); box-shadow: 0 -6px 18px rgba(0, 0, 0, .18);
+  }
+  #gb[hidden] { display: none; }
+  #gb.min { height: auto; }
+  #gb.min iframe, #gb.min .gbgrip { display: none; }
+  #gb.full { top: 0; height: auto; }
+  #gb.full .gbgrip { display: none; }
+  .gbgrip { height: 7px; margin-top: -4px; cursor: ns-resize; touch-action: none; }
+  .gbbar { display: flex; align-items: center; gap: 8px; padding: 4px 14px 6px; }
+  .gbbar strong { flex: none; }
+  .gbtitle {
+    flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    color: var(--muted); font-size: 13px;
+  }
+  #gb iframe { flex: 1; width: 100%; border: 0; border-top: 1px solid var(--line); background: #fff; }
+  #gb.dragging iframe { pointer-events: none; }
+  body.gb-docked { padding-bottom: var(--gb-height); }
+  body.gb-docked #history { max-height: calc(100vh - var(--gb-height) - 24px); }
+  body.gb-min { padding-bottom: 48px; }
 </style>
 </head>
 <body>
@@ -159,12 +211,17 @@
     <p>Answers are computed by gnomad-toolbox functions on the public gnomAD release
       tables (gs://gcp-public-data--gnomad) in a local Hail session. Every answer
       shows the exact code that ran and the filters it did and did not apply.</p>
-    <nav role="tablist">
-      <button type="button" role="tab" data-tab="variant" aria-selected="true">Variant</button>
-      <button type="button" role="tab" data-tab="gene" aria-selected="false">Gene variants</button>
-      <button type="button" role="tab" data-tab="constraint" aria-selected="false">Gene constraint</button>
-      <button type="button" role="tab" data-tab="run" aria-selected="false">Your code</button>
-    </nav>
+    <div class="navrow">
+      <nav role="tablist">
+        <button type="button" role="tab" data-tab="variant" aria-selected="true">Variant</button>
+        <button type="button" role="tab" data-tab="gene" aria-selected="false">Gene variants</button>
+        <button type="button" role="tab" data-tab="constraint" aria-selected="false">Gene constraint</button>
+        <button type="button" role="tab" data-tab="run" aria-selected="false">Your code</button>
+        <button type="button" role="tab" data-tab="examples" aria-selected="false">Notebook examples</button>
+      </nav>
+      <button type="button" id="gb-open" class="gbopen"
+        title="Show the gnomAD browser in a panel at the bottom of this page">gnomAD browser</button>
+    </div>
   </div>
 </header>
 <div class="wrap layout">
@@ -260,6 +317,18 @@ result = ht.select(AF=ht.freq[ht.freq_index_dict["adj"]].AF, filters=ht.filters)
       </div>
     </form>
 
+    <div id="panel-examples" data-kind="examples" hidden>
+      <p class="hint">Every example from the toolbox's notebooks
+        (<code>gnomad_toolbox/notebooks</code>), changed only as running here needs: Hail
+        is already started, so there is no <code>hl.init()</code>; each example imports
+        what it uses and repeats the earlier cells it needs; and the answer is assigned to
+        <code>result</code> (<code>ht.show(5)</code> becomes
+        <code>result = ht.head(5)</code>). What <code>describe()</code> and
+        <code>print()</code> print is shown below the answer. Run opens the example in
+        Your code and runs it; Open in Your code lets you change it first.</p>
+      <div id="examples-list"></div>
+    </div>
+
     <div class="row" style="margin-top:16px">
       <label class="field"><span>Rows shown per table</span>
         <input type="number" id="limit" value="50" min="1" max="1000"></label>
@@ -272,6 +341,21 @@ result = ht.select(AF=ht.freq[ht.freq_index_dict["adj"]].AF, filters=ht.filters)
 </main>
 </div>
 
+<section id="gb" aria-label="gnomAD browser" hidden>
+  <div class="gbgrip" id="gb-grip" title="Drag to resize"></div>
+  <div class="gbbar">
+    <strong>gnomAD browser</strong>
+    <span class="gbtitle" id="gb-title"></span>
+    <button type="button" id="gb-min">Minimize</button>
+    <button type="button" id="gb-full">Full window</button>
+    <a id="gb-tab" target="_blank" rel="noopener noreferrer"
+      title="Opens the page shown when it was loaded here">New tab</a>
+    <button type="button" id="gb-close" aria-label="Close the gnomAD browser">Close</button>
+  </div>
+  <iframe id="gb-frame" title="gnomAD browser" referrerpolicy="no-referrer"
+    sandbox="allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox allow-forms allow-downloads"></iframe>
+</section>
+
 <script nonce="__NONCE__">
 "use strict";
 const TOKEN = "__TOKEN__";
@@ -279,6 +363,10 @@ const BROWSER = "https://gnomad.broadinstitute.org";
 const HISTORY_KEY = "gnomad-toolbox-history";
 const MAX_HISTORY = 40;
 const KIND_NAMES = { variant: "Variant", gene: "Gene variants", constraint: "Gene constraint", run: "Your code" };
+// Notebook examples, grouped by notebook (from gnomad_toolbox/assistant/examples.py).
+const NOTEBOOK_EXAMPLES = __EXAMPLES__;
+const EXAMPLE_BY_CODE = new Map(NOTEBOOK_EXAMPLES.flatMap(nb =>
+  nb.examples.map(ex => [ex.code.trimEnd(), { ...ex, notebookTitle: nb.title }])));
 
 function el(tag, attrs, ...children) {
   const node = document.createElement(tag);
@@ -301,7 +389,7 @@ let busy = false;
 function selectTab(kind) {
   current = kind;
   for (const t of tabs) t.setAttribute("aria-selected", String(t.dataset.tab === kind));
-  for (const f of document.querySelectorAll("form")) f.hidden = f.dataset.kind !== kind;
+  for (const f of document.querySelectorAll("[data-kind]")) f.hidden = f.dataset.kind !== kind;
   document.getElementById("result").replaceChildren(...(results[kind] ? [results[kind]] : []));
   if (!busy) document.getElementById("status").textContent = "";
 }
@@ -365,7 +453,7 @@ for (const form of document.querySelectorAll("form")) {
 
 async function ask(kind, payload, codeOnly) {
   busy = true;
-  const buttons = document.querySelectorAll("form button");
+  const buttons = document.querySelectorAll("form button, button.exrun");
   buttons.forEach(b => b.disabled = true);
   const status = document.getElementById("status");
   const started = Date.now();
@@ -459,6 +547,8 @@ function describe(e) {
     return { title: p.gene, detail: bits.join(" · ") };
   }
   if (e.kind === "constraint") return { title: p.gene, detail: "" };
+  const ex = EXAMPLE_BY_CODE.get(String(p.code).trimEnd());
+  if (ex) return { kind: "Notebook example", title: ex.title, detail: `${ex.notebookTitle} · ${ex.section}` };
   return { title: firstCodeLine(p.code), detail: "" };
 }
 function outcome(e) {
@@ -475,10 +565,10 @@ function when(t) {
 }
 function refreshHistory() {
   document.getElementById("hist-list").replaceChildren(...entries.map(e => {
-    const { title, detail } = describe(e);
+    const { kind, title, detail } = describe(e);
     const result = outcome(e);
     const open = el("button", { type: "button", class: "hopen", title: "Show this answer again" },
-      el("span", { class: "hkind" }, KIND_NAMES[e.kind]),
+      el("span", { class: "hkind" }, kind || KIND_NAMES[e.kind]),
       el("span", { class: "htitle" }, title),
       detail ? el("span", { class: "hdetail" }, detail) : null,
       el("span", { class: "hmeta" }, [when(e.time), result].filter(Boolean).join(" · ")));
@@ -489,7 +579,7 @@ function refreshHistory() {
       saveHistory();
     });
     const cls = ["hitem", e.id === activeId ? "active" : "", result === "failed" ? "failed" : "",
-      e.kind === "run" ? "code" : ""];
+      e.kind === "run" && !kind ? "code" : ""];
     return el("li", { class: cls.filter(Boolean).join(" ") }, open, remove);
   }));
   document.getElementById("hist-empty").hidden = entries.length > 0;
@@ -510,8 +600,8 @@ function allCode() {
     "# Hail session that can read gs://gcp-public-data--gnomad.",
     "",
     ...blocks.map((e, i) => {
-      const { title, detail } = describe(e);
-      const label = `${KIND_NAMES[e.kind]}: ${title}${detail ? ` (${detail})` : ""}`;
+      const { kind, title, detail } = describe(e);
+      const label = `${kind || KIND_NAMES[e.kind]}: ${title}${detail ? ` (${detail})` : ""}`;
       return `# ---- ${i + 1}. ${label}, ${new Date(e.time).toLocaleString()}\n${e.data.code.trimEnd()}\n`;
     }),
   ].join("\n");
@@ -544,8 +634,9 @@ document.getElementById("clear").addEventListener("click", () => {
 // Links to the gnomAD browser (v4, GRCh38). They open pages; answers still come from Hail.
 const VARIANT_RE = /^(?:chr)?([1-9]|1[0-9]|2[0-2]|X|Y|MT|M)[-:_ ](\d+)[-:_ ]([ACGTN]+)[-:_ >/]([ACGTN]+)$/i;
 function browserLink(path, text) {
-  return el("a", { href: `${BROWSER}/${path}?dataset=gnomad_r4`, target: "_blank",
-    rel: "noopener noreferrer", title: "Open in the gnomAD browser" }, text);
+  return el("a", { href: `${BROWSER}/${path}?dataset=gnomad_r4`, target: "_blank", class: "gblink",
+    rel: "noopener noreferrer",
+    title: "Show in the gnomAD browser panel (Cmd- or Ctrl-click for a new tab)" }, text);
 }
 function variantId(s) {
   const m = VARIANT_RE.exec(String(s).trim());
@@ -610,10 +701,15 @@ function cell(v, link) {
   }
   if (Array.isArray(v)) {
     const scalar = v.every(x => x === null || typeof x !== "object");
-    const text = v.length === 0 ? "none" : scalar ? v.join(", ") : JSON.stringify(v);
-    return el("td", {}, text);
+    return textCell(v.length === 0 ? "none" : scalar ? v.join(", ") : JSON.stringify(v));
   }
-  return el("td", {}, link ? browserLink(link, String(v)) : String(v));
+  return link ? el("td", {}, browserLink(link, String(v))) : textCell(String(v));
+}
+// Long values (e.g. a frequency array) are folded so one cell cannot fill the screen.
+function textCell(text) {
+  if (text.length <= 160) return el("td", {}, text);
+  return el("td", {}, el("details", { class: "long" },
+    el("summary", {}, `${text.slice(0, 40)}... (${text.length.toLocaleString()} characters)`), text));
 }
 function keysOf(rows) {
   const keys = [];
@@ -628,10 +724,10 @@ function truncNote(t) {
   return t.truncated ? el("p", { class: "hint" },
     `Showing ${t.rows.length} of ${t.n_rows.toLocaleString()} rows; raise "Rows shown per table" to see more.`) : null;
 }
-function verticalTable(columns, rowsByColumn) {
+function verticalTable(columns, rowsByColumn, cls = "tablebox record") {
   const flat = rowsByColumn.map(r => (r ? flatten(r) : {}));
   const keys = keysOf(flat);
-  return el("div", { class: "tablebox record" }, el("table", {},
+  return el("div", { class: cls }, el("table", {},
     el("thead", {}, el("tr", {}, el("th", {}, "Field"), columns.map(c => el("th", {}, c)))),
     el("tbody", {}, keys.map(k => el("tr", {}, el("th", { scope: "row" }, k),
       flat.map(r => cell(r[k], linkFor(k, r[k], r))))))));
@@ -643,10 +739,17 @@ function wideTable(t) {
     el("thead", {}, el("tr", {}, keys.map(k => el("th", {}, k)))),
     el("tbody", {}, flat.map(r => el("tr", {}, keys.map(k => cell(r[k], linkFor(k, r[k], r))))))));
 }
+function rowLabel(r, i) {
+  if (typeof r.locus !== "string") return `Row ${i + 1}`;
+  return Array.isArray(r.alleles) ? `${r.locus} ${r.alleles.join(">")}` : r.locus;
+}
 function tableView(t) {
   if (t.n_rows === 0) return emptyNote();
   if (t.rows.length === 1) return verticalTable(["Value"], [t.rows[0]]);
-  return el("div", {}, el("p", { class: "hint" }, `${t.n_rows.toLocaleString()} rows`), wideTable(t), truncNote(t));
+  // A few rows with many fields (e.g. ht.head(5) of a release table) read better as columns.
+  const many = keysOf(t.rows.map(r => flatten(r))).length > 24 && t.rows.length <= 10;
+  const view = many ? verticalTable(t.rows.map(rowLabel), t.rows, "tablebox") : wideTable(t);
+  return el("div", {}, el("p", { class: "hint" }, `${t.n_rows.toLocaleString()} rows`), view, truncNote(t));
 }
 function answerView(ans) {
   if (isTable(ans)) return tableView(ans);
@@ -731,6 +834,9 @@ function renderEntry(e, saved = false) {
   if (!codeOnly && data.ok) {
     const result = "answer" in data ? data.answer : data.result;
     card.append(...[el("h2", {}, "Answer"), links, answerView(result)].filter(Boolean));
+    if (data.stdout && data.stdout.trim()) {
+      card.append(el("h3", {}, "Printed output"), el("pre", { class: "code printed" }, data.stdout.trimEnd()));
+    }
   } else if (links) {
     card.append(links);
   }
@@ -751,6 +857,99 @@ function renderEntry(e, saved = false) {
   if (!data.steps) { const notes = notesView(data.toolbox_functions); if (notes) card.append(notes); }
   if (!codeOnly) { const src = sourceView(data); if (src) card.append(src); }
 }
+
+// Notebook examples: Run fills in Your code and runs it; the history names the example.
+function openExample(ex) {
+  selectTab("run");
+  const form = document.getElementById("form-run");
+  form.elements.code.value = ex.code;
+  return form;
+}
+function exampleView(ex) {
+  const open = el("button", { type: "button", class: "secondary", title: "Copy the code to Your code to change it" },
+    "Open in Your code");
+  open.addEventListener("click", () => openExample(ex).elements.code.focus());
+  const run = el("button", { type: "button", class: "primary exrun" }, "Run");
+  run.addEventListener("click", () => {
+    if (busy) return;
+    const form = openExample(ex);
+    ask("run", payloadFor(form, false), false);
+  });
+  const code = el("pre", { class: "code" }, el("code", {}, ex.code.trimEnd()));
+  code.hidden = true;
+  const show = el("button", { type: "button", class: "secondary", "aria-expanded": "false" }, "Code");
+  show.addEventListener("click", () => {
+    code.hidden = !code.hidden;
+    show.setAttribute("aria-expanded", String(!code.hidden));
+  });
+  return el("li", { class: "example" },
+    el("div", { class: "exhead" }, el("strong", {}, ex.title), el("div", { class: "exbuttons" }, show, open, run)),
+    ex.note ? el("p", { class: "exnote" }, ex.note) : null, code);
+}
+document.getElementById("examples-list").replaceChildren(...NOTEBOOK_EXAMPLES.flatMap(nb => {
+  const sections = [...new Set(nb.examples.map(ex => ex.section))];
+  return [
+    el("h2", { class: "nbtitle" }, nb.title),
+    el("div", { class: "hint" }, el("code", {}, nb.file), ` · ${nb.examples.length} examples`),
+    ...sections.map(s => el("div", {}, el("h3", {}, s),
+      el("ul", { class: "examples" }, nb.examples.filter(ex => ex.section === s).map(exampleView)))),
+  ];
+}));
+
+// The gnomAD browser in a panel docked at the bottom: minimize, full window, or close.
+// The browser is a separate site; answers on this page still come only from Hail.
+const gb = document.getElementById("gb");
+const gbFrame = document.getElementById("gb-frame");
+function setBrowserState(state) {
+  gb.hidden = state === "closed";
+  gb.classList.toggle("min", state === "min");
+  gb.classList.toggle("full", state === "full");
+  document.body.classList.toggle("gb-docked", state === "docked");
+  document.body.classList.toggle("gb-min", state === "min");
+  document.getElementById("gb-min").textContent = state === "min" ? "Restore" : "Minimize";
+  document.getElementById("gb-full").textContent = state === "full" ? "Dock" : "Full window";
+}
+function browserState() {
+  if (gb.hidden) return "closed";
+  return gb.classList.contains("min") ? "min" : gb.classList.contains("full") ? "full" : "docked";
+}
+function showBrowser(url) {
+  if (gbFrame.getAttribute("src") !== url) gbFrame.setAttribute("src", url);
+  document.getElementById("gb-title").textContent = decodeURIComponent(new URL(url).pathname.slice(1)) || "home";
+  document.getElementById("gb-tab").href = url;
+  if (["closed", "min"].includes(browserState())) setBrowserState("docked");
+}
+document.addEventListener("click", (event) => {
+  const link = event.target.closest ? event.target.closest("a.gblink") : null;
+  if (!link || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+  event.preventDefault();
+  showBrowser(link.href);
+});
+document.getElementById("gb-open").addEventListener("click", () => {
+  if (gbFrame.getAttribute("src")) setBrowserState(browserState() === "docked" ? "min" : "docked");
+  else showBrowser(`${BROWSER}/?dataset=gnomad_r4`);
+});
+document.getElementById("gb-min").addEventListener("click", () =>
+  setBrowserState(browserState() === "min" ? "docked" : "min"));
+document.getElementById("gb-full").addEventListener("click", () =>
+  setBrowserState(browserState() === "full" ? "docked" : "full"));
+document.getElementById("gb-close").addEventListener("click", () => setBrowserState("closed"));
+document.getElementById("gb-title").addEventListener("click", () => {
+  if (browserState() === "min") setBrowserState("docked");
+});
+// Drag the top edge to resize; the frame ignores the pointer while dragging.
+const grip = document.getElementById("gb-grip");
+grip.addEventListener("pointerdown", (event) => {
+  grip.setPointerCapture(event.pointerId);
+  gb.classList.add("dragging");
+});
+grip.addEventListener("pointermove", (event) => {
+  if (!grip.hasPointerCapture(event.pointerId)) return;
+  const height = Math.min(Math.max(window.innerHeight - event.clientY, 120), window.innerHeight - 60);
+  document.documentElement.style.setProperty("--gb-height", `${height}px`);
+});
+grip.addEventListener("pointerup", () => gb.classList.remove("dragging"));
+grip.addEventListener("pointercancel", () => gb.classList.remove("dragging"));
 
 refreshHistory();
 </script>

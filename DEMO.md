@@ -27,7 +27,7 @@ Nothing has been pushed or published. The earlier browser-API version is kept on
 | Function catalogue | `gnomad_toolbox/assistant/functions.py` | Signature, docstring, and "applies / does not apply" notes for every public toolbox function |
 | Field docs | `gnomad_toolbox/assistant/fields.py` | `explain_field` and `describe_datasets` (versions taken from `load_data`) |
 | CLI | `gnomad-toolbox` | `variant`, `gene`, `constraint`, `run FILE`, `functions`, `explain`, `datasets` (text, or `--json`), `doctor`, `ui`; `--code-only` prints the code without Java |
-| Web page | `gnomad_toolbox/assistant/web.py`, `data/ui.html`; `docker/open-ui.sh` | `gnomad-toolbox ui` serves a local page (standard library only) with forms for the three recipes and a box for your own code. Each answer shows a table, the code, the steps, the filters applied and not applied, caveats, and the tables read, with links to the gnomAD browser. A History panel keeps each question and its code in the browser (`localStorage`), with "Download .py". Loopback only, a random token in the URL and on every API call, local `Host` only (no DNS rebinding), JSON only, and a per-page script nonce in the CSP. `docker/open-ui.sh` starts it in the image and opens the browser |
+| Web page | `gnomad_toolbox/assistant/web.py`, `data/ui.html`; `docker/open-ui.sh` | `gnomad-toolbox ui` serves a local page (standard library only) with forms for the three recipes, a box for your own code, and every notebook example ready to run (`assistant/examples.py`). Each answer shows a table, the code, the steps, the filters applied and not applied, caveats, and the tables read, with links that show the gnomAD browser in a panel docked at the bottom of the page. A History panel keeps each question and its code in the browser (`localStorage`), with "Download .py". Loopback only, a random token in the URL and on every API call, local `Host` only (no DNS rebinding), JSON only, and a per-page script nonce in the CSP. `docker/open-ui.sh` starts it in the image and opens the browser |
 | Setup checks | `gnomad_toolbox/assistant/environment.py`, `doctor.py` | Find the Java Spark will start and its version, and the Java each connector jar needs (from its class files). `init_hail` runs them first, so a missing Java fails with the fix instead of `JAVA_GATEWAY_EXITED`. `gnomad-toolbox doctor` adds the bucket, the cache, `spark-defaults.conf`, and an optional live read |
 | Container image | `Dockerfile`, `docker/` | Java 11, Hail 0.2.135, gcs-connector 3.1.24 (checksum-checked), anonymous reads, non-root user; all 141 Python dependencies pinned to the versions the tests ran with (`docker/lock.py`); `mcp` runs the server, anything else is a CLI command. Builds with Podman, Colima, Apple's `container`, or Docker (no BuildKit-only syntax), for the host CPU. Built here with Podman 6.2.1 (linux/arm64); `doctor --live` passes in the container |
 | MCP server | `gnomad-toolbox-mcp` | 7 tools: `lookup_variant`, `gene_variants`, `gene_constraint`, `run_toolbox_code`, `list_toolbox_functions`, `explain_field`, `describe_datasets`. Its instructions require the code and filters in every answer and list the core Hail pitfalls |
@@ -174,7 +174,8 @@ In the smoke test, Haiku called `lookup_variant` once ($0.003, 17 s). Its reply 
 .venv/bin/gnomad-toolbox ui          # or docker/open-ui.sh with the image
 ```
 
-The page opens with four tabs: Variant, Gene variants, Gene constraint, and Your code.
+The page opens with five tabs: Variant, Gene variants, Gene constraint, Your code,
+and Notebook examples.
 Rerun steps 2-4 there (answers come from the cache). The variant answer is one table
 with exomes, genomes, and joint side by side, followed by the filters, the caveats, the
 code with a Copy button, and the steps. "Show code only" builds the code without
@@ -183,8 +184,13 @@ running it.
 - The History panel on the left lists each question; clicking one shows its answer
   again and fills in the form. "Download .py" saves the code of every question in one
   file, which is the hand-off to a notebook or a cluster.
-- Variant IDs, loci, genes, and transcripts link to the gnomAD browser, for a side by
-  side check against the numbers the toolbox computed.
+- Variant IDs, loci, genes, and transcripts link to the gnomAD browser. A click shows
+  the browser page in a panel docked at the bottom (minimize, drag to resize, full
+  window, close), for a side by side check against the numbers the toolbox computed.
+- Notebook examples lists all 31 examples from the four notebooks. Run "Exomes
+  v4.1.1": it prints the schema (`ht.describe()`, shown under "Printed output") and
+  shows 5 variants as columns. "pLoF variants used to compute constraint" fails, in
+  the notebook too (finding 10).
 
 ## Eval results (2026-12-07)
 
@@ -412,8 +418,12 @@ main and are not fixed here unless noted.
 9. **Release metadata.** The `frequency_README` in the v4.1.1 exome HT globals uses
    `freq_index_dict['afr-XX-adj']`, which raises KeyError; the real key is
    `afr_XX_adj`.
-10. **Unverified:** constraint v4.1.1 filters on exome coverage field `AN_percent`, and
-    the coverage v4.0 table it is paired with may not have it.
+10. **`get_observed_plofs_for_gene_constraint` fails on v4.1.1.** Constraint v4.1.1
+    filters on the exome coverage field `AN_percent`, but the function loads the v4.0
+    exome coverage table, which does not have it: `KeyError: StructExpression instance
+    has no field 'AN_percent'`. The notebook example
+    (`dive_into_secondary_analyses.ipynb`, `get_observed_plofs_for_gene_constraint('drd2')`)
+    fails the same way (checked live, 2026-12-09).
 11. **Installing `gnomad` needs a C++ compiler on Linux.** gnomad_methods requires
     `annoy`, which has no Linux wheels on PyPI (1.17.3), and `hdbscan`, which has none
     for arm64 (0.8.44). The image installs g++ for them.
@@ -478,7 +488,7 @@ main and are not fixed here unless noted.
   - The Hail session runs with no Spark web UI, and Spark's driver listens on
     127.0.0.1 only (checked live).
   - The `jupyter-server<2.0.0` pin is finding 13.
-- **Offline tests (365).**
+- **Offline tests (403).**
   - Every recipe's code is black-formatted and passes the runner's guard.
   - Every recipe's code builds against stand-in tables with the real v4.1.1/v4.1
     schemas, so every field path exists.
@@ -490,18 +500,31 @@ main and are not fixed here unless noted.
   - The web page's server refuses requests without the token, with another `Host`,
     or with a non-JSON body; the page gets a fresh nonce that matches its CSP; the
     token never reaches the log; `code_only` and bad input never start Hail.
+  - Every notebook code cell is in some notebook example, and every example passes
+    the runner's guard, assigns `result`, imports names that exist, and calls the
+    toolbox functions its notebook cells call. The page embeds the examples so that no
+    text in them can close its script, and its CSP allows frames only from the gnomAD
+    browser.
 - **Live tests** (`pytest -m live`) run all three recipes against the public bucket.
 - **Container image (Podman, arm64).** The recipes give the same answers as the local
   install, value for value, and the MCP server works through `podman run -i`.
 - **Web page (local install, Chrome).** All four tabs ran real lookups: variant (three
   tables side by side), PCSK9 HC pLoF at AF <= 0.001 (127 rows, as in the eval),
   constraint, and the example code (10.8 s from a cold start). Refused code shows the
-  runner's error. No console errors. Not yet run through `docker/open-ui.sh`.
+  runner's error. No console errors. Also started with `docker/open-ui.sh` on macOS
+  (2026-12-09).
   History survives a reload, reopening an entry restores its form and answer, and the
   downloaded code has one commented block per question. Variant, gene (symbol and
   Ensembl ID), transcript, and single-base region links open the right browser pages;
   for 1-55052386-AGGACGGGACCC-A the browser's exome AC/AN (13 / 1,461,654) equal the
   toolbox's.
+- **Notebook examples (live, 2026-12-09).** All 31 examples ran against the public
+  bucket: 30 give answers and one fails as in its notebook (finding 10). The largest
+  printed schema is the browser table's (25,000 characters). In Chrome, Run fills in
+  Your code and runs the example, the history names the example, and a failed run
+  shows Hail's error. The gnomAD browser loads in the docked panel (the site sends no
+  `X-Frame-Options` or `frame-ancestors`), and minimize, restore, full window, close,
+  and drag-to-resize work.
 
 **TODO(verify)** (skill section 7):
 - Does grpmax exclude `mid`? The docs say yes; gnomad_methods says no.

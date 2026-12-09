@@ -398,8 +398,14 @@ docker/open-ui.sh          # image: starts it in Podman and opens the page
 - The History panel lists every question with its code; click one to see its answer
   again with the form filled in. "Copy all code" and "Download .py" collect the code
   of every question in one file. History is kept in your browser only.
+- The Notebook examples tab has every example from the toolbox's notebooks, ready to
+  run: "Run" opens one in Your code and runs it, and "Code" shows it first. What the
+  code prints (such as `ht.describe()`) is shown below the answer.
 - Variants, genes, transcripts, and loci in answers link to their gnomAD browser
-  pages (v4). The answers themselves come from the toolbox, not the browser.
+  pages (v4). A click shows the page in a panel at the bottom of this page, which you
+  can minimize, resize by dragging its top edge, expand to the full window, or close
+  (Cmd- or Ctrl-click opens a new tab instead). The answers themselves come from the
+  toolbox, not the browser.
 
 ### Use the tools from Claude or another MCP client
 

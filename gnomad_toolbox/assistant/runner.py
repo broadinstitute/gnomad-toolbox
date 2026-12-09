@@ -75,6 +75,8 @@ JVM_ROUTES = {
 FORBIDDEN_ATTRS = {"stop", "init", "fs"} | JVM_ROUTES | FORBIDDEN_MODULES
 FORBIDDEN_ATTR_WORDS = ("write", "export", "checkpoint", "hadoop_", "copy_log")
 CACHE_VERSION = 1
+# Printed output kept per run: enough for the schema of the largest release table.
+MAX_STDOUT = 100_000
 _RUN_LOCK = threading.Lock()
 
 
@@ -280,7 +282,7 @@ def run_code(code: str, limit: int = 50, use_cache: bool = True) -> Dict[str, An
     record = {
         "ok": True,
         "result": data,
-        "stdout": stdout.getvalue()[-2000:],
+        "stdout": stdout.getvalue()[-MAX_STDOUT:],
         "tables_read": sorted(set(paths)),
         "runtime_s": round(time.time() - start, 1),
         "ran_at": time.strftime("%Y-%m-%dT%H:%M:%S%z"),

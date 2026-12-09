@@ -22,6 +22,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, Optional, Tuple
 from urllib.parse import parse_qs, urlparse
 
+from gnomad_toolbox.assistant.examples import notebook_examples
 from gnomad_toolbox.assistant.recipes import (
     DATA_TYPES,
     answer,
@@ -32,6 +33,8 @@ from gnomad_toolbox.assistant.recipes import (
 from gnomad_toolbox.assistant.runner import run_code
 
 PAGE_PATH = os.path.join(os.path.dirname(__file__), "data", "ui.html")
+# The page can show the gnomAD browser in a frame; answers never come from it.
+BROWSER_URL = "https://gnomad.broadinstitute.org"
 TOKEN_ENV = "GNOMAD_TOOLBOX_UI_TOKEN"
 LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1"}
 MAX_BODY = 1_000_000
@@ -257,7 +260,8 @@ def make_handler(token: str, page: str, bind_host: str = "") -> type:
             self.send_header(
                 "Content-Security-Policy",
                 f"default-src 'none'; script-src 'nonce-{nonce}'; style-src "
-                "'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'",
+                f"'unsafe-inline'; connect-src 'self'; frame-src {BROWSER_URL}; "
+                "frame-ancestors 'none'",
             )
             self.end_headers()
             self.wfile.write(body)
@@ -315,6 +319,19 @@ def make_handler(token: str, page: str, bind_host: str = "") -> type:
     return Handler
 
 
+def load_page() -> str:
+    """
+    Read the page and put the notebook examples in it.
+
+    :return: HTML, with the token and nonce still to be filled in per request.
+    """
+    with open(PAGE_PATH, encoding="utf-8") as f:
+        page = f.read()
+    # Escaping "<" keeps any text in the examples from closing the script element.
+    examples = json.dumps(notebook_examples()).replace("<", "\\u003c")
+    return page.replace("__EXAMPLES__", examples)
+
+
 def open_in_browser(url: str) -> str:
     """
     Open the page through a redirect file that only the current user can read.
@@ -351,10 +368,10 @@ def serve(
     :return: None.
     """
     token = token or os.environ.get(TOKEN_ENV) or secrets.token_urlsafe(16)
-    with open(PAGE_PATH, encoding="utf-8") as f:
-        page = f.read()
     try:
-        server = ThreadingHTTPServer((host, port), make_handler(token, page, host))
+        server = ThreadingHTTPServer(
+            (host, port), make_handler(token, load_page(), host)
+        )
     except OSError as e:
         if e.errno != errno.EADDRINUSE:
             raise

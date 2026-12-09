@@ -122,6 +122,16 @@ def test_run_toolbox_code_refuses_without_hail() -> None:
     assert not out["ok"] and out["error"].startswith("rejected: import of 'os'")
 
 
+def test_run_toolbox_code_trims_printed_output(monkeypatch) -> None:
+    """The model gets only the end of long printed output."""
+    printed = "schema line\n" * 1000
+    monkeypatch.setattr(
+        mcp_server, "run_code", lambda code, limit: {"ok": True, "stdout": printed}
+    )
+    out = mcp_server.run_toolbox_code("result = 1")
+    assert out["stdout"] == printed[-mcp_server.MAX_STDOUT :]
+
+
 def test_reference_tools() -> None:
     """Function listing, field docs, and dataset description work offline."""
     (f,) = mcp_server.list_toolbox_functions("filter_by_max_af")
