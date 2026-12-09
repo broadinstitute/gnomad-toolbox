@@ -126,9 +126,21 @@ FUNCTION_NOTES: Dict[str, Dict[str, Any]] = {
         "does": "Rebuilds the observed pLoF variants counted in gene constraint.",
         "applies": [
             "Exomes; PASS; SNVs; adj AF <= 0.001; exome coverage at or above the "
-            "version's cutoff; LOFTEE HC in the canonical transcript of the gene.",
+            "version's cutoff (v4.1.1: at least 20% of possible alleles called, "
+            "from the all sites allele number table); LOFTEE HC in the canonical "
+            "transcript of the gene.",
         ],
         "does_not_apply": [],
+    },
+    "annotate_an_percent": {
+        "does": (
+            "Adds AN_percent to an all sites allele number Table: the adj AN as a "
+            "percent of the alleles possible at the site (2 per sample; on chrX "
+            "and chrY outside the PARs, 2 per XX and 1 per XY sample, or 1 per XY "
+            "sample), truncated to an integer."
+        ),
+        "applies": [],
+        "does_not_apply": ["No filter; every row is kept."],
     },
     "get_gene_constraint": {
         "does": (

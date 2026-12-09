@@ -395,10 +395,8 @@ EXAMPLES = [
             result = get_observed_plofs_for_gene_constraint('drd2')
             """),
         note=(
-            "Fails, in the notebook too: constraint v4.1.1 filters on the exome "
-            "coverage field AN_percent, which the v4.0 exome coverage table it loads "
-            "does not have (KeyError). The notebook shows every row (show(-1)); here, "
-            "raise Rows shown per table to see more."
+            "The notebook shows every row (show(-1)); here, raise Rows shown per "
+            "table if there are more than are shown."
         ),
     ),
     # lookup_variant_scores.ipynb

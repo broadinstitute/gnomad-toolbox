@@ -30,7 +30,9 @@ def get_observed_plofs_for_gene_constraint(
         - SNV
         - Allele frequency ≤ 0.1%
         - High-confidence LOFTEE in the MANE Select or Canonical transcript
-        - ≥ a specified coverage threshold (depends on the version)
+        - ≥ a specified exome coverage threshold (depends on the version). From
+          v4.1.1, coverage is the percent of possible alleles called (AN_percent),
+          computed from the all sites allele number Table.
 
     .. note::
         This function uses the default GENCODE version for versions starting with gnomAD v4.1.1,
@@ -41,8 +43,9 @@ def get_observed_plofs_for_gene_constraint(
         session version.
     :param variant_ht: Optional Hail Table with variants. If not provided, uses the
         exome variant Table for the gnomAD session version.
-    :param coverage_ht: Optional Hail Table with coverage data. If not provided, uses
-        the exome coverage Table for the gnomAD session version.
+    :param coverage_ht: Optional Hail Table with exome coverage data: the all sites
+        allele number Table for versions that use AN_percent (v4.1.1), else the
+        coverage Table. If not provided, uses the one compatible with the version.
     :return: Table with pLoF variants.
     """
     if variant_ht is not None and coverage_ht is None:
@@ -59,15 +62,22 @@ def get_observed_plofs_for_gene_constraint(
         version=version,
     )
 
-    # Determine the coverage version compatible with the variant version.
-    coverage_version = get_compatible_dataset_versions("coverage", version, "exomes")
+    # Determine constraint filters.
+    constraint_version = get_compatible_dataset_versions("constraint", version)
+    constraint_info = CONSTRAINT_DATA[constraint_version]
+    cov_field = constraint_info["exome_coverage_field"]
+    cov_cutoff = constraint_info["exome_coverage_cutoff"]
+    af_cutoff = constraint_info["af_cutoff"]
 
-    # Load the coverage Hail Table if not provided.
+    # AN_percent comes from the all sites allele number Table; other coverage fields
+    # are in the coverage Table. Load the one compatible with the variant version if
+    # not provided.
+    cov_dataset = "all_sites_an" if cov_field == "AN_percent" else "coverage"
     coverage_ht = _get_dataset(
-        dataset="coverage",
+        dataset=cov_dataset,
         ht=coverage_ht,
         data_type="exomes",
-        version=coverage_version,
+        version=get_compatible_dataset_versions(cov_dataset, version, "exomes"),
     )
 
     # Get gene intervals and filter tables.
@@ -76,13 +86,8 @@ def get_observed_plofs_for_gene_constraint(
     intervals = get_gene_intervals(gene_symbol, gencode_version=gencode_version)
     variant_ht = hl.filter_intervals(variant_ht, intervals)
     coverage_ht = hl.filter_intervals(coverage_ht, intervals)
-
-    # Determine constraint filters.
-    constraint_version = get_compatible_dataset_versions("constraint", version)
-    constraint_info = CONSTRAINT_DATA[constraint_version]
-    cov_field = constraint_info["exome_coverage_field"]
-    cov_cutoff = constraint_info["exome_coverage_cutoff"]
-    af_cutoff = constraint_info["af_cutoff"]
+    if cov_field == "AN_percent":
+        coverage_ht = annotate_an_percent(coverage_ht)
 
     # Annotate the exome coverage.
     variant_ht = variant_ht.annotate(
@@ -105,6 +110,35 @@ def get_observed_plofs_for_gene_constraint(
     )
 
     return variant_ht
+
+
+def annotate_an_percent(ht: hl.Table) -> hl.Table:
+    """
+    Annotate the percent of possible alleles called (AN_percent) at each site.
+
+    This is the exome coverage metric of gnomAD constraint v4.1.1: the adj allele
+    number divided by the number of alleles possible at the site, times 100 and
+    truncated to an integer. The possible alleles are 2 per sample, except outside the
+    pseudoautosomal regions: 2 per XX and 1 per XY sample on chrX, and 1 per XY sample
+    on chrY.
+
+    :param ht: All sites allele number Table, with an ``AN`` array indexed like the
+        ``strata_meta`` global and the ``strata_sample_count`` global.
+    :return: Table with ``AN_percent`` added.
+    """
+    meta = hl.eval(ht.strata_meta)
+    sample_count = hl.eval(ht.strata_sample_count)
+    adj_idx = meta.index({"group": "adj"})
+    n_xx = sample_count[meta.index({"group": "adj", "sex": "XX"})]
+    n_xy = sample_count[meta.index({"group": "adj", "sex": "XY"})]
+    possible_an = (
+        hl.case()
+        .when(ht.locus.in_x_nonpar(), 2 * n_xx + n_xy)
+        .when(ht.locus.in_y_nonpar(), n_xy)
+        .default(2 * sample_count[adj_idx])
+    )
+
+    return ht.annotate(AN_percent=hl.int(ht.AN[adj_idx] / possible_an * 100))
 
 
 def get_gene_constraint(

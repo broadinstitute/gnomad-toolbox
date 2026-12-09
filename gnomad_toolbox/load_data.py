@@ -91,8 +91,12 @@ CONSTRAINT_DATA = {
     },
     "4.1.1": {
         "reference_genome": "GRCh38",
+        # Percent of possible alleles called, from the all sites allele number Table.
+        # Constraint was computed on sites above its low coverage cutoff (AN_percent >
+        # 19, apply_models_params.low_cov_cutoff in the release globals); 90 is its
+        # high coverage cutoff, which only picks the coverage model.
         "exome_coverage_field": "AN_percent",
-        "exome_coverage_cutoff": 90,
+        "exome_coverage_cutoff": 20,
         "af_cutoff": 0.001,
     },
 }
