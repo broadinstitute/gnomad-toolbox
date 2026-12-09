@@ -204,6 +204,48 @@ def test_port_in_use(server) -> None:
         web.serve(port=server, open_browser=False, token=TOKEN)
 
 
+FAKE_TOOL = """#!/bin/sh
+# Stands in for podman: records its calls, and plays a container that exits at once,
+# as one from an image without the `ui` command does.
+echo "$*" >>"$LOG"
+case "$1" in
+    run) echo "token=$GNOMAD_TOOLBOX_UI_TOKEN" >>"$LOG" ;;
+    inspect) echo false ;;
+    logs) echo "Error: No such command 'ui'." ;;
+esac
+"""
+
+
+def test_open_ui_shows_why_the_container_stopped(tmp_path) -> None:
+    """If the container stops, the script prints its output and how to rebuild."""
+    tool = tmp_path / "fake-podman"
+    tool.write_text(FAKE_TOOL)
+    tool.chmod(0o755)
+    log = tmp_path / "calls.log"
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    env = {
+        **os.environ,
+        "CONTAINER_TOOL": str(tool),
+        "PORT": str(port),
+        "LOG": str(log),
+    }
+    script = os.path.join(ROOT, "docker", "open-ui.sh")
+    out = subprocess.run(
+        ["sh", script], env=env, capture_output=True, text=True, timeout=30
+    )
+    assert out.returncode == 1
+    assert "No such command 'ui'" in out.stderr
+    assert "build -t gnomad-toolbox ." in out.stderr
+    lines = log.read_text().splitlines()
+    run = next(line for line in lines if line.startswith("run "))
+    token = next(line for line in lines if line.startswith("token="))[len("token=") :]
+    # The token reaches the tool through its environment, not its arguments.
+    assert len(token) == 32 and token not in run
+    assert f"-e {web.TOKEN_ENV} " in run and "--rm" not in run
+
+
 def test_container_ui_files() -> None:
     """The image exposes the page's port and the start script is valid shell."""
     with open(os.path.join(ROOT, "Dockerfile")) as f:
