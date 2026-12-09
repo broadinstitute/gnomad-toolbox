@@ -178,10 +178,13 @@ The page's menus group the questions: Variants (single, in a gene, in a region),
 Frequency (counts by frequency bin, carrier ages), Constraint (gene metrics, the pLoFs
 it counts), pext (a variant, a gene or region), and Coverage (read depth, allele
 number); then Your code and Notebook examples.
-Rerun steps 2-4 there (answers come from the cache). The variant answer is one table
-with exomes, genomes, and joint side by side, followed by the filters, the caveats, the
-code with a Copy button, and the steps. "Show code only" builds the code without
-running it.
+Rerun steps 2-4 there (answers come from the cache). The variant answer leads with
+its summary sentence and the joint AF on a log scale, then a bar for the data type,
+one for each table's QC status, and a hollow red one naming the filters not applied
+("No PASS filter"). Below are one table with exomes, genomes, and joint side by side,
+the filters applied and not applied in full, the caveats, the code with a Copy button,
+and the steps. "Show code only" builds the code without running it; changing the
+question stamps the answer "Out of date".
 
 - The History panel on the left lists each question; clicking one shows its answer
   again and fills in the form. "Download .py" saves the code of every question in one

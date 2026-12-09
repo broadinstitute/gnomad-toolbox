@@ -6,312 +6,463 @@
 <title>gnomAD toolbox</title>
 <style>
   :root {
-    --bg: #f6f7f9; --card: #ffffff; --text: #1c2430; --muted: #5b6676;
-    --line: #dde2e8; --accent: #1f5fae; --accent-soft: #e8f0fa;
-    --ok: #1d7a46; --bad: #b42318; --bad-soft: #fdecea; --code-bg: #0f1720;
-    --code-text: #e6edf3;
+    color-scheme: light dark;
+    --stock: #ffffff; --panel: #f1f4f7; --raised: #ffffff; --tint: #e6edf5;
+    --ink: #16191d; --ink-2: #4c5764; --rule: #d9dfe6; --field: #737f8c;
+    --head: #16191d; --head-text: #ffffff; --head-2: #b4bdc7; --head-line: #4a535e;
+    --qbar: #7d8fa4;
+    --base-a: #11783f; --base-c: #2160c4; --base-g: #16191d; --base-t: #c42f29;
+    --pass: #11783f; --fail: #c42f29; --stale: #8a5300; --bad-soft: #fbeceb;
+    --link: #2160c4; --focus: #2160c4;
+    --action: #16191d; --action-text: #ffffff; --action-hover: #343b44;
+    --code-bg: #16191d; --code-text: #e8ecf0; --code-line: #16191d;
+    --t-xs: 12px; --t-s: 14px; --t-m: 16px; --t-l: 18px; --t-xl: 22px; --t-call: 52px;
+    --t-code: 13px;
+    --sans: "Helvetica Neue", Helvetica, Arial, sans-serif;
+    --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    --ease: cubic-bezier(0.16, 1, 0.3, 1);
   }
   @media (prefers-color-scheme: dark) {
     :root {
-      --bg: #12161c; --card: #1a2029; --text: #e3e8ee; --muted: #9aa5b4;
-      --line: #2c3542; --accent: #6ea8f0; --accent-soft: #1d2a3b;
-      --ok: #5cc58a; --bad: #ff8a80; --bad-soft: #3a1f1f; --code-bg: #0b0f14;
+      --stock: #111418; --panel: #181c21; --raised: #1c2127; --tint: #243040;
+      --ink: #e7ebef; --ink-2: #aab3bd; --rule: #2c333b; --field: #7c8794;
+      --head: #222930; --head-text: #ffffff; --head-2: #b2bbc5; --head-line: #59636e;
+      --qbar: #5d6d7f;
+      --base-a: #52c784; --base-c: #7eadf3; --base-g: #e7ebef; --base-t: #ff8077;
+      --pass: #52c784; --fail: #ff8077; --stale: #e8a94f; --bad-soft: #2e1c1b;
+      --link: #8fbaf6; --focus: #8fbaf6;
+      --action: #e7ebef; --action-text: #111418; --action-hover: #ffffff;
+      --code-bg: #0b0d10; --code-text: #e1e6eb; --code-line: #2c333b;
     }
   }
   * { box-sizing: border-box; }
+  html { scrollbar-color: var(--field) transparent; }
   body {
-    margin: 0; background: var(--bg); color: var(--text);
-    font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    margin: 0; background: var(--stock); color: var(--ink);
+    font: var(--t-m)/1.5 var(--sans); caret-color: var(--base-c);
+    -webkit-font-smoothing: antialiased;
   }
-  header { background: var(--card); border-bottom: 1px solid var(--line); }
-  .wrap { max-width: 1440px; margin: 0 auto; padding: 0 20px; }
-  header .wrap { padding-top: 16px; padding-bottom: 12px; }
-  h1 { font-size: 20px; margin: 0; }
-  header p { margin: 4px 0 0; color: var(--muted); font-size: 13px; }
-  nav { display: flex; gap: 4px; margin-top: 14px; flex-wrap: wrap; }
+  ::selection { background: var(--tint); color: var(--ink); }
+  :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+  a { color: var(--link); text-underline-offset: 0.18em; }
+  code, pre, kbd { font-family: var(--mono); }
+  .num, td, .cnum { font-variant-numeric: tabular-nums lining-nums; }
+  .sr-only {
+    position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
+  }
+  .skip {
+    position: absolute; left: 16px; top: -60px; z-index: 50; padding: 8px 14px;
+    background: var(--stock); color: var(--ink); border: 2px solid var(--focus);
+  }
+  .skip:focus { top: 12px; }
+  .wrap { max-width: 1440px; margin: 0 auto; padding: 0 32px; }
+
+  /* Header: one solid ink field with the name and the menus. */
+  header { background: var(--head); color: var(--head-text); }
+  header :focus-visible { outline-color: var(--head-text); }
+  .brand { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 14px; padding-top: 18px; }
+  h1 { font-size: var(--t-xl); line-height: 1.2; margin: 0; letter-spacing: -0.01em; }
+  .tag {
+    font-size: var(--t-xs); letter-spacing: 0.06em; text-transform: uppercase; color: var(--head-2);
+    border: 1px solid var(--head-line); padding: 1px 7px; border-radius: 3px;
+  }
+  .brand p { margin: 0; flex: 1 1 420px; color: var(--head-2); font-size: var(--t-s); text-align: right; }
+  .navrow { display: flex; align-items: flex-end; flex-wrap: wrap; gap: 8px 16px; margin-top: 10px; }
+  nav { display: flex; flex-wrap: wrap; gap: 0 2px; }
   .menu { position: relative; }
   .menubtn {
-    border: 1px solid var(--line); background: transparent; color: var(--text);
-    padding: 6px 14px; border-radius: 6px; cursor: pointer; font: inherit;
+    display: inline-flex; align-items: center; gap: 6px; font: inherit; font-size: var(--t-m);
+    color: var(--head-2); background: transparent; border: 0; cursor: pointer;
+    padding: 10px 12px 11px; border-bottom: 3px solid transparent;
   }
-  .menu > .menubtn::after { content: "\25BE" / ""; margin-left: 6px; font-size: 11px; }
-  .menubtn.active { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .menubtn:hover, .menubtn[aria-expanded="true"] { color: var(--head-text); }
+  .menubtn.active { color: var(--head-text); font-weight: 600; border-bottom-color: var(--head-text); }
+  .menubtn svg, .icon { width: 12px; height: 12px; flex: none; }
+  .menubtn[aria-expanded="true"] svg { transform: rotate(180deg); }
   .menulist {
-    position: absolute; top: calc(100% + 4px); left: 0; z-index: 30; min-width: 300px;
-    background: var(--card); border: 1px solid var(--line); border-radius: 8px;
-    box-shadow: 0 8px 24px rgba(0, 0, 0, .18); padding: 4px;
+    position: absolute; top: calc(100% + 2px); left: 0; z-index: 30;
+    width: max-content; min-width: 280px; max-width: min(380px, calc(100vw - 24px));
+    background: var(--raised); color: var(--ink); border: 1px solid var(--rule);
+    border-radius: 6px; box-shadow: 0 10px 28px rgba(10, 14, 20, 0.22); padding: 6px;
   }
+  .menulist.right { left: auto; right: 0; }
   .menulist[hidden] { display: none; }
   .menulist button {
-    display: flex; flex-direction: column; align-items: flex-start; gap: 1px; width: 100%;
-    text-align: left; border: 0; border-left: 3px solid transparent; background: transparent;
-    color: var(--text); font: inherit; padding: 7px 10px; border-radius: 6px; cursor: pointer;
+    display: grid; grid-template-columns: 1fr 14px; gap: 2px 10px; width: 100%;
+    text-align: left; border: 1px solid transparent; background: transparent; color: var(--ink);
+    font: inherit; font-size: var(--t-m); padding: 8px 10px; border-radius: 4px; cursor: pointer;
   }
-  .menulist button span { font-size: 12px; color: var(--muted); }
-  .menulist button:hover, .menulist button:focus-visible { background: var(--accent-soft); outline: none; }
-  .menulist button[aria-current="true"] { border-left-color: var(--accent); }
-  #form-title { margin: 0 0 4px; }
+  .menulist button span { grid-column: 1; font-size: var(--t-s); color: var(--ink-2); }
+  .menulist button svg { grid-column: 2; grid-row: 1; width: 14px; height: 14px; visibility: hidden; color: var(--ink); }
+  .menulist button[aria-current="true"] svg { visibility: visible; }
+  .menulist button:hover { background: var(--tint); }
+  .menulist button:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; background: var(--tint); }
+  .gbopen {
+    margin: 0 0 8px auto; font: inherit; font-size: var(--t-s); color: var(--head-text);
+    background: transparent; border: 1px solid var(--head-line); border-radius: 4px;
+    padding: 6px 12px; cursor: pointer;
+  }
+  .gbopen:hover { border-color: var(--head-2); }
+
+  /* Page: History on the left, the question and answer on the right. */
   .layout {
-    display: grid; grid-template-columns: 290px minmax(0, 1fr); gap: 20px;
-    align-items: start; padding-top: 20px; padding-bottom: 40px;
+    display: grid; grid-template-columns: 280px minmax(0, 1fr); gap: 0 40px;
+    align-items: start;
   }
+  main { grid-column: 2; grid-row: 1; min-width: 0; padding: 24px 0 64px; }
   #history {
-    position: sticky; top: 12px; max-height: calc(100vh - 24px); overflow: auto;
-    margin: 0; padding: 14px;
+    grid-column: 1; grid-row: 1; position: sticky; top: 0; height: 100vh; overflow: auto;
+    background: var(--panel); margin: 0 0 0 -32px; padding: 24px 20px 24px 32px;
+    border-right: 1px solid var(--rule);
   }
-  .histhead h2 { margin: 0 0 8px; }
-  .histbuttons { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
-  .histbuttons button, .codehead button {
-    font: inherit; font-size: 13px; border: 1px solid var(--line); background: transparent;
-    color: var(--text); border-radius: 6px; padding: 3px 10px; cursor: pointer;
+  .histhead { display: flex; justify-content: space-between; align-items: baseline; margin: 0 0 8px; }
+  .histhead h2 { font-size: var(--t-m); margin: 0; }
+  .histclear {
+    font: inherit; font-size: var(--t-s); color: var(--link); background: transparent; border: 0;
+    padding: 2px 0; cursor: pointer; text-decoration: underline; text-underline-offset: 3px;
   }
+  .histclear:disabled { color: var(--ink-2); text-decoration: none; }
+  .histbuttons { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 14px; }
+  .small, .histbuttons button, .codebuttons button, .gbbar button, .gbbar a {
+    font: inherit; font-size: var(--t-s); color: var(--ink); background: var(--raised);
+    border: 1px solid var(--field); border-radius: 4px; padding: 4px 10px; cursor: pointer;
+    text-decoration: none;
+  }
+  .small:hover, .histbuttons button:hover:not(:disabled), .codebuttons button:hover,
+  .gbbar button:hover, .gbbar a:hover { background: var(--tint); }
   #hist-list { list-style: none; padding: 0; margin: 0; }
-  .hitem { display: flex; border: 1px solid var(--line); border-radius: 8px; margin: 0 0 8px; }
-  .hitem.active { border-color: var(--accent); background: var(--accent-soft); }
+  .hitem { display: flex; border-top: 1px solid var(--rule); }
+  .hitem.active { background: var(--stock); outline: 1px solid var(--ink); outline-offset: -1px; }
   .hopen {
     flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; text-align: left;
-    background: transparent; border: 0; color: var(--text); font: inherit;
-    padding: 8px 10px; cursor: pointer;
+    background: transparent; border: 0; color: var(--ink); font: inherit; padding: 9px 8px; cursor: pointer;
   }
-  .hkind { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
-  .htitle { font-weight: 600; font-size: 14px; overflow-wrap: anywhere; }
-  .hdetail, .hmeta { font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
-  .hitem.failed .hmeta { color: var(--bad); }
-  .hitem.code .htitle { font: 12px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; }
+  .hopen:hover { background: var(--tint); }
+  .hmeta { font-size: var(--t-xs); color: var(--ink-2); overflow-wrap: anywhere; }
+  .hmeta .hstate { color: var(--ink); }
+  /* The separator ends a line, never starts one. */
+  .hmeta > span:not(:last-child)::after { content: "\00a0·"; color: var(--ink-2); }
+  .htitle { font: 600 var(--t-s)/1.35 var(--mono); overflow-wrap: anywhere; }
+  .hitem.failed .hstate { color: var(--fail); }
+  .hitem.code .htitle { font-weight: 400; font-size: var(--t-xs); }
   .hdel {
-    border: 0; background: transparent; color: var(--muted); font-size: 18px;
-    padding: 0 10px; cursor: pointer;
+    flex: none; display: grid; place-items: center; width: 32px; border: 0; background: transparent;
+    color: var(--ink-2); cursor: pointer;
   }
-  @media (max-width: 980px) {
-    .layout { grid-template-columns: 1fr; }
-    #history { position: static; max-height: 360px; order: 2; }
-  }
-  a { color: var(--accent); }
-  td a, .links a { text-decoration: none; }
-  td a:hover, .links a:hover { text-decoration: underline; }
-  .links { margin: 0 0 10px; font-size: 14px; }
-  .saved {
-    margin: 0 0 14px; padding: 8px 12px; border-radius: 8px; font-size: 14px;
-    background: var(--accent-soft);
-  }
-  .card {
-    background: var(--card); border: 1px solid var(--line); border-radius: 10px;
-    padding: 18px 20px; margin-bottom: 16px;
-  }
+  .hdel:hover { color: var(--ink); background: var(--tint); }
+
+  /* The question. */
+  #question { padding-bottom: 24px; border-bottom: 2px solid var(--ink); }
+  #form-title { font-size: var(--t-l); line-height: 1.3; margin: 0 0 4px; }
   form[hidden] { display: none; }
-  .row { display: flex; flex-wrap: wrap; gap: 10px 22px; align-items: center; margin: 10px 0; }
-  label { color: var(--text); }
+  .row { display: flex; flex-wrap: wrap; gap: 10px 24px; align-items: center; margin: 12px 0; }
+  .row:has(> .field) { align-items: flex-end; }
   .field { display: flex; flex-direction: column; gap: 4px; }
-  .field > span { font-size: 13px; color: var(--muted); }
+  .field > span, .hint, fieldset.field > legend { font-size: var(--t-s); color: var(--ink-2); }
+  fieldset.field { border: 0; margin: 0; padding: 0; min-width: 0; }
+  fieldset.field > legend { padding: 0; margin-bottom: 4px; }
+  .checks { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 20px; min-height: 42px; }
+  .hint { margin: 8px 0; max-width: 75ch; }
+  .row > .hint { margin: 0; }
+  label { color: var(--ink); }
   input[type=text], input[type=number], select, textarea {
-    font: inherit; color: var(--text); background: var(--bg);
-    border: 1px solid var(--line); border-radius: 6px; padding: 7px 10px;
+    font: inherit; color: var(--ink); background: var(--raised);
+    border: 1px solid var(--field); border-radius: 4px; padding: 8px 10px;
   }
-  input[type=text] { width: 260px; }
-  input[type=number] { width: 120px; }
-  textarea {
-    width: 100%; min-height: 170px;
-    font: 13px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace;
+  input[type=text] { width: 300px; max-width: 100%; font-family: var(--mono); font-size: var(--t-m); }
+  input[type=number] { width: 130px; }
+  input[type=checkbox] { accent-color: var(--ink); width: 16px; height: 16px; vertical-align: -2px; }
+  textarea { width: 100%; min-height: 190px; font: var(--t-s)/1.5 var(--mono); }
+  input[aria-invalid="true"] { border-color: var(--fail); }
+  .buttons { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 16px; align-items: center; }
+  .buttons button, .exbuttons button, .waiting button {
+    font: inherit; font-size: var(--t-m); border-radius: 4px; padding: 9px 20px; cursor: pointer;
+    border: 1px solid var(--action);
   }
-  .hint { color: var(--muted); font-size: 13px; }
-  .buttons { display: flex; gap: 10px; margin-top: 14px; align-items: center; }
-  .buttons button {
-    font: inherit; border-radius: 6px; padding: 8px 18px; cursor: pointer;
-    border: 1px solid var(--accent);
+  .primary { background: var(--action); color: var(--action-text); font-weight: 600; }
+  .primary:hover:not(:disabled) { background: var(--action-hover); }
+  .secondary { background: var(--raised); color: var(--ink); border-color: var(--field) !important; }
+  .secondary:hover:not(:disabled) { background: var(--tint); }
+  button:disabled { opacity: 0.5; cursor: default; }
+  .runopts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px; margin-top: 16px; font-size: var(--t-s); color: var(--ink-2); }
+  .buttons .runopts { margin: 0 0 0 auto; }
+  .runopts input[type=number] { width: 80px; padding: 4px 8px; }
+  #status:empty { display: none; }
+
+  /* The answer: the call, its quality bars, then the evidence. */
+  #result { padding-top: 24px; }
+  .answer { position: relative; }
+  .ahead { font-size: var(--t-l); line-height: 1.3; margin: 0 0 16px; overflow-wrap: anywhere; }
+  .ahead .q { font-family: var(--mono); font-size: var(--t-l); }
+  .ahead .qd { font-weight: 400; font-size: var(--t-m); color: var(--ink-2); font-family: var(--sans); }
+  .b-A { color: var(--base-a); } .b-C { color: var(--base-c); } .b-G { color: var(--base-g); } .b-T { color: var(--base-t); }
+  .call { display: grid; grid-template-columns: minmax(200px, auto) minmax(0, 62ch); gap: 8px 40px; align-items: start; }
+  .callvalue { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 12px; }
+  .clabel { font-size: var(--t-xl); color: var(--ink-2); }
+  .cnum { font-size: var(--t-call); line-height: 1.05; font-weight: 300; letter-spacing: -0.02em; white-space: nowrap; }
+  .ctext { margin: 6px 0 4px; font-size: var(--t-l); text-wrap: pretty; }
+  .cdetail { margin: 0; font-size: var(--t-s); color: var(--ink-2); }
+  .ramp { display: flex; align-items: center; gap: 8px; margin-top: 10px; font-size: var(--t-xs); color: var(--ink-2); }
+  .ramp .scale { position: relative; width: 200px; height: 6px; background: var(--panel); border: 1px solid var(--rule); }
+  .ramp .fill { position: absolute; inset: 0 auto 0 0; background: var(--qbar); }
+  .ramp .mark { position: absolute; top: -5px; width: 2px; height: 14px; background: var(--ink); }
+  .quality {
+    display: flex; flex-wrap: wrap; gap: 8px 28px; margin: 20px 0 0; padding: 12px 0;
+    border-top: 1px solid var(--rule); border-bottom: 1px solid var(--rule); list-style: none;
   }
-  .primary { background: var(--accent); color: #fff; }
-  .secondary { background: transparent; color: var(--accent); }
-  button:disabled { opacity: .55; cursor: default; }
-  #status { color: var(--muted); font-size: 14px; }
-  h2 { font-size: 16px; margin: 0 0 10px; }
-  h3 { font-size: 14px; margin: 16px 0 8px; color: var(--muted); font-weight: 600; }
-  .error {
-    background: var(--bad-soft); color: var(--bad); border-radius: 8px;
-    padding: 12px 14px; white-space: pre-wrap; font-size: 14px; margin: 0 0 12px;
+  .quality li { display: flex; align-items: stretch; gap: 10px; max-width: 60ch; }
+  .qbar { flex: none; width: 7px; min-height: 36px; background: var(--qbar); transform-origin: bottom; }
+  .qbar.pass { background: var(--pass); }
+  .qbar.fail { background: var(--fail); }
+  .qbar.absent { background: transparent; box-shadow: inset 0 0 0 1.5px var(--qbar); }
+  .qbar.notapplied { background: transparent; box-shadow: inset 0 0 0 1.5px var(--fail); }
+  .quality small { display: block; font-size: var(--t-xs); color: var(--ink-2); }
+  .quality b { font-weight: 600; font-size: var(--t-m); }
+  .quality a { color: inherit; }
+  @media (prefers-reduced-motion: no-preference) {
+    .answer.fresh .qbar { animation: read 700ms var(--ease) both; }
+    .answer.fresh .quality li:nth-child(2) .qbar { animation-delay: 60ms; }
+    .answer.fresh .quality li:nth-child(3) .qbar { animation-delay: 120ms; }
+    .answer.fresh .quality li:nth-child(4) .qbar { animation-delay: 180ms; }
+    .answer.fresh .quality li:nth-child(n+5) .qbar { animation-delay: 240ms; }
   }
-  .tablebox { overflow: auto; max-height: 520px; border: 1px solid var(--line); border-radius: 8px; }
-  .tablebox.record { max-height: none; }
-  table { border-collapse: collapse; width: 100%; font-size: 13px; }
-  th, td { padding: 6px 10px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
-  thead th { position: sticky; top: 0; background: var(--accent-soft); z-index: 1; }
-  td { max-width: 560px; overflow-wrap: anywhere; }
-  td.num { text-align: right; font-variant-numeric: tabular-nums; }
-  details.long summary { cursor: pointer; }
-  details.long[open] summary { color: var(--muted); }
-  tbody th { font-weight: 500; color: var(--muted); white-space: nowrap; }
-  .missing { color: var(--muted); }
-  pre.code {
-    background: var(--code-bg); color: var(--code-text); border-radius: 8px;
-    padding: 14px 16px; overflow: auto; font: 13px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace;
-    margin: 0; max-height: 480px;
+  @keyframes read { from { transform: scaleY(0.2); } to { transform: scaleY(1); } }
+  @media (forced-colors: active) {
+    .qbar, .reading i, .ramp .fill { border: 1px solid CanvasText; }
+    .menubtn.active { text-decoration: underline; }
   }
-  .codehead { display: flex; justify-content: space-between; align-items: center; }
-  .codebuttons { display: flex; gap: 6px; }
+  .stamp {
+    display: inline-block; margin: 0 0 16px; padding: 4px 10px; font-size: var(--t-xs); font-weight: 700;
+    letter-spacing: 0.08em; text-transform: uppercase; border: 2px solid currentColor; border-radius: 3px;
+  }
+  .stamp + .stampnote { margin: -8px 0 16px; font-size: var(--t-s); color: var(--ink-2); }
+  .stamp.stale { color: var(--stale); }
+  .stamp.cancelled, .stamp.codeonly { color: var(--ink-2); }
+  h3 { font-size: var(--t-m); margin: 28px 0 8px; }
+  .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 0 40px; max-width: 1100px; }
   ul, ol { margin: 4px 0 0; padding-left: 22px; }
-  li { margin: 3px 0; }
-  .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 0 28px; }
-  @media (max-width: 760px) { .cols { grid-template-columns: 1fr; } }
-  .applied li::marker { color: var(--ok); }
-  .notapplied li::marker { color: var(--bad); }
-  .source { color: var(--muted); font-size: 13px; }
-  .waiting {
-    display: flex; gap: 20px; align-items: center; padding: 24px 26px;
-    border: 2px solid var(--accent); background: var(--accent-soft);
+  li { margin: 4px 0; }
+  .applied li::marker { color: var(--pass); }
+  .notapplied li::marker { color: var(--fail); }
+  .links { margin: 16px 0 0; font-size: var(--t-s); color: var(--ink-2); }
+  td a, .links a { text-decoration: none; }
+  .links a, .nowrap { white-space: nowrap; }
+  td a:hover, .links a:hover { text-decoration: underline; }
+  .saved { margin: 0 0 12px; font-size: var(--t-s); color: var(--ink-2); }
+  .error {
+    background: var(--bad-soft); color: var(--ink); border: 1px solid var(--fail); border-radius: 4px;
+    padding: 12px 14px; white-space: pre-wrap; font-size: var(--t-s); margin: 0 0 16px;
   }
-  .waiting strong { display: block; font-size: 20px; font-variant-numeric: tabular-nums; }
-  .waiting p { margin: 8px 0 0; font-size: 16px; }
-  .spinner {
-    flex: none; width: 38px; height: 38px; border-radius: 50%;
-    border: 4px solid var(--line); border-top-color: var(--accent);
-    animation: spin 1s linear infinite;
+  .error strong { color: var(--fail); }
+
+  /* Tables: figures in strict columns. */
+  .tablebox { overflow: auto; max-height: 560px; margin-top: 8px; border: 1px solid var(--rule); }
+  .tablebox.record { max-height: none; width: fit-content; max-width: 100%; }
+  .tablebox.narrow { width: fit-content; max-width: 100%; }
+  tr.total th, tr.total td { border-top: 2px solid var(--ink); font-weight: 600; }
+  table { border-collapse: collapse; width: 100%; font-size: var(--t-s); }
+  th, td { padding: 6px 12px; border-bottom: 1px solid var(--rule); text-align: left; vertical-align: top; }
+  thead th {
+    position: sticky; top: 0; z-index: 1; background: var(--panel); font-size: var(--t-s);
+    border-bottom: 2px solid var(--ink); white-space: nowrap;
   }
-  @keyframes spin { to { transform: rotate(360deg); } }
-  @media (prefers-reduced-motion: reduce) { .spinner { animation-duration: 4s; } }
-  .source code { font-size: 12px; }
+  th.num, td.num { text-align: right; }
+  .record td.num { text-align: left; }
+  td { max-width: 560px; overflow-wrap: anywhere; }
+  td.nowrap { white-space: nowrap; overflow-wrap: normal; }
+  tbody th { font-weight: 400; white-space: nowrap; }
+  tbody th code { font-size: var(--t-xs); color: var(--ink-2); margin-left: 8px; }
+  td.pass { color: var(--pass); font-weight: 600; }
+  .missing { color: var(--ink-2); }
+  details.long summary { cursor: pointer; }
+  details.more { margin-top: 12px; }
+  details.more > summary { cursor: pointer; font-size: var(--t-s); color: var(--link); }
+  .count { font-size: var(--t-s); color: var(--ink-2); margin: 16px 0 0; }
+  pre.code {
+    background: var(--code-bg); color: var(--code-text); border: 1px solid var(--code-line);
+    padding: 14px 16px; overflow: auto; font: var(--t-code)/1.55 var(--mono); margin: 0; max-height: 480px;
+    border-radius: 4px;
+  }
+  pre.code::selection, pre.code *::selection { background: #3a5a8c; color: #ffffff; }
+  .codehead { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+  .codebuttons { display: flex; gap: 6px; }
+  .source { color: var(--ink-2); font-size: var(--t-s); }
+  .source code { font-size: var(--t-xs); overflow-wrap: anywhere; }
   pre.printed { max-height: 360px; }
-  .navrow { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; margin-top: 14px; }
-  .navrow nav { margin-top: 0; }
-  .gbopen, .gbbar button, .gbbar a {
-    font: inherit; font-size: 13px; border: 1px solid var(--line); background: transparent;
-    color: var(--text); border-radius: 6px; padding: 4px 10px; cursor: pointer; text-decoration: none;
+
+  /* Waiting: the trace being read. */
+  .waiting { display: flex; gap: 24px; align-items: center; padding: 28px 0; border-bottom: 1px solid var(--rule); }
+  .waiting strong { display: block; font-size: var(--t-xl); font-variant-numeric: tabular-nums; }
+  .waiting p { margin: 6px 0 0; color: var(--ink-2); max-width: 70ch; }
+  .waiting button { margin-top: 14px; font-size: var(--t-s); padding: 6px 16px; }
+  .reading { display: flex; align-items: flex-end; gap: 4px; height: 44px; flex: none; }
+  .reading i { width: 7px; height: 100%; background: var(--qbar); transform-origin: bottom; }
+  @media (prefers-reduced-motion: no-preference) {
+    .reading i { animation: reading 1.4s var(--ease) infinite; }
+    .reading i:nth-child(2) { animation-delay: 0.15s; } .reading i:nth-child(3) { animation-delay: 0.3s; }
+    .reading i:nth-child(4) { animation-delay: 0.45s; } .reading i:nth-child(5) { animation-delay: 0.6s; }
   }
-  .gbopen { margin-left: auto; }
+  @keyframes reading { 0%, 100% { transform: scaleY(0.25); } 40% { transform: scaleY(1); } }
 
   /* Notebook examples. */
-  .nbtitle { margin: 26px 0 2px; }
-  .nbtitle:first-of-type { margin-top: 14px; }
+  .nbtitle { font-size: var(--t-l); margin: 32px 0 2px; }
+  .nbtitle:first-of-type { margin-top: 16px; }
   .examples { list-style: none; padding: 0; margin: 0; }
-  .example { border: 1px solid var(--line); border-radius: 8px; padding: 6px 12px; margin: 0 0 6px; }
+  .example { border-top: 1px solid var(--rule); padding: 8px 0; margin: 0; }
   .exhead { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
   .exbuttons { display: flex; gap: 6px; flex: none; }
-  .exbuttons button {
-    font: inherit; font-size: 13px; border-radius: 6px; padding: 3px 12px; cursor: pointer;
-    border: 1px solid var(--accent);
-  }
-  .exnote { margin: 4px 0 0; font-size: 13px; color: var(--muted); }
+  .exbuttons button { font-size: var(--t-s); padding: 4px 12px; }
+  .exnote { margin: 4px 0 0; font-size: var(--t-s); color: var(--ink-2); }
   .example pre.code { margin-top: 8px; }
   .example pre.code[hidden] { display: none; }
-  .exbuttons button[aria-expanded="true"] { background: var(--accent-soft); }
+  .exbuttons button[aria-expanded="true"] { background: var(--tint); }
 
   /* The gnomAD browser, docked at the bottom of the window. */
   :root { --gb-height: 55vh; }
   #gb {
     position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; height: var(--gb-height);
-    display: flex; flex-direction: column; background: var(--card);
-    border-top: 2px solid var(--accent); box-shadow: 0 -6px 18px rgba(0, 0, 0, .18);
+    display: flex; flex-direction: column; background: var(--stock);
+    border-top: 3px solid var(--ink); box-shadow: 0 -8px 24px rgba(10, 14, 20, 0.2);
   }
   #gb[hidden] { display: none; }
   #gb.min { height: auto; }
   #gb.min iframe, #gb.min .gbgrip { display: none; }
   #gb.full { top: 0; height: auto; }
   #gb.full .gbgrip { display: none; }
-  .gbgrip { height: 7px; margin-top: -4px; cursor: ns-resize; touch-action: none; }
-  .gbbar { display: flex; align-items: center; gap: 8px; padding: 4px 14px 6px; }
+  .gbgrip { height: 8px; margin-top: -5px; cursor: ns-resize; touch-action: none; }
+  .gbbar { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; padding: 4px 16px 8px; }
   .gbbar strong { flex: none; }
+  .gbnote { font-size: var(--t-xs); color: var(--ink-2); }
   .gbtitle {
     flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-    color: var(--muted); font-size: 13px;
+    color: var(--ink-2); font: var(--t-code) var(--mono); cursor: default;
   }
-  #gb iframe { flex: 1; width: 100%; border: 0; border-top: 1px solid var(--line); background: #fff; }
+  #gb iframe { flex: 1; width: 100%; border: 0; border-top: 1px solid var(--rule); background: #fff; }
   #gb.dragging iframe { pointer-events: none; }
   body.gb-docked { padding-bottom: var(--gb-height); }
-  body.gb-docked #history { max-height: calc(100vh - var(--gb-height) - 24px); }
-  body.gb-min { padding-bottom: 48px; }
+  body.gb-docked #history { height: calc(100vh - var(--gb-height)); }
+  body.gb-min #history { height: calc(100vh - 56px); }
+  body.gb-min { padding-bottom: 56px; }
+
+  @media (max-width: 1100px) {
+    .call { grid-template-columns: 1fr; }
+    .brand p { text-align: left; flex-basis: 100%; }
+  }
+  @media (max-width: 980px) {
+    .wrap { padding: 0 20px; }
+    .layout { grid-template-columns: minmax(0, 1fr); }
+    main, #history { grid-column: 1; grid-row: auto; }
+    #history {
+      position: static; height: auto; margin: 0 -20px; padding: 20px 20px 48px;
+      border-right: 0; border-top: 2px solid var(--ink);
+    }
+    .cols { grid-template-columns: 1fr; }
+  }
+  @media (max-width: 560px) {
+    .cnum { font-size: 40px; }
+    header .wrap { position: relative; }
+    .brand { padding-right: 150px; }
+    .brand p { display: none; }
+    .gbopen { position: absolute; top: 14px; right: 20px; margin: 0; }
+    .navrow { display: block; margin-top: 6px; }
+    nav { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin: 0 -20px; padding: 0 12px; }
+    nav::-webkit-scrollbar { display: none; }
+    .buttons .runopts { margin: 0; flex-basis: 100%; }
+    .menubtn { padding: 8px 9px 9px; font-size: var(--t-s); white-space: nowrap; }
+    .menu { position: static; }
+    .menulist, .menulist.right { left: 20px; right: 20px; width: auto; min-width: 0; max-width: none; }
+    input[type=text] { width: 100%; }
+    .field { flex: 1 1 100%; }
+    th, td { padding: 6px 8px; }
+    tbody th { white-space: normal; }
+    tbody th code { display: block; margin: 2px 0 0; }
+  }
 </style>
 </head>
 <body>
+<a class="skip" href="#question">Skip to the question</a>
 <header>
   <div class="wrap">
-    <h1>gnomAD toolbox</h1>
-    <p>Answers are computed by gnomad-toolbox functions on the public gnomAD release
-      tables (gs://gcp-public-data--gnomad) in a local Hail session. Every answer
-      shows the exact code that ran and the filters it did and did not apply.</p>
+    <div class="brand">
+      <h1>gnomAD toolbox</h1>
+      <span class="tag">Unofficial prototype</span>
+      <p>Answers computed by gnomad-toolbox on the public gnomAD release tables, in Hail on
+        this computer.</p>
+    </div>
     <div class="navrow">
       <nav aria-label="Questions">
         <div class="menu">
-          <button type="button" class="menubtn" aria-haspopup="true" aria-expanded="false">Variants</button>
+          <button type="button" class="menubtn" aria-haspopup="true" aria-expanded="false">Variants <svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 4.5 6 8l3.5-3.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
           <div class="menulist" hidden>
             <button type="button" data-tab="variant"><strong>Single variant</strong>
-              <span>Frequencies, filters, grpmax, FAF, ancestry groups, transcripts</span></button>
+              <span>Frequencies, filters, grpmax, FAF, ancestry groups, transcripts</span><svg viewBox="0 0 14 14" aria-hidden="true"><path d="M2.5 7.5l3 3 6-7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
             <button type="button" data-tab="gene"><strong>In a gene</strong>
-              <span>Filter by consequence, LOFTEE, QC, and allele frequency</span></button>
+              <span>Filter by consequence, LOFTEE, QC, and allele frequency</span><svg viewBox="0 0 14 14" aria-hidden="true"><path d="M2.5 7.5l3 3 6-7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
             <button type="button" data-tab="region"><strong>In a region</strong>
-              <span>Filter by consequence, QC, and allele frequency</span></button>
+              <span>Filter by consequence, QC, and allele frequency</span><svg viewBox="0 0 14 14" aria-hidden="true"><path d="M2.5 7.5l3 3 6-7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
           </div>
         </div>
         <div class="menu">
-          <button type="button" class="menubtn" aria-haspopup="true" aria-expanded="false">Frequency</button>
+          <button type="button" class="menubtn" aria-haspopup="true" aria-expanded="false">Frequency <svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 4.5 6 8l3.5-3.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
           <div class="menulist" hidden>
             <button type="button" data-tab="freq_bins"><strong>Counts by frequency bin</strong>
-              <span>AC0, singletons, doubletons, and AF bins in a gene or region</span></button>
+              <span>AC0, singletons, doubletons, and AF bins in a gene or region</span><svg viewBox="0 0 14 14" aria-hidden="true"><path d="M2.5 7.5l3 3 6-7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
             <button type="button" data-tab="age"><strong>Carrier ages</strong>
-              <span>Age distribution of a variant's carriers</span></button>
+              <span>Age distribution of a variant's carriers</span><svg viewBox="0 0 14 14" aria-hidden="true"><path d="M2.5 7.5l3 3 6-7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
           </div>
         </div>
         <div class="menu">
-          <button type="button" class="menubtn" aria-haspopup="true" aria-expanded="false">Constraint</button>
+          <button type="button" class="menubtn" aria-haspopup="true" aria-expanded="false">Constraint <svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 4.5 6 8l3.5-3.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
           <div class="menulist" hidden>
             <button type="button" data-tab="constraint"><strong>Gene metrics</strong>
-              <span>LOEUF, pLI, missense Z, observed/expected</span></button>
+              <span>LOEUF, pLI, missense Z, observed/expected</span><svg viewBox="0 0 14 14" aria-hidden="true"><path d="M2.5 7.5l3 3 6-7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
             <button type="button" data-tab="constraint_plofs"><strong>pLoFs counted in constraint</strong>
-              <span>The observed pLoF variants behind LOEUF</span></button>
+              <span>The observed pLoF variants behind LOEUF</span><svg viewBox="0 0 14 14" aria-hidden="true"><path d="M2.5 7.5l3 3 6-7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
           </div>
         </div>
         <div class="menu">
-          <button type="button" class="menubtn" aria-haspopup="true" aria-expanded="false">pext</button>
+          <button type="button" class="menubtn" aria-haspopup="true" aria-expanded="false">pext <svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 4.5 6 8l3.5-3.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
           <div class="menulist" hidden>
             <button type="button" data-tab="pext"><strong>For a variant</strong>
-              <span>Annotation-level pext, overall and by tissue</span></button>
+              <span>Annotation-level pext, overall and by tissue</span><svg viewBox="0 0 14 14" aria-hidden="true"><path d="M2.5 7.5l3 3 6-7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
             <button type="button" data-tab="pext_region"><strong>Across a gene or region</strong>
-              <span>Base-level pext at each base</span></button>
+              <span>Base-level pext at each base</span><svg viewBox="0 0 14 14" aria-hidden="true"><path d="M2.5 7.5l3 3 6-7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
           </div>
         </div>
         <div class="menu">
-          <button type="button" class="menubtn" aria-haspopup="true" aria-expanded="false">Coverage</button>
+          <button type="button" class="menubtn" aria-haspopup="true" aria-expanded="false">Coverage <svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 4.5 6 8l3.5-3.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
           <div class="menulist" hidden>
             <button type="button" data-tab="coverage"><strong>Read depth</strong>
-              <span>Mean and median depth, samples over 10x, 20x, 30x</span></button>
+              <span>Mean and median depth, samples over 10x, 20x, 30x</span><svg viewBox="0 0 14 14" aria-hidden="true"><path d="M2.5 7.5l3 3 6-7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
             <button type="button" data-tab="allele_number"><strong>Allele number</strong>
-              <span>Alleles called at each base, and the percent of those possible</span></button>
+              <span>Alleles called at each base, and the percent of those possible</span><svg viewBox="0 0 14 14" aria-hidden="true"><path d="M2.5 7.5l3 3 6-7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
           </div>
         </div>
         <button type="button" class="menubtn" data-tab="run">Your code</button>
         <button type="button" class="menubtn" data-tab="examples">Notebook examples</button>
       </nav>
-      <button type="button" id="gb-open" class="gbopen"
+      <button type="button" id="gb-open" class="gbopen" aria-expanded="false"
         title="Show the gnomAD browser in a panel at the bottom of this page; while it is open, it shows the page for each answer">gnomAD browser</button>
     </div>
   </div>
 </header>
 <div class="wrap layout">
-<aside id="history" class="card" aria-label="History">
-  <div class="histhead">
-    <h2>History</h2>
-    <div class="histbuttons">
-      <button type="button" id="copy-all">Copy all code</button>
-      <button type="button" id="download">Download .py</button>
-      <button type="button" id="clear">Clear</button>
-    </div>
-  </div>
-  <p class="hint" id="hist-empty">Each question you ask is listed here with its code;
-    click one to see its answer again. Kept in this browser only.</p>
-  <ol id="hist-list"></ol>
-</aside>
 <main>
-  <div class="card">
+  <section id="question" tabindex="-1" aria-labelledby="form-title">
     <h2 id="form-title"></h2>
     <form id="form-variant" data-kind="variant">
       <div class="row">
         <label class="field"><span>Variant (GRCh38, chrom-pos-ref-alt)</span>
           <input type="text" name="variant" value="1-55051215-G-GA" required></label>
+        <fieldset class="field"><legend>Tables</legend>
+          <div class="checks">
+            <label><input type="checkbox" name="data_types" value="exomes" data-list checked> exomes v4.1.1</label>
+            <label><input type="checkbox" name="data_types" value="genomes" data-list checked> genomes v4.1.1</label>
+            <label><input type="checkbox" name="data_types" value="joint" data-list checked> joint v4.1</label>
+          </div></fieldset>
       </div>
       <div class="row">
-        <span class="hint">Tables:</span>
-        <label><input type="checkbox" name="data_types" value="exomes" data-list checked> exomes v4.1.1</label>
-        <label><input type="checkbox" name="data_types" value="genomes" data-list checked> genomes v4.1.1</label>
-        <label><input type="checkbox" name="data_types" value="joint" data-list checked> joint v4.1</label>
-      </div>
-      <div class="row">
+        <span class="hint">Also show:</span>
         <label><input type="checkbox" name="ancestry"> frequencies by genetic ancestry group</label>
         <label><input type="checkbox" name="transcripts"> per-transcript VEP and LOFTEE</label>
       </div>
@@ -402,11 +553,11 @@
       <div class="row">
         <label class="field"><span>Variant (GRCh38, chrom-pos-ref-alt)</span>
           <input type="text" name="variant" value="1-55051215-G-GA" required></label>
-      </div>
-      <div class="row">
-        <span class="hint">Tables:</span>
-        <label><input type="checkbox" name="data_types" value="exomes" data-list checked> exomes v4.1.1</label>
-        <label><input type="checkbox" name="data_types" value="genomes" data-list checked> genomes v4.1.1</label>
+        <fieldset class="field"><legend>Tables</legend>
+          <div class="checks">
+            <label><input type="checkbox" name="data_types" value="exomes" data-list checked> exomes v4.1.1</label>
+            <label><input type="checkbox" name="data_types" value="genomes" data-list checked> genomes v4.1.1</label>
+          </div></fieldset>
       </div>
       <p class="hint">Ages of the heterozygous and homozygous carriers, in 5-year bins,
         for the samples whose age is known.</p>
@@ -532,22 +683,35 @@ result = ht.select(AF=ht.freq[ht.freq_index_dict["adj"]].AF, filters=ht.filters)
       <div id="examples-list"></div>
     </div>
 
-    <div class="row" style="margin-top:16px">
-      <label class="field"><span>Rows shown per table</span>
-        <input type="number" id="limit" value="50" min="1" max="1000"></label>
-      <label style="align-self:flex-end"><input type="checkbox" id="no_cache"> rerun even if cached</label>
-      <span id="status" role="status" aria-live="polite" style="align-self:flex-end"></span>
+    <div class="runopts">
+      <label>Rows shown per table <input type="number" id="limit" value="50" min="1" max="1000"></label>
+      <label><input type="checkbox" id="no_cache"> rerun even if cached</label>
     </div>
-  </div>
+    <p id="status" class="sr-only" role="status" aria-live="polite"></p>
+  </section>
 
   <div id="result"></div>
 </main>
+<aside id="history" aria-label="History">
+  <div class="histhead">
+    <h2>History</h2>
+    <button type="button" id="clear" class="histclear">Clear</button>
+  </div>
+  <div class="histbuttons">
+    <button type="button" id="copy-all">Copy all code</button>
+    <button type="button" id="download">Download .py</button>
+  </div>
+  <p class="hint" id="hist-empty">Each question you ask is listed here with its code;
+    click one to see its answer again. Kept in this browser only.</p>
+  <ol id="hist-list"></ol>
+</aside>
 </div>
 
 <section id="gb" aria-label="gnomAD browser" hidden>
   <div class="gbgrip" id="gb-grip" title="Drag to resize"></div>
   <div class="gbbar">
     <strong>gnomAD browser</strong>
+    <span class="gbnote">external site, latest v4 release: its numbers can differ from these tables</span>
     <span class="gbtitle" id="gb-title"></span>
     <button type="button" id="gb-min">Minimize</button>
     <button type="button" id="gb-full">Full window</button>
@@ -591,7 +755,7 @@ let busy = false;
 const KIND_NAMES = Object.fromEntries([...document.querySelectorAll("[data-tab]")].map(item => {
   const menu = item.closest(".menu");
   const name = (item.querySelector("strong") || item).textContent;
-  return [item.dataset.tab, menu ? `${menu.querySelector(".menubtn").textContent} › ${name}` : name];
+  return [item.dataset.tab, menu ? `${menu.querySelector(".menubtn").textContent.trim()} › ${name.trim()}` : name.trim()];
 }));
 function selectTab(kind) {
   current = kind;
@@ -604,6 +768,10 @@ function selectTab(kind) {
   }
   document.getElementById("form-title").textContent = KIND_NAMES[kind];
   for (const f of document.querySelectorAll("[data-kind]")) f.hidden = f.dataset.kind !== kind;
+  const runopts = document.querySelector(".runopts");
+  const row = document.querySelector(`form[data-kind="${kind}"] .buttons`);
+  if (row) row.append(runopts);
+  else document.getElementById("status").before(runopts);
   document.getElementById("result").replaceChildren(...(results[kind] ? [results[kind]] : []));
   if (!busy) document.getElementById("status").textContent = "";
 }
@@ -620,9 +788,17 @@ for (const menu of document.querySelectorAll(".menu")) {
   const items = [...list.querySelectorAll("button")];
   const open = () => {
     closeMenus(menu);
+    list.classList.remove("right");
     list.hidden = false;
     button.setAttribute("aria-expanded", "true");
+    // On a phone the list spans the header, just under its own button's row.
+    const phone = getComputedStyle(menu).position === "static";
+    list.style.top = phone ? `${button.offsetTop + button.offsetHeight + 2}px` : "";
+    if (!phone && list.getBoundingClientRect().right > window.innerWidth - 8) list.classList.add("right");
   };
+  list.addEventListener("focusout", (event) => {
+    if (!menu.contains(event.relatedTarget)) closeMenus();
+  });
   button.addEventListener("click", () => (list.hidden ? open() : closeMenus()));
   // While a menu is open, pointing at another menu opens it instead.
   button.addEventListener("pointerenter", () => {
@@ -655,7 +831,15 @@ document.addEventListener("click", (event) => {
   if (!(event.target.closest && event.target.closest(".menu"))) closeMenus();
 });
 document.addEventListener("keydown", (event) => {
-  if (event.key === "Escape") closeMenus();
+  if (event.key !== "Escape") return;
+  if (document.querySelector(".menulist:not([hidden])")) {
+    closeMenus();
+    return;
+  }
+  // Escape steps the browser panel down: full window, then docked, then minimized.
+  const state = browserState();
+  if (state === "full") setBrowserState("docked");
+  else if (state === "docked") setBrowserState("min");
 });
 
 // The request for a form: checkboxes are true/false (or lists, with data-list),
@@ -715,6 +899,25 @@ for (const form of document.querySelectorAll("form")) {
     const codeOnly = event.submitter && event.submitter.value === "code";
     await ask(form.dataset.kind, payloadFor(form, codeOnly), codeOnly);
   });
+  form.addEventListener("keydown", (event) => {
+    if (event.key !== "Enter" || !(event.metaKey || event.ctrlKey)) return;
+    event.preventDefault();
+    form.requestSubmit(form.querySelector("button.primary"));
+  });
+  const markStale = () => {
+    const shown = results[form.dataset.kind];
+    if (!shown || !shown.classList.contains("answer") || shown.classList.contains("cancelled") ||
+      shown.classList.contains("is-stale")) return;
+    shown.classList.add("is-stale");
+    shown.prepend(stamp("stale", "Out of date"),
+      el("p", { class: "stampnote" }, "The question has changed since this answer. Run it again to update it."));
+  };
+  form.addEventListener("input", markStale);
+  form.addEventListener("change", markStale);
+}
+const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+function stamp(kind, text) {
+  return el("p", { class: `stamp ${kind}` }, text);
 }
 
 async function ask(kind, payload, codeOnly) {
@@ -723,50 +926,73 @@ async function ask(kind, payload, codeOnly) {
   buttons.forEach(b => b.disabled = true);
   const status = document.getElementById("status");
   const started = Date.now();
-  const waitTitle = el("strong", {});
+  const controller = new AbortController();
+  status.textContent = codeOnly ? "Building the code." : "Running in Hail.";
+  let timer = null;
   if (!codeOnly) {
     // A large notice in place of the answer, so the wait is expected.
-    const wait = el("div", { class: "card waiting" }, el("div", { class: "spinner" }),
+    const waitTitle = el("strong", {});
+    const cancel = el("button", { type: "button", class: "secondary" }, "Cancel");
+    cancel.addEventListener("click", () => controller.abort());
+    const wait = el("div", { class: "waiting" },
+      el("div", { class: "reading", "aria-hidden": "true" }, el("i"), el("i"), el("i"), el("i"), el("i")),
       el("div", {}, waitTitle,
-        el("p", {}, "The first question after starting also starts Hail, which takes 10-30 s."),
-        el("p", {}, "After that, a variant takes 10-20 s per table and a gene or region up " +
-          "to a minute. Asking the same question again is instant (it comes from the cache).")));
+        el("p", {}, "The first question after starting also starts Hail (10-30 s). After that, " +
+          "a variant takes 10-20 s per table and a gene or region up to a minute; the same " +
+          "question again is instant, from the cache."),
+        cancel));
     results[kind] = wait;
     if (kind === current) {
       document.getElementById("result").replaceChildren(wait);
-      wait.scrollIntoView({ block: "nearest", behavior: "smooth" });
+      wait.scrollIntoView({ block: "nearest", behavior: reducedMotion ? "auto" : "smooth" });
     }
+    const tick = () => (waitTitle.textContent = `Running in Hail… ${Math.round((Date.now() - started) / 1000)} s`);
+    tick();
+    timer = setInterval(tick, 1000);
   }
-  const tick = () => {
-    const text = codeOnly ? "Building the code..." :
-      `Running in Hail... ${Math.round((Date.now() - started) / 1000)} s`;
-    status.textContent = text;
-    waitTitle.textContent = text;
-  };
-  tick();
-  const timer = setInterval(tick, 1000);
   try {
     const res = await fetch(`/api/${kind}`, {
       method: "POST",
       headers: { "Content-Type": "application/json", "X-Toolbox-Token": TOKEN },
       body: JSON.stringify(payload),
+      signal: controller.signal,
     });
     const data = await res.json();
     const entry = { id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
       kind, payload, codeOnly, status: res.status, data, time: Date.now() };
+    entries = entries.filter(x => !sameQuestion(x, entry));
     entries.unshift(entry);
     saveHistory();
-    renderEntry(entry);
-    status.textContent = res.ok && data.ok !== false ? "" : "Failed.";
+    renderEntry(entry).classList.add("fresh");
+    if (!res.ok || data.ok === false) status.textContent = `Failed. ${data.error || ""}`;
+    else if (codeOnly) status.textContent = "Code ready.";
+    else status.textContent = `Answer ready. ${data.summary ? data.summary.text : ""}`;
   } catch (err) {
-    renderEntry({ kind, payload, codeOnly, status: 0, time: Date.now(),
-      data: { error: `Could not reach the server: ${err}` } });
-    status.textContent = "Failed.";
+    if (err.name === "AbortError") {
+      renderCancelled(kind, payload, Math.round((Date.now() - started) / 1000));
+      status.textContent = "Cancelled.";
+    } else {
+      renderEntry({ kind, payload, codeOnly, status: 0, time: Date.now(),
+        data: { error: "Could not reach the gnomad-toolbox server. If you stopped `gnomad-toolbox ui`, " +
+          `start it again and open the address it prints. (${err.message || err})` } });
+      status.textContent = "Failed. Could not reach the server.";
+    }
   } finally {
     clearInterval(timer);
     buttons.forEach(b => b.disabled = false);
     busy = false;
   }
+}
+function renderCancelled(kind, payload, seconds) {
+  const e = { kind, payload, codeOnly: false, status: 0, data: {}, time: Date.now() };
+  const art = el("article", { class: "answer cancelled", "aria-labelledby": "answer-title" },
+    stamp("cancelled", "Cancelled"),
+    el("p", { class: "stampnote" }, `You stopped waiting after ${seconds} s. Hail on this computer ` +
+      "still finishes the run, so the same question asked again after that comes from the " +
+      "cache (unless \"rerun even if cached\" is ticked)."),
+    answerHeading(e));
+  results[kind] = art;
+  if (kind === current) document.getElementById("result").replaceChildren(art);
 }
 
 // History: questions and their code, kept in this browser (localStorage).
@@ -833,6 +1059,14 @@ function describe(e) {
   if (ex) return { kind: "Notebook example", title: ex.title, detail: `${ex.notebookTitle} · ${ex.section}` };
   return { title: firstCodeLine(p.code), detail: "" };
 }
+// The same question: same form, same inputs (cached or not), same mode.
+function questionKey(e) {
+  const { no_cache, ...rest } = e.payload || {};
+  return JSON.stringify([e.kind, Boolean(e.codeOnly), rest]);
+}
+function sameQuestion(a, b) {
+  return questionKey(a) === questionKey(b);
+}
 function outcome(e) {
   if (e.status !== 200 || e.data.ok === false) return "failed";
   if (e.codeOnly) return "code only";
@@ -849,13 +1083,15 @@ function refreshHistory() {
   document.getElementById("hist-list").replaceChildren(...entries.map(e => {
     const { kind, title, detail } = describe(e);
     const result = outcome(e);
+    const name = kind || KIND_NAMES[e.kind].split(" › ").pop();
     const open = el("button", { type: "button", class: "hopen", title: "Show this answer again" },
-      el("span", { class: "hkind" }, kind || KIND_NAMES[e.kind]),
-      el("span", { class: "htitle" }, title),
-      detail ? el("span", { class: "hdetail" }, detail) : null,
-      el("span", { class: "hmeta" }, [when(e.time), result].filter(Boolean).join(" · ")));
+      el("span", { class: "htitle" }, VARIANT_KINDS.includes(e.kind) ? variantTitle(title) : title),
+      el("span", { class: "hmeta" }, [name, detail, when(e.time)].filter(Boolean)
+        .flatMap(bit => [el("span", {}, bit), " "]),
+        result ? el("span", { class: "hstate" }, result) : null));
     open.addEventListener("click", () => openEntry(e));
-    const remove = el("button", { type: "button", class: "hdel", title: "Remove", "aria-label": `Remove ${title}` }, "×");
+    const remove = el("button", { type: "button", class: "hdel", title: "Remove", "aria-label": `Remove ${title}` });
+    remove.innerHTML = CLOSE_ICON;
     remove.addEventListener("click", () => {
       entries = entries.filter(x => x.id !== e.id);
       saveHistory();
@@ -869,6 +1105,16 @@ function refreshHistory() {
   document.getElementById("copy-all").disabled = !withCode;
   document.getElementById("download").disabled = !withCode;
   document.getElementById("clear").disabled = !entries.length;
+}
+// Variant IDs with REF and ALT in the base colours of a sequencing trace.
+const VARIANT_KINDS = ["variant", "age", "pext"];
+const CLOSE_ICON = '<svg class="icon" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 3l6 6M9 3l-6 6" ' +
+  'fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>';
+function variantTitle(text) {
+  const m = /^(.*?[-:_ ]\d+[-:_ ])([ACGTN]+)([-:_ >/])([ACGTN]+)$/i.exec(String(text).trim());
+  if (!m) return String(text);
+  const bases = seq => [...seq].map(b => el("span", { class: `b-${b.toUpperCase()}` }, b));
+  return el("span", {}, m[1], bases(m[2]), m[3], bases(m[4]));
 }
 function openEntry(e) {
   selectTab(e.kind);
@@ -981,23 +1227,24 @@ function flatten(obj, prefix = "", out = {}) {
   }
   return out;
 }
-function cell(v, link) {
+function formatNumber(v) {
+  if (Number.isInteger(v)) return v.toLocaleString("en-US");
+  if (v !== 0 && Math.abs(v) < 1e-4) return v.toExponential(3);
+  if (Math.abs(v) >= 1000) return v.toLocaleString("en-US", { maximumFractionDigits: 1 });
+  return String(Number(v.toPrecision(4)));
+}
+function cell(v, link, key = "") {
   if (v === null || v === undefined) return el("td", { class: "missing", title: "missing" }, "—");
-  if (typeof v === "number") {
-    let text;
-    if (Number.isInteger(v)) text = v.toLocaleString();
-    else if (v !== 0 && Math.abs(v) < 1e-4) text = v.toExponential(3);
-    else {
-      const rounded = Number(v.toPrecision(4));
-      text = Math.abs(rounded) >= 1000 ? rounded.toLocaleString() : String(rounded);
-    }
-    return el("td", { class: "num", title: String(v) }, text);
-  }
+  if (typeof v === "number") return el("td", { class: "num", title: String(v) }, formatNumber(v));
   if (Array.isArray(v)) {
+    if (!v.length && /filters$/.test(key)) {
+      return el("td", { class: "pass", title: "No QC filters: the variant passes" }, "PASS");
+    }
     const scalar = v.every(x => x === null || typeof x !== "object");
     return textCell(v.length === 0 ? "none" : scalar ? v.join(", ") : JSON.stringify(v));
   }
-  return link ? el("td", {}, browserLink(link, String(v))) : textCell(String(v));
+  if (link) return el("td", { class: "nowrap" }, browserLink(link, String(v)));
+  return textCell(String(v));
 }
 // Long values (e.g. a frequency array) are folded so one cell cannot fill the screen.
 function textCell(text) {
@@ -1018,56 +1265,108 @@ function truncNote(t) {
   return t.truncated ? el("p", { class: "hint" },
     `Showing ${t.rows.length} of ${t.n_rows.toLocaleString()} rows; raise "Rows shown per table" to see more.`) : null;
 }
-function verticalTable(columns, rowsByColumn, cls = "tablebox record") {
+const FIELD_LABELS = {
+  AC: "Allele count", AN: "Allele number", AF: "Allele frequency",
+  homozygote_count: "Homozygotes", hemizygote_count: "Hemizygotes", filters: "Filters",
+  exomes_filters: "Exome filters", genomes_filters: "Genome filters",
+  grpmax_AF: "grpmax AF", grpmax_gen_anc: "grpmax group", faf95_grpmax: "grpmax FAF95",
+  faf95_grpmax_gen_anc: "grpmax FAF95 group", most_severe_consequence: "Most severe consequence",
+  rsid: "rsID", cmh_p_value: "CMH p-value", stat_union_p_value: "Stat-union p-value",
+  loeuf: "LOEUF", loeuf_percentile: "LOEUF percentile", pli: "pLI", mis_z: "Missense Z",
+  lof_obs: "pLoF observed", lof_exp: "pLoF expected", lof_oe: "pLoF obs/exp",
+  mis_obs: "Missense observed", mis_exp: "Missense expected", mis_oe: "Missense obs/exp",
+  syn_z: "Synonymous Z", syn_oe: "Synonymous obs/exp", constraint_flags: "Constraint flags",
+  mane_select: "MANE Select", canonical: "Canonical", transcript: "Transcript", gene: "Gene",
+  gene_id: "Gene ID", gene_symbol: "Gene", exp_prop_mean: "pext (mean over tissues)",
+  lof: "LOFTEE", lof_flags: "LOFTEE flags", exome_coverage: "Exome coverage",
+};
+// The fields shown first; the rest fold into "All fields".
+const KEY_FIELDS = {
+  variant: ["AC", "AN", "AF", "homozygote_count", "hemizygote_count", "filters", "exomes_filters",
+    "genomes_filters", "faf95_grpmax", "faf95_grpmax_gen_anc", "grpmax_AF", "grpmax_gen_anc",
+    "most_severe_consequence", "rsid"],
+  pext: ["gene_symbol", "most_severe_consequence", "lof", "lof_flags", "exp_prop_mean"],
+};
+function fieldHead(k) {
+  const label = FIELD_LABELS[k];
+  return el("th", { scope: "row" }, label || k, label ? el("code", {}, k) : null);
+}
+function verticalTable(columns, rowsByColumn, cls = "tablebox record", keyFields = null) {
   const flat = rowsByColumn.map(r => (r ? flatten(r) : {}));
   const keys = keysOf(flat);
-  return el("div", { class: cls }, el("table", {},
+  const table = shown => el("div", { class: cls }, el("table", {},
     el("thead", {}, el("tr", {}, el("th", {}, "Field"), columns.map(c => el("th", {}, c)))),
-    el("tbody", {}, keys.map(k => el("tr", {}, el("th", { scope: "row" }, k),
-      flat.map(r => cell(r[k], linkFor(k, r[k], r))))))));
+    el("tbody", {}, shown.map(k => el("tr", {}, fieldHead(k),
+      flat.map(r => cell(r[k], linkFor(k, r[k], r), k)))))));
+  const first = (keyFields || []).filter(k => keys.includes(k));
+  if (!first.length || first.length === keys.length) return table(keys);
+  return el("div", {}, table(first),
+    el("details", { class: "more" }, el("summary", {}, `All fields (${keys.length})`), table(keys)));
 }
 function wideTable(t) {
   const flat = t.rows.map(r => flatten(r));
   const keys = keysOf(flat);
+  const numeric = k => flat.some(r => typeof r[k] === "number") &&
+    flat.every(r => r[k] === null || r[k] === undefined || typeof r[k] === "number");
   return el("div", { class: "tablebox" }, el("table", {},
-    el("thead", {}, el("tr", {}, keys.map(k => el("th", {}, k)))),
-    el("tbody", {}, flat.map(r => el("tr", {}, keys.map(k => cell(r[k], linkFor(k, r[k], r))))))));
+    el("thead", {}, el("tr", {}, keys.map(k => el("th", { class: numeric(k) ? "num" : "", title: k },
+      FIELD_LABELS[k] || k)))),
+    el("tbody", {}, flat.map(r => el("tr", {}, keys.map(k => cell(r[k], linkFor(k, r[k], r), k)))))));
+}
+function binsView(bins) {
+  const total = bins.reduce((n, b) => n + b.count, 0);
+  const share = n => (total ? `${(100 * n / total).toFixed(1)}%` : "—");
+  return el("div", { class: "tablebox narrow" }, el("table", {},
+    el("thead", {}, el("tr", {}, el("th", {}, "Bin (adj AC and AF)"), el("th", { class: "num" }, "Variants"),
+      el("th", { class: "num" }, "Share"))),
+    el("tbody", {}, bins.map(b => el("tr", {}, el("th", { scope: "row", title: b.bin }, b.label),
+      el("td", { class: "num" }, b.count.toLocaleString("en-US")), el("td", { class: "num" }, share(b.count)))),
+    el("tr", { class: "total" }, el("th", { scope: "row" }, "Total"),
+      el("td", { class: "num" }, total.toLocaleString("en-US")), el("td", { class: "num" }, "100%")))));
 }
 function rowLabel(r, i) {
   if (typeof r.locus !== "string") return `Row ${i + 1}`;
   return Array.isArray(r.alleles) ? `${r.locus} ${r.alleles.join(">")}` : r.locus;
 }
-function tableView(t) {
+function tableView(t, ctx = {}) {
   if (t.n_rows === 0) return emptyNote();
-  if (t.rows.length === 1) return verticalTable(["Value"], [t.rows[0]]);
+  if (t.rows.length === 1) return verticalTable(["Value"], [t.rows[0]], "tablebox record", KEY_FIELDS[ctx.kind]);
   // A few rows with many fields (e.g. ht.head(5) of a release table) read better as columns.
   const many = keysOf(t.rows.map(r => flatten(r))).length > 24 && t.rows.length <= 10;
   const view = many ? verticalTable(t.rows.map(rowLabel), t.rows, "tablebox") : wideTable(t);
-  return el("div", {}, el("p", { class: "hint" }, `${t.n_rows.toLocaleString()} rows`), view, truncNote(t));
+  return el("div", {}, el("p", { class: "count" }, `${t.n_rows.toLocaleString("en-US")} rows`), view, truncNote(t));
 }
-function answerView(ans) {
-  if (isTable(ans)) return tableView(ans);
+function answerView(ans, ctx = {}) {
+  if (ctx.summary && Array.isArray(ctx.summary.bins)) return binsView(ctx.summary.bins);
+  if (isTable(ans)) return tableView(ans, ctx);
+  const named = k => (ctx.versions && ctx.versions[k] ? `${k} v${ctx.versions[k]}` : k);
   if (ans && typeof ans === "object" && !Array.isArray(ans)) {
     const parts = Object.entries(ans);
     if (parts.length && parts.every(([, v]) => isTable(v))) {
       if (parts.every(([, v]) => v.rows.length <= 1)) {
-        const names = parts.map(([k, v]) => (v.n_rows === 0 ? `${k} (not found)` : k));
-        return verticalTable(names, parts.map(([, v]) => v.rows[0]));
+        const names = parts.map(([k, v]) => (v.n_rows === 0 ? `${named(k)} (not found)` : named(k)));
+        return verticalTable(names, parts.map(([, v]) => v.rows[0]), "tablebox record", KEY_FIELDS[ctx.kind]);
       }
-      return el("div", {}, parts.map(([k, v]) => el("div", {}, el("h3", {}, k), tableView(v))));
+      return el("div", {}, parts.map(([k, v]) => el("div", {}, el("h3", {}, named(k)), tableView(v, ctx))));
     }
     // A mix, e.g. a summary and the rows it summarizes.
     if (parts.some(([, v]) => isTable(v))) {
-      return el("div", {}, parts.map(([k, v]) => el("div", {}, el("h3", {}, k), answerView(v))));
+      return el("div", {}, parts.map(([k, v]) => el("div", {}, el("h3", {}, k), answerView(v, { kind: ctx.kind }))));
     }
     // Values by name, e.g. variant counts by frequency bin.
     if (parts.length) return verticalTable(["Value"], [ans]);
   }
   return el("pre", { class: "code" }, JSON.stringify(ans, null, 2));
 }
+// Keep variant IDs such as chr1-55051215-G-GA on one line in running text.
+const VARIANT_ID = /((?:chr)?(?:[1-9]|1\d|2[0-2]|X|Y|M)[-:]\d+[-:][ACGTN]+[-:][ACGTN]+)/i;
+function keepIds(text) {
+  return String(text).split(VARIANT_ID).map((part, i) => (i % 2 ? el("span", { class: "nowrap" }, part) : part));
+}
 function list(title, items, cls) {
   if (!items || !items.length) return null;
-  return el("div", {}, el("h3", {}, title), el("ul", { class: cls || "" }, items.map(i => el("li", {}, i))));
+  return el("div", {}, el("h3", {}, title),
+    el("ul", { class: cls || "" }, items.map(i => el("li", {}, keepIds(i)))));
 }
 function codeView(code, title, kind) {
   const copy = el("button", { type: "button" }, "Copy");
@@ -1113,52 +1412,114 @@ function notesView(notes) {
       (n.does_not_apply || []).length ? el("ul", { class: "notapplied" }, n.does_not_apply.map(a => el("li", {}, `does not apply: ${a}`))) : null))));
 }
 
+function answerHeading(e) {
+  const info = describe(e);
+  return el("h2", { class: "ahead", id: "answer-title", tabindex: "-1" },
+    el("span", { class: "q" }, VARIANT_KINDS.includes(e.kind) ? variantTitle(info.title) : info.title), " ",
+    el("span", { class: "qd" }, [info.kind || KIND_NAMES[e.kind], info.detail].filter(Boolean).join(" · ")));
+}
+function rampView(af) {
+  const at = af > 0 ? Math.min(Math.max((Math.log10(af) + 6) / 6, 0), 1) : 0;
+  const fill = el("span", { class: "fill" });
+  const mark = el("span", { class: "mark" });
+  fill.style.width = `${at * 100}%`;
+  mark.style.left = `calc(${at * 100}% - 1px)`;
+  return el("div", { class: "ramp", "aria-hidden": "true", title: "Allele frequency on a log scale" },
+    "AF 10⁻⁶", el("span", { class: "scale" }, fill, mark), "1");
+}
+function callView(s) {
+  return el("div", { class: "call" },
+    el("div", {}, el("div", { class: "callvalue", "aria-hidden": "true" },
+      el("span", { class: "clabel" }, s.label), el("span", { class: "cnum" }, s.value)),
+    typeof s.af === "number" ? rampView(s.af) : null),
+    el("div", {}, el("p", { class: "ctext" }, keepIds(s.text)), s.detail ? el("p", { class: "cdetail" }, s.detail) : null));
+}
+function qualityItem(cls, label, value) {
+  return el("li", {}, el("span", { class: `qbar ${cls}`, "aria-hidden": "true" }),
+    el("span", {}, el("small", {}, label), el("b", {}, value)));
+}
+function qualityView(data) {
+  const s = data.summary || {};
+  const items = [];
+  if (s.data) items.push(qualityItem("", "Data", s.data));
+  for (const q of s.qc || []) {
+    const value = q.status === "fail" ? `Fails QC: ${q.filters}` :
+      q.status === "absent" ? "Not in this table" : q.filters;
+    items.push(qualityItem(q.status, q.data_type.replace(/^./, c => c.toUpperCase()), value));
+  }
+  // What was not filtered, named in the strip ("No PASS filter: ..." becomes "No PASS filter").
+  const notApplied = (data.filters_not_applied || []).map(f => f.split(": ")[0].replace(/\.$/, ""));
+  if (notApplied.length) {
+    items.push(qualityItem("notapplied", el("span", {}, "Not applied (",
+      el("a", { href: "#notapplied" }, "details below"), ")"), notApplied.join(" · ")));
+  }
+  return items.length ? el("ul", { class: "quality", "aria-label": "Data and QC" }, items) : null;
+}
+function filtersView(data) {
+  const notApplied = list("Filters not applied", data.filters_not_applied, "notapplied");
+  if (notApplied) notApplied.id = "notapplied";
+  const cols = el("div", { class: "cols" }, list("Filters applied", data.filters_applied, "applied"), notApplied);
+  return cols.childElementCount ? cols : null;
+}
 function renderEntry(e, saved = false) {
   const { kind, data, status, codeOnly, payload } = e;
-  const card = el("div", { class: "card" });
-  results[kind] = card;
+  const art = el("article", { class: "answer", "aria-labelledby": "answer-title" });
+  results[kind] = art;
   if (e.id) {
     activeId = e.id;
     refreshHistory();
   }
-  if (kind === current) document.getElementById("result").replaceChildren(card);
+  if (kind === current) document.getElementById("result").replaceChildren(art);
   if (saved) {
-    card.append(el("p", { class: "saved" },
+    art.append(el("p", { class: "saved" },
       `Saved answer from ${when(e.time)}. The form is filled in; run it again for a fresh result.`));
   }
-  if (status !== 200 || data.ok === false) {
-    card.append(el("div", { class: "error" }, data.error || `Request failed (${status}).`));
+  if (codeOnly && status === 200) {
+    art.append(stamp("codeonly", "Code only, not run"),
+      el("p", { class: "stampnote" }, "The code this question runs. Run it here with the button above, " +
+        "or as-is in any Hail session that can read the bucket."));
   }
-  if (status !== 200) return;
+  art.append(answerHeading(e));
+  if (status !== 200 || data.ok === false) {
+    const why = status === 403 ? "This page's token no longer matches the server, which happens when " +
+      "`gnomad-toolbox ui` restarts. Open the address it printed (it has the new token)." :
+      data.error || `Request failed (${status}).`;
+    art.append(el("div", { class: "error" }, el("strong", {}, "Failed. "), why));
+  }
+  if (status !== 200) return art;
   const pages = data.ok === false ? [] : browserPages(kind, payload, data);
-  const links = browserLinks(pages);
   // An open browser panel follows the answer on screen.
   if (kind === current) followBrowser(pages.length ? `${BROWSER}/${pages[0].path}?dataset=gnomad_r4` : null);
+  const code = data.code ? codeView(data.code, data.ok === false ? "Code (failed; see the error above)" :
+    `${codeOnly ? "Code" : "Code that ran"} (runs as-is in any Hail session that can read the bucket)`, kind) : null;
+  if (codeOnly) art.append(...[code].filter(Boolean));
+  if (!codeOnly && data.ok) {
+    if (data.summary) art.append(callView(data.summary));
+    const strip = qualityView(data);
+    if (strip) art.append(strip);
+  }
+  const links = browserLinks(pages);
+  if (links) art.append(links);
+  // The table comes right under the quality strip; the strip already counts the filters.
   if (!codeOnly && data.ok) {
     const result = "answer" in data ? data.answer : data.result;
-    card.append(...[el("h2", {}, "Answer"), links, answerView(result)].filter(Boolean));
+    art.append(el("h3", {}, data.summary ? "Details" : "Answer"),
+      answerView(result, { kind, versions: (data.source || {}).versions, summary: data.summary }));
     if (data.stdout && data.stdout.trim()) {
-      card.append(el("h3", {}, "Printed output"), el("pre", { class: "code printed" }, data.stdout.trimEnd()));
+      art.append(el("h3", {}, "Printed output"), el("pre", { class: "code printed" }, data.stdout.trimEnd()));
     }
-  } else if (links) {
-    card.append(links);
   }
-  const filters = el("div", { class: "cols" },
-    list("Filters applied", data.filters_applied, "applied"),
-    list("Filters not applied", data.filters_not_applied, "notapplied"));
-  if (filters.childElementCount) card.append(filters);
+  const filters = filtersView(data);
+  if (filters) art.append(filters);
   const caveats = list("Caveats", data.caveats);
-  if (caveats) card.append(caveats);
-  if (data.code) {
-    const title = data.ok === false ? "Code (failed; see the error above)" :
-      `${codeOnly ? "Code" : "Code that ran"} (runs as-is in any Hail session that can read the bucket)`;
-    card.append(codeView(data.code, title, kind));
-  }
+  if (caveats) art.append(caveats);
+  if (code && !codeOnly) art.append(code);
   if (data.steps && data.steps.length) {
-    card.append(el("h3", {}, "What the code does"), el("ol", {}, data.steps.map(s => el("li", {}, s))));
+    art.append(el("h3", {}, "What the code does"), el("ol", {}, data.steps.map(s => el("li", {}, s))));
   }
-  if (!data.steps) { const notes = notesView(data.toolbox_functions); if (notes) card.append(notes); }
-  if (!codeOnly) { const src = sourceView(data); if (src) card.append(src); }
+  if (!data.steps) { const notes = notesView(data.toolbox_functions); if (notes) art.append(notes); }
+  if (!codeOnly) { const src = sourceView(data); if (src) art.append(src); }
+  return art;
 }
 
 // Notebook examples: Run fills in Your code and runs it; the history names the example.
@@ -1172,7 +1533,7 @@ function exampleView(ex) {
   const open = el("button", { type: "button", class: "secondary", title: "Copy the code to Your code to change it" },
     "Open in Your code");
   open.addEventListener("click", () => openExample(ex).elements.code.focus());
-  const run = el("button", { type: "button", class: "primary exrun" }, "Run");
+  const run = el("button", { type: "button", class: "secondary exrun" }, "Run");
   run.addEventListener("click", () => {
     if (busy) return;
     const form = openExample(ex);
@@ -1211,6 +1572,7 @@ function setBrowserState(state) {
   document.body.classList.toggle("gb-min", state === "min");
   document.getElementById("gb-min").textContent = state === "min" ? "Restore" : "Minimize";
   document.getElementById("gb-full").textContent = state === "full" ? "Dock" : "Full window";
+  document.getElementById("gb-open").setAttribute("aria-expanded", String(state === "docked" || state === "full"));
 }
 function browserState() {
   if (gb.hidden) return "closed";
@@ -1245,7 +1607,10 @@ document.getElementById("gb-min").addEventListener("click", () =>
   setBrowserState(browserState() === "min" ? "docked" : "min"));
 document.getElementById("gb-full").addEventListener("click", () =>
   setBrowserState(browserState() === "full" ? "docked" : "full"));
-document.getElementById("gb-close").addEventListener("click", () => setBrowserState("closed"));
+document.getElementById("gb-close").addEventListener("click", () => {
+  setBrowserState("closed");
+  document.getElementById("gb-open").focus();
+});
 document.getElementById("gb-title").addEventListener("click", () => {
   if (browserState() === "min") setBrowserState("docked");
 });

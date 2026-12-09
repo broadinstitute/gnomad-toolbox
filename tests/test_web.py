@@ -219,7 +219,7 @@ def test_page_has_token_and_nonce(server) -> None:
     assert f'<script nonce="{nonce}">' in html
     assert f'const TOKEN = "{TOKEN}";' in html
     assert "__TOKEN__" not in html and "__NONCE__" not in html
-    assert "also starts Hail, which takes 10-30 s" in html
+    assert "also starts Hail (10-30 s)" in html
     assert 'id="hist-list"' in html and "localStorage" in html
     assert 'const BROWSER = "https://gnomad.broadinstitute.org";' in html
     assert "frame-ancestors 'none'" in csp

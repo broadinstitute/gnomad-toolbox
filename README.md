@@ -372,14 +372,18 @@ gnomad-toolbox run my_query.py                        # your own toolbox code
 gnomad-toolbox datasets                               # versions, groups, setup, limits
 ```
 
+Each recipe answer starts with a one-sentence summary (the MCP tools return it as
+`summary`), then the answer, the exact code, and the filters applied and not applied.
+
 With the image, use `podman run --rm -v gnomad-toolbox-cache:/cache gnomad-toolbox` in
 place of `gnomad-toolbox`.
 
 ### Use it in a browser
 
 A local web page has a form for each common question, grouped in menus, and a box for
-your own toolbox code. It shows each answer as a table with the code, the steps, and
-the filters applied and not applied.
+your own toolbox code. Each answer leads with a one-sentence summary and its main
+number, with bars for the data type, each table's QC status, and the filters not
+applied, then the full table, the filters applied and not applied, and the code.
 
 | Menu | Questions |
 |------|-----------|
@@ -407,6 +411,8 @@ docker/open-ui.sh          # image: starts it in Podman and opens the page
   `CONTAINER_TOOL=docker PORT=9000 docker/open-ui.sh`.
 - Each question keeps its last answer. "Show code only" prints the code without
   running it, and "Edit in Your code" copies a recipe's code to Your code to change it.
+  Changing the question marks the answer shown as out of date, and a running question
+  can be cancelled.
 - The History panel lists every question with its code; click one to see its answer
   again with the form filled in. "Copy all code" and "Download .py" collect the code
   of every question in one file. History is kept in your browser only.
