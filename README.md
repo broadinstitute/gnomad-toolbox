@@ -377,9 +377,21 @@ place of `gnomad-toolbox`.
 
 ### Use it in a browser
 
-A local web page has forms for the variant, gene, and constraint lookups, and a box for
+A local web page has a form for each common question, grouped in menus, and a box for
 your own toolbox code. It shows each answer as a table with the code, the steps, and
 the filters applied and not applied.
+
+| Menu | Questions |
+|------|-----------|
+| Variants | Single variant; variants in a gene; variants in a region (up to 1 Mb) |
+| Frequency | Variant counts by frequency bin in a gene or region; carrier ages of a variant |
+| Constraint | Gene metrics (LOEUF, pLI, missense Z); the pLoF variants constraint counts |
+| pext | Annotation-level pext of a variant; base-level pext across a gene or region |
+| Coverage | Read depth, or allele number and percent of possible alleles, across a gene or region |
+
+Regions are GRCh38 and include both ends, as on the gnomAD browser
+(`1-55039447-55064852`); the code passes Hail an interval one base longer, since Hail
+intervals exclude their end.
 
 ```commandline
 gnomad-toolbox ui          # local install: starts the server and opens the page
@@ -393,19 +405,21 @@ docker/open-ui.sh          # image: starts it in Podman and opens the page
 - With the image, rebuild after pulling changes (`podman build -t gnomad-toolbox .`).
   Stop it with `podman stop gnomad-toolbox-ui`. For another tool or port:
   `CONTAINER_TOOL=docker PORT=9000 docker/open-ui.sh`.
-- Each tab keeps its last answer. "Show code only" prints the code without running it,
-  and "Edit in Your code" copies a recipe's code to the code tab to change it.
+- Each question keeps its last answer. "Show code only" prints the code without
+  running it, and "Edit in Your code" copies a recipe's code to Your code to change it.
 - The History panel lists every question with its code; click one to see its answer
   again with the form filled in. "Copy all code" and "Download .py" collect the code
   of every question in one file. History is kept in your browser only.
-- The Notebook examples tab has every example from the toolbox's notebooks, ready to
+- Notebook examples has every example from the toolbox's notebooks, ready to
   run: "Run" opens one in Your code and runs it, and "Code" shows it first. What the
   code prints (such as `ht.describe()`) is shown below the answer.
 - Variants, genes, transcripts, and loci in answers link to their gnomAD browser
   pages (v4). A click shows the page in a panel at the bottom of this page, which you
   can minimize, resize by dragging its top edge, expand to the full window, or close
-  (Cmd- or Ctrl-click opens a new tab instead). The answers themselves come from the
-  toolbox, not the browser.
+  (Cmd- or Ctrl-click opens a new tab instead). Each answer also links to the page it
+  is about: the variants, genes, and regions named in the toolbox calls of its code. While the
+  panel is open, it moves to that page with each answer. The answers themselves come
+  from the toolbox, not the browser.
 
 ### Use the tools from Claude or another MCP client
 
@@ -439,7 +453,9 @@ the cache once the first run finishes.
 
 The MCP server's tools:
 
-- **Recipes:** `lookup_variant`, `gene_variants`, `gene_constraint`.
+- **Recipes:** `lookup_variant`, `gene_variants`, `gene_constraint`. (The web page's
+  other questions are recipes too, in `assistant/recipes.py`, but are not MCP tools
+  yet; an assistant can run the same code with `run_toolbox_code`.)
 - **Your own code:** `run_toolbox_code`.
 - **Reference:** `list_toolbox_functions`, `explain_field`, `describe_datasets`.
 

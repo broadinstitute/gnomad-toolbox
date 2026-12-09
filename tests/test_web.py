@@ -37,14 +37,38 @@ def no_hail(monkeypatch):
         ("/api/variant", {"variant": "1-55051215-G-GA", "code_only": True}),
         ("/api/gene", {"gene": "PCSK9", "plof": True, "code_only": True}),
         ("/api/constraint", {"gene": "PCSK9", "code_only": True}),
+        ("/api/region", {"region": "1-55039447-55064852", "code_only": True}),
+        ("/api/constraint_plofs", {"gene": "PCSK9", "code_only": True}),
+        ("/api/age", {"variant": "1-55051215-G-GA", "code_only": True}),
+        ("/api/freq_bins", {"where": "PCSK9", "code_only": True}),
+        ("/api/pext", {"variant": "1-55039870-G-A", "code_only": True}),
+        ("/api/pext_region", {"where": "1-55039447-55064852", "code_only": True}),
+        ("/api/coverage", {"where": "PCSK9", "code_only": True}),
+        ("/api/allele_number", {"where": "PCSK9", "code_only": True}),
     ],
 )
 def test_code_only_does_not_run(no_hail, path, payload) -> None:
-    """`code_only` returns the code and filters without starting Hail."""
+    """`code_only` returns the code, filters, and browser pages without Hail."""
     status, data = web.handle_api(path, payload)
     assert status == 200
     assert "gnomad_toolbox" in data["code"]
     assert data["steps"] and "filters_applied" in data
+    assert data["browser_pages"]
+
+
+def test_recipe_browser_pages(no_hail) -> None:
+    """Recipe answers link the variant, gene, or region they are about."""
+    cases = [
+        ("/api/variant", {"variant": "chr1:55051215:G:GA"}, "variant/1-55051215-G-GA"),
+        ("/api/gene", {"gene": "PCSK9", "lof_hc": True}, "gene/PCSK9"),
+        ("/api/region", {"region": "1-100-200"}, "region/1-100-200"),
+        ("/api/coverage", {"where": "X-5-5"}, "region/X-5-5"),
+        ("/api/pext", {"variant": "1-55039870-G-A"}, "variant/1-55039870-G-A"),
+    ]
+    for path, payload, page in cases:
+        status, data = web.handle_api(path, {**payload, "code_only": True})
+        assert status == 200
+        assert [p["path"] for p in data["browser_pages"]] == [page]
 
 
 @pytest.mark.parametrize(
@@ -60,6 +84,19 @@ def test_code_only_does_not_run(no_hail, path, payload) -> None:
         ("/api/constraint", {"gene": "bad gene!"}, "not a gene symbol"),
         ("/api/constraint", {"gene": "PCSK9", "limit": 0}, "limit"),
         ("/api/constraint", {"gene": "PCSK9", "limit": True}, "limit"),
+        ("/api/region", {"region": "PCSK9"}, "not a region"),
+        ("/api/region", {"region": "1-1-2000000"}, "limited to"),
+        ("/api/region", {"region": "1-200-100"}, "start"),
+        ("/api/freq_bins", {"where": "PCSK9", "af_cutoffs": "0.01"}, "list of numbers"),
+        ("/api/freq_bins", {"where": "PCSK9", "af_cutoffs": [2]}, "between 0 and 1"),
+        ("/api/freq_bins", {"where": "bad gene!"}, "gene symbol or a region"),
+        ("/api/age", {"variant": "1-1-A-T", "data_types": ["joint"]}, "exomes"),
+        (
+            "/api/coverage",
+            {"where": "PCSK9", "data_type": "joint"},
+            "exomes or genomes",
+        ),
+        ("/api/pext", {"variant": "1-1-A-T", "tissues": 1}, "true or false"),
         ("/api/run", {"code": "  "}, "result"),
         ("/api/run", {"code": 1}, "result"),
     ],
@@ -90,6 +127,51 @@ def test_run_and_recipe_options(monkeypatch) -> None:
     web.handle_api("/api/constraint", {"gene": "PCSK9"})
     assert calls[0] == ("result = 1", {"limit": 5, "use_cache": False})
     assert calls[1][1] == {"limit": 50, "use_cache": True}
+
+
+@pytest.mark.parametrize(
+    "code,paths",
+    [
+        (
+            'ht = get_single_variant("1-55051215-G-GA", data_type="exomes")',
+            ["variant/1-55051215-G-GA"],
+        ),
+        (
+            "get_pext_for_variant(contig='chrM', position=8602, ref='t', alt='c')",
+            ["variant/M-8602-T-C"],
+        ),
+        (
+            # Keyword arguments passed through **kwargs, and a name holding a literal.
+            "g = 'drd2'\nx = filter_by_gene_symbol(g)\n"
+            "y = get_single_variant_ancestry_callstats(gen_ancs='AFR', "
+            "contig='chr22', position=15528692, ref='C', alt='G')",
+            ["variant/22-15528692-C-G", "gene/DRD2"],
+        ),
+        (
+            'filter_by_intervals(["chrX:100-200", "chr11:5-6"], padding_bp=10)',
+            ["region/X-100-199", "region/11-5-5"],
+        ),
+        ("get_gene_constraint('CHRNA7')", ["gene/CHRNA7"]),
+        # Not literals, not toolbox calls, a symbol that is not a gene, or no code.
+        ("v = input()\nget_single_variant(v)", []),
+        ("print('chr1-55051215-G-GA')", []),
+        ("filter_by_gene_symbol('../x?y=1')", []),
+        ("get_gnomad_release(data_type='exomes', version='4.1.1')", []),
+        ("result = ((", []),
+    ],
+)
+def test_browser_pages_from_code(code, paths) -> None:
+    """The browser pages of a code run come from literal toolbox arguments."""
+    assert [p["path"] for p in web.browser_pages(code)] == paths
+
+
+def test_run_returns_browser_pages(monkeypatch) -> None:
+    """A code run's response lists the browser pages its code asks about."""
+    monkeypatch.setattr(web, "run_code", lambda code, **kw: {"ok": True})
+    code = "result = get_gene_constraint('PCSK9')"
+    status, out = web.handle_api("/api/run", {"code": code})
+    assert status == 200
+    assert out["browser_pages"] == [{"path": "gene/PCSK9", "label": "gene PCSK9"}]
 
 
 @pytest.fixture

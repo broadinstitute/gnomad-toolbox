@@ -6,12 +6,15 @@ Jupyter does), and the API only accepts JSON requests that carry the token and a
 local ``Host`` header, so other websites open in the browser cannot run code.
 """
 
+import ast
 import contextlib
 import errno
 import hmac
 import html
+import inspect
 import json
 import os
+import re
 import secrets
 import tempfile
 import webbrowser
@@ -19,16 +22,27 @@ from dataclasses import asdict
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import Any, Callable, Dict, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 from urllib.parse import parse_qs, urlparse
 
 from gnomad_toolbox.assistant.examples import notebook_examples
+from gnomad_toolbox.assistant.functions import public_functions
 from gnomad_toolbox.assistant.recipes import (
     DATA_TYPES,
+    GENE_RE,
+    VARIANT_RE,
+    age_distribution,
     answer,
+    constraint_plofs,
+    freq_bin_counts,
     gene_constraint,
     gene_variants,
     lookup_variant,
+    region_allele_number,
+    region_coverage,
+    region_pext,
+    region_variants,
+    variant_pext,
 )
 from gnomad_toolbox.assistant.runner import run_code
 
@@ -43,6 +57,7 @@ MAX_BODY = 1_000_000
 CONTROL_CHARS = str.maketrans(
     {c: f"\\x{c:02x}" for c in [*range(0x20), *range(0x7F, 0xA0)]}
 )
+INTERVAL_RE = re.compile(r"(?:chr)?([1-9]|1[0-9]|2[0-2]|X|Y|MT|M):(\d+)-(\d+)", re.I)
 REDIRECT_PAGE = """<!doctype html>
 <meta charset="utf-8">
 <meta http-equiv="refresh" content="0; url={url}">
@@ -108,11 +123,13 @@ def _recipe_response(build: Callable[[], Any], payload: Dict[str, Any]):
     :return: Recipe dict or answer dict.
     """
     recipe = build()
+    pages = browser_pages(recipe.code)
     if _flag(payload, "code_only"):
-        return asdict(recipe)
-    return answer(
+        return {**asdict(recipe), "browser_pages": pages}
+    out = answer(
         recipe, limit=_limit(payload), use_cache=not _flag(payload, "no_cache")
     )
+    return {**out, "browser_pages": pages}
 
 
 def _variant(payload: Dict[str, Any]) -> Dict[str, Any]:
@@ -122,15 +139,10 @@ def _variant(payload: Dict[str, Any]) -> Dict[str, Any]:
     :param payload: Request JSON.
     :return: Response.
     """
-    data_types = payload.get("data_types", list(DATA_TYPES))
-    if not isinstance(data_types, list) or not all(
-        isinstance(d, str) for d in data_types
-    ):
-        raise ValueError("data_types must be a list of names")
     return _recipe_response(
         lambda: lookup_variant(
             str(payload.get("variant", "")),
-            data_types=data_types,
+            data_types=_data_types(payload, DATA_TYPES),
             ancestry=_flag(payload, "ancestry"),
             transcripts=_flag(payload, "transcripts"),
         ),
@@ -145,9 +157,6 @@ def _gene(payload: Dict[str, Any]) -> Dict[str, Any]:
     :param payload: Request JSON.
     :return: Response.
     """
-    data_type = payload.get("data_type", "exomes")
-    if data_type not in ("exomes", "genomes"):
-        raise ValueError("data_type must be exomes or genomes")
     return _recipe_response(
         lambda: gene_variants(
             str(payload.get("gene", "")),
@@ -159,7 +168,7 @@ def _gene(payload: Dict[str, Any]) -> Dict[str, Any]:
             mane_select_only=_flag(payload, "mane_select_only"),
             max_af=_max_af(payload),
             pass_only=_flag(payload, "pass_only", True),
-            data_type=data_type,
+            data_type=_data_type(payload),
         ),
         payload,
     )
@@ -177,25 +186,305 @@ def _constraint(payload: Dict[str, Any]) -> Dict[str, Any]:
     )
 
 
+def _data_type(payload: Dict[str, Any]) -> str:
+    """
+    Read the data type, exomes or genomes (default exomes).
+
+    :param payload: Request JSON.
+    :return: Data type.
+    :raises ValueError: If it is neither.
+    """
+    data_type = payload.get("data_type", "exomes")
+    if data_type not in ("exomes", "genomes"):
+        raise ValueError("data_type must be exomes or genomes")
+    return data_type
+
+
+def _data_types(payload: Dict[str, Any], default: Sequence[str]) -> List[str]:
+    """
+    Read a list of data types.
+
+    :param payload: Request JSON.
+    :param default: Value when the field is missing.
+    :return: Data types.
+    :raises ValueError: If it is not a list of names.
+    """
+    data_types = payload.get("data_types", list(default))
+    if not isinstance(data_types, list) or not all(
+        isinstance(d, str) for d in data_types
+    ):
+        raise ValueError("data_types must be a list of names")
+    return data_types
+
+
+def _af_cutoffs(payload: Dict[str, Any]) -> List[float]:
+    """
+    Read the allele frequency bin edges.
+
+    :param payload: Request JSON.
+    :return: Edges.
+    :raises ValueError: If they are not a list of numbers.
+    """
+    cutoffs = payload.get("af_cutoffs", [0.0001, 0.001, 0.01])
+    if not isinstance(cutoffs, list) or not all(
+        isinstance(c, (int, float)) and not isinstance(c, bool) for c in cutoffs
+    ):
+        raise ValueError("af_cutoffs must be a list of numbers")
+    return [float(c) for c in cutoffs]
+
+
+def _region(payload: Dict[str, Any]) -> Dict[str, Any]:
+    """
+    Handle a region's variant list.
+
+    :param payload: Request JSON.
+    :return: Response.
+    """
+    return _recipe_response(
+        lambda: region_variants(
+            str(payload.get("region", "")),
+            plof=_flag(payload, "plof"),
+            missense=_flag(payload, "missense"),
+            synonymous=_flag(payload, "synonymous"),
+            other=_flag(payload, "other"),
+            max_af=_max_af(payload),
+            pass_only=_flag(payload, "pass_only", True),
+            data_type=_data_type(payload),
+        ),
+        payload,
+    )
+
+
+def _constraint_plofs(payload: Dict[str, Any]) -> Dict[str, Any]:
+    """
+    Handle the pLoF variants counted in a gene's constraint.
+
+    :param payload: Request JSON.
+    :return: Response.
+    """
+    return _recipe_response(
+        lambda: constraint_plofs(str(payload.get("gene", ""))), payload
+    )
+
+
+def _age(payload: Dict[str, Any]) -> Dict[str, Any]:
+    """
+    Handle the age distribution of a variant's carriers.
+
+    :param payload: Request JSON.
+    :return: Response.
+    """
+    return _recipe_response(
+        lambda: age_distribution(
+            str(payload.get("variant", "")),
+            data_types=_data_types(payload, ("exomes", "genomes")),
+        ),
+        payload,
+    )
+
+
+def _freq_bins(payload: Dict[str, Any]) -> Dict[str, Any]:
+    """
+    Handle variant counts by frequency bin in a gene or region.
+
+    :param payload: Request JSON.
+    :return: Response.
+    """
+    return _recipe_response(
+        lambda: freq_bin_counts(
+            str(payload.get("where", "")),
+            af_cutoffs=_af_cutoffs(payload),
+            singletons=_flag(payload, "singletons", True),
+            doubletons=_flag(payload, "doubletons", True),
+            pass_only=_flag(payload, "pass_only", True),
+            data_type=_data_type(payload),
+        ),
+        payload,
+    )
+
+
+def _pext(payload: Dict[str, Any]) -> Dict[str, Any]:
+    """
+    Handle a variant's pext score.
+
+    :param payload: Request JSON.
+    :return: Response.
+    """
+    return _recipe_response(
+        lambda: variant_pext(
+            str(payload.get("variant", "")), tissues=_flag(payload, "tissues", True)
+        ),
+        payload,
+    )
+
+
+def _pext_region(payload: Dict[str, Any]) -> Dict[str, Any]:
+    """
+    Handle base-level pext scores across a gene or region.
+
+    :param payload: Request JSON.
+    :return: Response.
+    """
+    return _recipe_response(lambda: region_pext(str(payload.get("where", ""))), payload)
+
+
+def _coverage(payload: Dict[str, Any]) -> Dict[str, Any]:
+    """
+    Handle read depth across a gene or region.
+
+    :param payload: Request JSON.
+    :return: Response.
+    """
+    return _recipe_response(
+        lambda: region_coverage(
+            str(payload.get("where", "")), data_type=_data_type(payload)
+        ),
+        payload,
+    )
+
+
+def _allele_number(payload: Dict[str, Any]) -> Dict[str, Any]:
+    """
+    Handle the allele number at each base of a gene or region.
+
+    :param payload: Request JSON.
+    :return: Response.
+    """
+    return _recipe_response(
+        lambda: region_allele_number(
+            str(payload.get("where", "")), data_type=_data_type(payload)
+        ),
+        payload,
+    )
+
+
+def _contig(contig: str) -> str:
+    """
+    Write a contig as the gnomAD browser does.
+
+    :param contig: Contig, with or without "chr".
+    :return: Contig without "chr", e.g. "1", "X", or "M".
+    """
+    contig = re.sub(r"^chr", "", contig, flags=re.I).upper()
+    return "M" if contig == "MT" else contig
+
+
+def browser_pages(code: str) -> List[Dict[str, str]]:
+    """
+    Find gnomAD browser pages for the variants, genes, and regions code asks about.
+
+    Reads the arguments of toolbox calls that are literals, or names assigned a
+    literal: a variant ID (``variant``), or ``contig``, ``position``, ``ref``, and
+    ``alt``; a gene symbol (``gene_symbol`` or ``gene``); and ``intervals`` such as
+    "chr11:113409605-113475692", which Hail reads as ending before 113475692.
+
+    :param code: Python code.
+    :return: Pages, variants first, then genes, then regions, each with a ``path``
+        (e.g. "variant/1-55051215-G-GA") and a ``label``.
+    """
+    try:
+        tree = ast.parse(code)
+    except SyntaxError:
+        return []
+    names = {
+        node.targets[0].id: node.value
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Assign)
+        and len(node.targets) == 1
+        and isinstance(node.targets[0], ast.Name)
+        and isinstance(node.value, (ast.Constant, ast.List, ast.Tuple))
+    }
+
+    def literal(node: Any) -> Any:
+        """Return a literal argument (resolving assigned names), else None."""
+        node = names.get(node.id, node) if isinstance(node, ast.Name) else node
+        if isinstance(node, ast.Constant):
+            return node.value
+        if isinstance(node, (ast.List, ast.Tuple)):
+            return [literal(e) for e in node.elts]
+        return None
+
+    funcs = public_functions()
+    found: Dict[str, List[Tuple[str, ...]]] = {"variant": [], "gene": [], "region": []}
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call):
+            continue
+        func = node.func
+        name = func.id if isinstance(func, ast.Name) else getattr(func, "attr", "")
+        if name not in funcs:
+            continue
+        sig = inspect.signature(funcs[name])
+        try:
+            bound = sig.bind_partial(
+                *node.args, **{k.arg: k.value for k in node.keywords if k.arg}
+            )
+        except TypeError:
+            continue
+        nodes = dict(bound.arguments)
+        for param in sig.parameters.values():
+            if param.kind == param.VAR_KEYWORD:
+                nodes.update(nodes.pop(param.name, {}))
+        args = {k: literal(v) for k, v in nodes.items()}
+        m = VARIANT_RE.fullmatch(str(args.get("variant") or "").strip())
+        if m:
+            variant = m.groups()
+        elif all(args.get(k) is not None for k in ("contig", "position", "ref", "alt")):
+            variant = tuple(args[k] for k in ("contig", "position", "ref", "alt"))
+        else:
+            variant = None
+        if variant:
+            contig, position, ref, alt = (str(x) for x in variant)
+            found["variant"].append(
+                (_contig(contig), position, ref.upper(), alt.upper())
+            )
+        for key in ("gene_symbol", "gene"):
+            if isinstance(args.get(key), str) and GENE_RE.fullmatch(args[key]):
+                found["gene"].append((args[key].upper(),))
+        intervals = args.get("intervals")
+        for v in intervals if isinstance(intervals, list) else [intervals]:
+            m = INTERVAL_RE.fullmatch(str(v or "").strip())
+            if m:
+                # Hail intervals exclude their end; browser regions include it.
+                end = max(int(m[2]), int(m[3]) - 1)
+                found["region"].append((_contig(m[1]), m[2], str(end)))
+    pages: List[Dict[str, str]] = []
+    for kind, items in found.items():
+        for item in items:
+            page_id = "-".join(item)
+            path = f"{kind}/{page_id}"
+            if all(p["path"] != path for p in pages):
+                pages.append({"path": path, "label": f"{kind} {page_id}"})
+    return pages
+
+
 def _run(payload: Dict[str, Any]) -> Dict[str, Any]:
     """
     Run the user's own toolbox code.
 
     :param payload: Request JSON (``code``, ``limit``, ``no_cache``).
-    :return: Runner output.
+    :return: Runner output, with the gnomAD browser pages the code asks about.
     """
     code = payload.get("code")
     if not isinstance(code, str) or not code.strip():
         raise ValueError("code must be Python that assigns `result`")
-    return run_code(
+    out = run_code(
         code, limit=_limit(payload), use_cache=not _flag(payload, "no_cache")
     )
+    return {**out, "browser_pages": browser_pages(code)}
 
 
 ROUTES = {
     "/api/variant": _variant,
     "/api/gene": _gene,
+    "/api/region": _region,
     "/api/constraint": _constraint,
+    "/api/constraint_plofs": _constraint_plofs,
+    "/api/age": _age,
+    "/api/freq_bins": _freq_bins,
+    "/api/pext": _pext,
+    "/api/pext_region": _pext_region,
+    "/api/coverage": _coverage,
+    "/api/allele_number": _allele_number,
     "/api/run": _run,
 }
 

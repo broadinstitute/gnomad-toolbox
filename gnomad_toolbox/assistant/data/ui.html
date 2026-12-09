@@ -29,13 +29,28 @@
   h1 { font-size: 20px; margin: 0; }
   header p { margin: 4px 0 0; color: var(--muted); font-size: 13px; }
   nav { display: flex; gap: 4px; margin-top: 14px; flex-wrap: wrap; }
-  nav button {
+  .menu { position: relative; }
+  .menubtn {
     border: 1px solid var(--line); background: transparent; color: var(--text);
     padding: 6px 14px; border-radius: 6px; cursor: pointer; font: inherit;
   }
-  nav button[aria-selected="true"] {
-    background: var(--accent); border-color: var(--accent); color: #fff;
+  .menu > .menubtn::after { content: "\25BE" / ""; margin-left: 6px; font-size: 11px; }
+  .menubtn.active { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .menulist {
+    position: absolute; top: calc(100% + 4px); left: 0; z-index: 30; min-width: 300px;
+    background: var(--card); border: 1px solid var(--line); border-radius: 8px;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, .18); padding: 4px;
   }
+  .menulist[hidden] { display: none; }
+  .menulist button {
+    display: flex; flex-direction: column; align-items: flex-start; gap: 1px; width: 100%;
+    text-align: left; border: 0; border-left: 3px solid transparent; background: transparent;
+    color: var(--text); font: inherit; padding: 7px 10px; border-radius: 6px; cursor: pointer;
+  }
+  .menulist button span { font-size: 12px; color: var(--muted); }
+  .menulist button:hover, .menulist button:focus-visible { background: var(--accent-soft); outline: none; }
+  .menulist button[aria-current="true"] { border-left-color: var(--accent); }
+  #form-title { margin: 0 0 4px; }
   .layout {
     display: grid; grid-template-columns: 290px minmax(0, 1fr); gap: 20px;
     align-items: start; padding-top: 20px; padding-bottom: 40px;
@@ -212,15 +227,59 @@
       tables (gs://gcp-public-data--gnomad) in a local Hail session. Every answer
       shows the exact code that ran and the filters it did and did not apply.</p>
     <div class="navrow">
-      <nav role="tablist">
-        <button type="button" role="tab" data-tab="variant" aria-selected="true">Variant</button>
-        <button type="button" role="tab" data-tab="gene" aria-selected="false">Gene variants</button>
-        <button type="button" role="tab" data-tab="constraint" aria-selected="false">Gene constraint</button>
-        <button type="button" role="tab" data-tab="run" aria-selected="false">Your code</button>
-        <button type="button" role="tab" data-tab="examples" aria-selected="false">Notebook examples</button>
+      <nav aria-label="Questions">
+        <div class="menu">
+          <button type="button" class="menubtn" aria-haspopup="true" aria-expanded="false">Variants</button>
+          <div class="menulist" hidden>
+            <button type="button" data-tab="variant"><strong>Single variant</strong>
+              <span>Frequencies, filters, grpmax, FAF, ancestry groups, transcripts</span></button>
+            <button type="button" data-tab="gene"><strong>In a gene</strong>
+              <span>Filter by consequence, LOFTEE, QC, and allele frequency</span></button>
+            <button type="button" data-tab="region"><strong>In a region</strong>
+              <span>Filter by consequence, QC, and allele frequency</span></button>
+          </div>
+        </div>
+        <div class="menu">
+          <button type="button" class="menubtn" aria-haspopup="true" aria-expanded="false">Frequency</button>
+          <div class="menulist" hidden>
+            <button type="button" data-tab="freq_bins"><strong>Counts by frequency bin</strong>
+              <span>AC0, singletons, doubletons, and AF bins in a gene or region</span></button>
+            <button type="button" data-tab="age"><strong>Carrier ages</strong>
+              <span>Age distribution of a variant's carriers</span></button>
+          </div>
+        </div>
+        <div class="menu">
+          <button type="button" class="menubtn" aria-haspopup="true" aria-expanded="false">Constraint</button>
+          <div class="menulist" hidden>
+            <button type="button" data-tab="constraint"><strong>Gene metrics</strong>
+              <span>LOEUF, pLI, missense Z, observed/expected</span></button>
+            <button type="button" data-tab="constraint_plofs"><strong>pLoFs counted in constraint</strong>
+              <span>The observed pLoF variants behind LOEUF</span></button>
+          </div>
+        </div>
+        <div class="menu">
+          <button type="button" class="menubtn" aria-haspopup="true" aria-expanded="false">pext</button>
+          <div class="menulist" hidden>
+            <button type="button" data-tab="pext"><strong>For a variant</strong>
+              <span>Annotation-level pext, overall and by tissue</span></button>
+            <button type="button" data-tab="pext_region"><strong>Across a gene or region</strong>
+              <span>Base-level pext at each base</span></button>
+          </div>
+        </div>
+        <div class="menu">
+          <button type="button" class="menubtn" aria-haspopup="true" aria-expanded="false">Coverage</button>
+          <div class="menulist" hidden>
+            <button type="button" data-tab="coverage"><strong>Read depth</strong>
+              <span>Mean and median depth, samples over 10x, 20x, 30x</span></button>
+            <button type="button" data-tab="allele_number"><strong>Allele number</strong>
+              <span>Alleles called at each base, and the percent of those possible</span></button>
+          </div>
+        </div>
+        <button type="button" class="menubtn" data-tab="run">Your code</button>
+        <button type="button" class="menubtn" data-tab="examples">Notebook examples</button>
       </nav>
       <button type="button" id="gb-open" class="gbopen"
-        title="Show the gnomAD browser in a panel at the bottom of this page">gnomAD browser</button>
+        title="Show the gnomAD browser in a panel at the bottom of this page; while it is open, it shows the page for each answer">gnomAD browser</button>
     </div>
   </div>
 </header>
@@ -240,6 +299,7 @@
 </aside>
 <main>
   <div class="card">
+    <h2 id="form-title"></h2>
     <form id="form-variant" data-kind="variant">
       <div class="row">
         <label class="field"><span>Variant (GRCh38, chrom-pos-ref-alt)</span>
@@ -247,9 +307,9 @@
       </div>
       <div class="row">
         <span class="hint">Tables:</span>
-        <label><input type="checkbox" name="data_types" value="exomes" checked> exomes v4.1.1</label>
-        <label><input type="checkbox" name="data_types" value="genomes" checked> genomes v4.1.1</label>
-        <label><input type="checkbox" name="data_types" value="joint" checked> joint v4.1</label>
+        <label><input type="checkbox" name="data_types" value="exomes" data-list checked> exomes v4.1.1</label>
+        <label><input type="checkbox" name="data_types" value="genomes" data-list checked> genomes v4.1.1</label>
+        <label><input type="checkbox" name="data_types" value="joint" data-list checked> joint v4.1</label>
       </div>
       <div class="row">
         <label><input type="checkbox" name="ancestry"> frequencies by genetic ancestry group</label>
@@ -289,6 +349,73 @@
       </div>
     </form>
 
+    <form id="form-region" data-kind="region" hidden>
+      <div class="row">
+        <label class="field"><span>Region (GRCh38 chrom-start-end, both ends included, up to 1 Mb)</span>
+          <input type="text" name="region" value="1-55039447-55064852" required></label>
+        <label class="field"><span>Table</span>
+          <select name="data_type"><option value="exomes">exomes v4.1.1</option>
+            <option value="genomes">genomes v4.1.1</option></select></label>
+        <label class="field"><span>Max allele frequency (adj)</span>
+          <input type="number" name="max_af" step="any" min="0" max="1" placeholder="e.g. 0.001"></label>
+      </div>
+      <div class="row">
+        <span class="hint">Consequences (none checked = all):</span>
+        <label><input type="checkbox" name="plof" checked> pLoF</label>
+        <label><input type="checkbox" name="missense"> missense / inframe</label>
+        <label><input type="checkbox" name="synonymous"> synonymous</label>
+        <label><input type="checkbox" name="other"> other</label>
+      </div>
+      <div class="row">
+        <label><input type="checkbox" name="include_failing"> include variants that fail QC</label>
+      </div>
+      <div class="buttons">
+        <button class="primary" type="submit" value="run">List variants</button>
+        <button class="secondary" type="submit" value="code">Show code only</button>
+      </div>
+    </form>
+
+    <form id="form-freq_bins" data-kind="freq_bins" hidden>
+      <div class="row">
+        <label class="field"><span>Gene symbol or region (GRCh38 chrom-start-end, up to 1 Mb)</span>
+          <input type="text" name="where" value="PCSK9" required></label>
+        <label class="field"><span>Table</span>
+          <select name="data_type"><option value="exomes">exomes v4.1.1</option>
+            <option value="genomes">genomes v4.1.1</option></select></label>
+        <label class="field"><span>AF bin edges (comma-separated)</span>
+          <input type="text" name="af_cutoffs" value="0.0001, 0.001, 0.01" data-numbers required></label>
+      </div>
+      <div class="row">
+        <label><input type="checkbox" name="singletons" checked> singletons in their own bin</label>
+        <label><input type="checkbox" name="doubletons" checked> doubletons in their own bin</label>
+        <label><input type="checkbox" name="include_failing"> include variants that fail QC</label>
+      </div>
+      <p class="hint">Counts every variant in the gene or region (no consequence filter) by
+        its adj AC and AF, with the toolbox's get_variant_count_by_freq_bin.</p>
+      <div class="buttons">
+        <button class="primary" type="submit" value="run">Count variants</button>
+        <button class="secondary" type="submit" value="code">Show code only</button>
+      </div>
+    </form>
+
+    <form id="form-age" data-kind="age" hidden>
+      <div class="row">
+        <label class="field"><span>Variant (GRCh38, chrom-pos-ref-alt)</span>
+          <input type="text" name="variant" value="1-55051215-G-GA" required></label>
+      </div>
+      <div class="row">
+        <span class="hint">Tables:</span>
+        <label><input type="checkbox" name="data_types" value="exomes" data-list checked> exomes v4.1.1</label>
+        <label><input type="checkbox" name="data_types" value="genomes" data-list checked> genomes v4.1.1</label>
+      </div>
+      <p class="hint">Ages of the heterozygous and homozygous carriers, in 5-year bins,
+        for the samples whose age is known.</p>
+      <div class="buttons">
+        <button class="primary" type="submit" value="run">Get carrier ages</button>
+        <button class="secondary" type="submit" value="code">Show code only</button>
+      </div>
+    </form>
+
     <form id="form-constraint" data-kind="constraint" hidden>
       <div class="row">
         <label class="field"><span>Gene symbol</span>
@@ -298,6 +425,82 @@
         Select transcript (else the canonical one), from constraint v4.1.1.</p>
       <div class="buttons">
         <button class="primary" type="submit" value="run">Get constraint</button>
+        <button class="secondary" type="submit" value="code">Show code only</button>
+      </div>
+    </form>
+
+    <form id="form-constraint_plofs" data-kind="constraint_plofs" hidden>
+      <div class="row">
+        <label class="field"><span>Gene symbol</span>
+          <input type="text" name="gene" value="PCSK9" required></label>
+      </div>
+      <p class="hint">The pLoF variants that constraint v4.1.1 counts as observed (lof_obs,
+        behind LOEUF): PASS exome SNVs with AF at most 0.1%, at least 20% of possible
+        alleles called, that LOFTEE calls high-confidence in the canonical transcript.</p>
+      <div class="buttons">
+        <button class="primary" type="submit" value="run">List variants</button>
+        <button class="secondary" type="submit" value="code">Show code only</button>
+      </div>
+    </form>
+
+    <form id="form-pext" data-kind="pext" hidden>
+      <div class="row">
+        <label class="field"><span>Variant (GRCh38 SNV, chrom-pos-ref-alt)</span>
+          <input type="text" name="variant" value="1-55039870-G-A" required></label>
+      </div>
+      <div class="row">
+        <label><input type="checkbox" name="tissues" checked> the score in each GTEx tissue</label>
+      </div>
+      <p class="hint">pext v10 annotation-level scores: the share of the gene's expression
+        from transcripts on which the variant has its consequence. SNVs only.</p>
+      <div class="buttons">
+        <button class="primary" type="submit" value="run">Get pext</button>
+        <button class="secondary" type="submit" value="code">Show code only</button>
+      </div>
+    </form>
+
+    <form id="form-pext_region" data-kind="pext_region" hidden>
+      <div class="row">
+        <label class="field"><span>Gene symbol or region (GRCh38 chrom-start-end, up to 1 Mb)</span>
+          <input type="text" name="where" value="PCSK9" required></label>
+      </div>
+      <p class="hint">pext v10 base-level scores (mean over GTEx tissues) at each base of
+        the gene's exons, with a summary.</p>
+      <div class="buttons">
+        <button class="primary" type="submit" value="run">Get pext</button>
+        <button class="secondary" type="submit" value="code">Show code only</button>
+      </div>
+    </form>
+
+    <form id="form-coverage" data-kind="coverage" hidden>
+      <div class="row">
+        <label class="field"><span>Gene symbol or region (GRCh38 chrom-start-end, up to 1 Mb)</span>
+          <input type="text" name="where" value="PCSK9" required></label>
+        <label class="field"><span>Table</span>
+          <select name="data_type"><option value="exomes">exomes (coverage v4.0)</option>
+            <option value="genomes">genomes (coverage v3.0.1)</option></select></label>
+      </div>
+      <p class="hint">Read depth at each base, with a summary: the coverage tables the
+        toolbox pairs with the v4.1.1 release.</p>
+      <div class="buttons">
+        <button class="primary" type="submit" value="run">Get coverage</button>
+        <button class="secondary" type="submit" value="code">Show code only</button>
+      </div>
+    </form>
+
+    <form id="form-allele_number" data-kind="allele_number" hidden>
+      <div class="row">
+        <label class="field"><span>Gene symbol or region (GRCh38 chrom-start-end, up to 1 Mb)</span>
+          <input type="text" name="where" value="PCSK9" required></label>
+        <label class="field"><span>Table</span>
+          <select name="data_type"><option value="exomes">exomes (all sites AN v4.1)</option>
+            <option value="genomes">genomes (all sites AN v4.1)</option></select></label>
+      </div>
+      <p class="hint">Alleles called (adj AN, and by XX and XY) at every base, whether or not
+        a variant was seen, and AN_percent: the percent of possible alleles, the coverage
+        measure of constraint v4.1.1.</p>
+      <div class="buttons">
+        <button class="primary" type="submit" value="run">Get allele numbers</button>
         <button class="secondary" type="submit" value="code">Show code only</button>
       </div>
     </form>
@@ -362,7 +565,6 @@ const TOKEN = "__TOKEN__";
 const BROWSER = "https://gnomad.broadinstitute.org";
 const HISTORY_KEY = "gnomad-toolbox-history";
 const MAX_HISTORY = 40;
-const KIND_NAMES = { variant: "Variant", gene: "Gene variants", constraint: "Gene constraint", run: "Your code" };
 // Notebook examples, grouped by notebook (from gnomad_toolbox/assistant/examples.py).
 const NOTEBOOK_EXAMPLES = __EXAMPLES__;
 const EXAMPLE_BY_CODE = new Map(NOTEBOOK_EXAMPLES.flatMap(nb =>
@@ -381,63 +583,127 @@ function el(tag, attrs, ...children) {
   return node;
 }
 
-// Tabs. Each tab keeps its own last result.
-const tabs = document.querySelectorAll("nav button");
+// Questions, grouped in menus. Each question keeps its own last result.
 const results = {};
 let current = "variant";
 let busy = false;
+// Names from the menus, e.g. "Variants › In a region".
+const KIND_NAMES = Object.fromEntries([...document.querySelectorAll("[data-tab]")].map(item => {
+  const menu = item.closest(".menu");
+  const name = (item.querySelector("strong") || item).textContent;
+  return [item.dataset.tab, menu ? `${menu.querySelector(".menubtn").textContent} › ${name}` : name];
+}));
 function selectTab(kind) {
   current = kind;
-  for (const t of tabs) t.setAttribute("aria-selected", String(t.dataset.tab === kind));
+  for (const item of document.querySelectorAll("[data-tab]")) {
+    item.setAttribute("aria-current", String(item.dataset.tab === kind));
+  }
+  for (const button of document.querySelectorAll(".menubtn")) {
+    const menu = button.closest(".menu");
+    button.classList.toggle("active", menu ? Boolean(menu.querySelector(`[data-tab="${kind}"]`)) : button.dataset.tab === kind);
+  }
+  document.getElementById("form-title").textContent = KIND_NAMES[kind];
   for (const f of document.querySelectorAll("[data-kind]")) f.hidden = f.dataset.kind !== kind;
   document.getElementById("result").replaceChildren(...(results[kind] ? [results[kind]] : []));
   if (!busy) document.getElementById("status").textContent = "";
 }
-for (const tab of tabs) tab.addEventListener("click", () => selectTab(tab.dataset.tab));
+function closeMenus(except) {
+  for (const menu of document.querySelectorAll(".menu")) {
+    if (menu === except) continue;
+    menu.querySelector(".menulist").hidden = true;
+    menu.querySelector(".menubtn").setAttribute("aria-expanded", "false");
+  }
+}
+for (const menu of document.querySelectorAll(".menu")) {
+  const button = menu.querySelector(".menubtn");
+  const list = menu.querySelector(".menulist");
+  const items = [...list.querySelectorAll("button")];
+  const open = () => {
+    closeMenus(menu);
+    list.hidden = false;
+    button.setAttribute("aria-expanded", "true");
+  };
+  button.addEventListener("click", () => (list.hidden ? open() : closeMenus()));
+  // While a menu is open, pointing at another menu opens it instead.
+  button.addEventListener("pointerenter", () => {
+    if (list.hidden && document.querySelector(".menulist:not([hidden])")) open();
+  });
+  button.addEventListener("keydown", (event) => {
+    if (event.key !== "ArrowDown") return;
+    event.preventDefault();
+    open();
+    items[0].focus();
+  });
+  list.addEventListener("keydown", (event) => {
+    const i = items.indexOf(document.activeElement);
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      event.preventDefault();
+      items[(i + (event.key === "ArrowDown" ? 1 : items.length - 1)) % items.length].focus();
+    } else if (event.key === "Escape") {
+      closeMenus();
+      button.focus();
+    }
+  });
+}
+for (const item of document.querySelectorAll("[data-tab]")) {
+  item.addEventListener("click", () => {
+    closeMenus();
+    selectTab(item.dataset.tab);
+  });
+}
+document.addEventListener("click", (event) => {
+  if (!(event.target.closest && event.target.closest(".menu"))) closeMenus();
+});
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape") closeMenus();
+});
 
+// The request for a form: checkboxes are true/false (or lists, with data-list),
+// number boxes numbers (empty = null), data-numbers boxes lists of numbers, and
+// "include variants that fail QC" is sent as pass_only.
 function payloadFor(form, codeOnly) {
-  const kind = form.dataset.kind;
-  const f = form.elements;
   const common = {
     limit: Number(document.getElementById("limit").value) || 50,
     no_cache: document.getElementById("no_cache").checked,
   };
-  if (kind === "variant") {
-    return { ...common, code_only: codeOnly, variant: f.variant.value.trim(),
-      data_types: [...form.querySelectorAll("input[name=data_types]:checked")].map(x => x.value),
-      ancestry: f.ancestry.checked, transcripts: f.transcripts.checked };
+  if (form.dataset.kind === "run") return { ...common, code: form.elements.code.value };
+  const p = { ...common, code_only: codeOnly };
+  for (const input of form.querySelectorAll("input[name], select[name]")) {
+    const name = input.name;
+    if ("list" in input.dataset) {
+      p[name] = p[name] || [];
+      if (input.checked) p[name].push(input.value);
+    } else if (input.type === "checkbox") {
+      p[name] = input.checked;
+    } else if ("numbers" in input.dataset) {
+      p[name] = input.value.split(/[\s,]+/).filter(Boolean).map(Number);
+    } else if (input.type === "number") {
+      p[name] = input.value.trim() === "" ? null : Number(input.value);
+    } else {
+      p[name] = input.value.trim();
+    }
   }
-  if (kind === "gene") {
-    const maxAf = f.max_af.value.trim();
-    return { ...common, code_only: codeOnly, gene: f.gene.value.trim(),
-      data_type: f.data_type.value, max_af: maxAf === "" ? null : Number(maxAf),
-      plof: f.plof.checked, missense: f.missense.checked, synonymous: f.synonymous.checked,
-      other: f.other.checked, lof_hc: f.lof_hc.checked, mane_select_only: f.mane_select_only.checked,
-      pass_only: !f.include_failing.checked };
+  if ("include_failing" in p) {
+    p.pass_only = !p.include_failing;
+    delete p.include_failing;
   }
-  if (kind === "constraint") return { ...common, code_only: codeOnly, gene: f.gene.value.trim() };
-  return { ...common, code: f.code.value };
+  return p;
 }
 
 // Put a saved question back in its form, so it can be changed and asked again.
 function fillForm(kind, p) {
   const form = document.getElementById(`form-${kind}`);
-  const f = form.elements;
-  if (kind === "variant") {
-    f.variant.value = p.variant;
-    for (const box of form.querySelectorAll("input[name=data_types]")) box.checked = p.data_types.includes(box.value);
-    f.ancestry.checked = Boolean(p.ancestry);
-    f.transcripts.checked = Boolean(p.transcripts);
-  } else if (kind === "gene") {
-    f.gene.value = p.gene;
-    f.data_type.value = p.data_type;
-    f.max_af.value = p.max_af === null || p.max_af === undefined ? "" : String(p.max_af);
-    for (const k of ["plof", "missense", "synonymous", "other", "lof_hc", "mane_select_only"]) f[k].checked = Boolean(p[k]);
-    f.include_failing.checked = !p.pass_only;
-  } else if (kind === "constraint") {
-    f.gene.value = p.gene;
+  if (kind === "run") {
+    form.elements.code.value = p.code;
   } else {
-    f.code.value = p.code;
+    for (const input of form.querySelectorAll("input[name], select[name]")) {
+      const v = input.name === "include_failing" ? p.pass_only === false : p[input.name];
+      if ("list" in input.dataset) input.checked = Array.isArray(v) && v.includes(input.value);
+      else if (input.type === "checkbox") input.checked = Boolean(v);
+      else if (Array.isArray(v)) input.value = v.join(", ");
+      else if (v !== null && v !== undefined) input.value = String(v);
+      else if (input.tagName !== "SELECT") input.value = "";
+    }
   }
   if (p.limit) document.getElementById("limit").value = p.limit;
 }
@@ -463,8 +729,8 @@ async function ask(kind, payload, codeOnly) {
     const wait = el("div", { class: "card waiting" }, el("div", { class: "spinner" }),
       el("div", {}, waitTitle,
         el("p", {}, "The first question after starting also starts Hail, which takes 10-30 s."),
-        el("p", {}, "After that, a variant takes 10-20 s per table and a gene's variant " +
-          "list up to a minute. Asking the same question again is instant (it comes from the cache).")));
+        el("p", {}, "After that, a variant takes 10-20 s per table and a gene or region up " +
+          "to a minute. Asking the same question again is instant (it comes from the cache).")));
     results[kind] = wait;
     if (kind === current) {
       document.getElementById("result").replaceChildren(wait);
@@ -533,20 +799,36 @@ function firstCodeLine(code) {
 }
 function describe(e) {
   const p = e.payload;
-  if (e.kind === "variant") {
-    const extra = [p.ancestry && "by ancestry", p.transcripts && "transcripts"].filter(Boolean);
-    return { title: p.variant, detail: [p.data_types.join(", "), ...extra].join(" · ") };
+  const detail = (...bits) => bits.filter(Boolean).join(" · ");
+  const names = { plof: "pLoF", missense: "missense", synonymous: "synonymous", other: "other" };
+  const cats = Object.keys(names).filter(c => p[c]).map(c => names[c]);
+  const consequences = cats.length ? cats.join(", ") : "all consequences";
+  const af = p.max_af !== null && p.max_af !== undefined ? `AF <= ${p.max_af}` : null;
+  const failing = p.pass_only === false ? "incl. failing QC" : null;
+  switch (e.kind) {
+    case "variant":
+      return { title: p.variant, detail: detail((p.data_types || []).join(", "),
+        p.ancestry && "by ancestry", p.transcripts && "transcripts") };
+    case "gene":
+      return { title: p.gene, detail: detail(p.data_type, consequences,
+        p.lof_hc && (p.mane_select_only ? "LOFTEE HC (MANE)" : "LOFTEE HC"), af, failing) };
+    case "region":
+      return { title: p.region, detail: detail(p.data_type, consequences, af, failing) };
+    case "freq_bins":
+      return { title: p.where, detail: detail(p.data_type, `edges ${(p.af_cutoffs || []).join(", ")}`, failing) };
+    case "age":
+      return { title: p.variant, detail: (p.data_types || []).join(", ") };
+    case "pext":
+      return { title: p.variant, detail: p.tissues ? "by tissue" : "" };
+    case "pext_region":
+      return { title: p.where, detail: "" };
+    case "coverage":
+    case "allele_number":
+      return { title: p.where, detail: p.data_type };
+    case "constraint":
+    case "constraint_plofs":
+      return { title: p.gene, detail: "" };
   }
-  if (e.kind === "gene") {
-    const names = { plof: "pLoF", missense: "missense", synonymous: "synonymous", other: "other" };
-    const cats = Object.keys(names).filter(c => p[c]).map(c => names[c]);
-    const bits = [p.data_type, cats.length ? cats.join(", ") : "all consequences"];
-    if (p.lof_hc) bits.push(p.mane_select_only ? "LOFTEE HC (MANE)" : "LOFTEE HC");
-    if (p.max_af !== null && p.max_af !== undefined) bits.push(`AF <= ${p.max_af}`);
-    if (!p.pass_only) bits.push("incl. failing QC");
-    return { title: p.gene, detail: bits.join(" · ") };
-  }
-  if (e.kind === "constraint") return { title: p.gene, detail: "" };
   const ex = EXAMPLE_BY_CODE.get(String(p.code).trimEnd());
   if (ex) return { kind: "Notebook example", title: ex.title, detail: `${ex.notebookTitle} · ${ex.section}` };
   return { title: firstCodeLine(p.code), detail: "" };
@@ -665,17 +947,26 @@ function linkFor(key, v, row) {
   }
   return null;
 }
-function browserLinks(kind, p) {
-  let link = null;
+// The browser pages an answer is about: the variants, genes, and regions in the toolbox
+// calls of its code (found by the server). Answers saved before the server listed them
+// use the question.
+function browserPages(kind, p, data) {
+  if (Array.isArray(data.browser_pages)) return data.browser_pages;
   if (kind === "variant") {
     const id = variantId(p.variant);
-    if (id) link = browserLink(`variant/${id}`, `variant ${id}`);
-  } else if (kind === "gene" || kind === "constraint") {
-    link = browserLink(`gene/${encodeURIComponent(p.gene)}`, `gene ${p.gene}`);
+    return id ? [{ path: `variant/${id}`, label: `variant ${id}` }] : [];
   }
-  return link ? el("p", { class: "links" }, "Open in the gnomAD browser: ", link,
+  if (kind === "gene" || kind === "constraint") {
+    return [{ path: `gene/${encodeURIComponent(p.gene)}`, label: `gene ${p.gene}` }];
+  }
+  return [];
+}
+function browserLinks(pages) {
+  if (!pages.length) return null;
+  const links = pages.flatMap((pg, i) => [i ? ", " : "", browserLink(pg.path, pg.label)]);
+  return el("p", { class: "links" }, "Open in the gnomAD browser: ", ...links,
     el("span", { class: "hint" }, " (the browser shows its latest v4 release, so its numbers can differ " +
-      "from the tables read here)")) : null;
+      "from the tables read here)"));
 }
 
 // Formatting.
@@ -696,7 +987,10 @@ function cell(v, link) {
     let text;
     if (Number.isInteger(v)) text = v.toLocaleString();
     else if (v !== 0 && Math.abs(v) < 1e-4) text = v.toExponential(3);
-    else text = String(Number(v.toPrecision(4)));
+    else {
+      const rounded = Number(v.toPrecision(4));
+      text = Math.abs(rounded) >= 1000 ? rounded.toLocaleString() : String(rounded);
+    }
     return el("td", { class: "num", title: String(v) }, text);
   }
   if (Array.isArray(v)) {
@@ -762,6 +1056,12 @@ function answerView(ans) {
       }
       return el("div", {}, parts.map(([k, v]) => el("div", {}, el("h3", {}, k), tableView(v))));
     }
+    // A mix, e.g. a summary and the rows it summarizes.
+    if (parts.some(([, v]) => isTable(v))) {
+      return el("div", {}, parts.map(([k, v]) => el("div", {}, el("h3", {}, k), answerView(v))));
+    }
+    // Values by name, e.g. variant counts by frequency bin.
+    if (parts.length) return verticalTable(["Value"], [ans]);
   }
   return el("pre", { class: "code" }, JSON.stringify(ans, null, 2));
 }
@@ -830,7 +1130,10 @@ function renderEntry(e, saved = false) {
     card.append(el("div", { class: "error" }, data.error || `Request failed (${status}).`));
   }
   if (status !== 200) return;
-  const links = data.ok === false ? null : browserLinks(kind, payload);
+  const pages = data.ok === false ? [] : browserPages(kind, payload, data);
+  const links = browserLinks(pages);
+  // An open browser panel follows the answer on screen.
+  if (kind === current) followBrowser(pages.length ? `${BROWSER}/${pages[0].path}?dataset=gnomad_r4` : null);
   if (!codeOnly && data.ok) {
     const result = "answer" in data ? data.answer : data.result;
     card.append(...[el("h2", {}, "Answer"), links, answerView(result)].filter(Boolean));
@@ -913,11 +1216,19 @@ function browserState() {
   if (gb.hidden) return "closed";
   return gb.classList.contains("min") ? "min" : gb.classList.contains("full") ? "full" : "docked";
 }
-function showBrowser(url) {
+function loadBrowser(url) {
   if (gbFrame.getAttribute("src") !== url) gbFrame.setAttribute("src", url);
   document.getElementById("gb-title").textContent = decodeURIComponent(new URL(url).pathname.slice(1)) || "home";
   document.getElementById("gb-tab").href = url;
+}
+function showBrowser(url) {
+  loadBrowser(url);
   if (["closed", "min"].includes(browserState())) setBrowserState("docked");
+}
+let answerPage = null;  // The browser page of the answer on screen, if it has one.
+function followBrowser(url) {
+  answerPage = url;
+  if (url && browserState() !== "closed") loadBrowser(url);
 }
 document.addEventListener("click", (event) => {
   const link = event.target.closest ? event.target.closest("a.gblink") : null;
@@ -926,8 +1237,9 @@ document.addEventListener("click", (event) => {
   showBrowser(link.href);
 });
 document.getElementById("gb-open").addEventListener("click", () => {
-  if (gbFrame.getAttribute("src")) setBrowserState(browserState() === "docked" ? "min" : "docked");
-  else showBrowser(`${BROWSER}/?dataset=gnomad_r4`);
+  const state = browserState();
+  if (state !== "closed") setBrowserState(state === "docked" ? "min" : "docked");
+  else showBrowser(answerPage || gbFrame.getAttribute("src") || `${BROWSER}/?dataset=gnomad_r4`);
 });
 document.getElementById("gb-min").addEventListener("click", () =>
   setBrowserState(browserState() === "min" ? "docked" : "min"));
@@ -951,6 +1263,7 @@ grip.addEventListener("pointermove", (event) => {
 grip.addEventListener("pointerup", () => gb.classList.remove("dragging"));
 grip.addEventListener("pointercancel", () => gb.classList.remove("dragging"));
 
+selectTab(current);
 refreshHistory();
 </script>
 </body>

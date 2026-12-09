@@ -9,10 +9,18 @@ import hail as hl
 import pytest
 
 from gnomad_toolbox.assistant.recipes import (
+    age_distribution,
     answer,
+    constraint_plofs,
+    freq_bin_counts,
     gene_constraint,
     gene_variants,
     lookup_variant,
+    region_allele_number,
+    region_coverage,
+    region_pext,
+    region_variants,
+    variant_pext,
 )
 from gnomad_toolbox.assistant.session import init_hail
 from gnomad_toolbox.filtering.constraint import (
@@ -93,3 +101,60 @@ def test_observed_plofs_match_constraint_live(gene) -> None:
     ht = get_gene_constraint(gene, version="4.1.1")
     (obs,) = ht.filter(ht.canonical).lof.obs.collect()
     assert n_plofs == obs
+
+
+def test_region_variants_and_constraint_plofs_live() -> None:
+    """Region pLoFs near PCSK9, and the ones its constraint counts (lof_obs 57)."""
+    out = answer(region_variants("1-55039447-55064852", plof=True), limit=5)
+    assert out["ok"], out.get("error")
+    assert out["answer"]["n_rows"] == 153
+    out = answer(constraint_plofs("PCSK9"), limit=100)
+    assert out["ok"], out.get("error")
+    rows = out["answer"]["rows"]
+    assert out["answer"]["n_rows"] == len(rows) == 57
+    assert all(r["AF"] <= 0.001 and r["exome_coverage"] >= 20 for r in rows)
+    assert {t for r in rows for t in r["transcript_id"]} == {"ENST00000302118"}
+
+
+def test_age_and_pext_live() -> None:
+    """Carrier ages of a PCSK9 insertion, and pext of a PCSK9 stop-gain."""
+    out = answer(age_distribution("1-55051215-G-GA", data_types=["exomes"]))
+    assert out["ok"], out.get("error")
+    het = out["answer"]["exomes"]["rows"][0]["age_distributions"]["age_hist_het"]
+    assert (het["bin_edges"][0], het["bin_edges"][-1]) == (30, 80)
+    assert het["bin_freq"] == [0, 4, 12, 17, 17, 12, 5, 3, 4, 2]
+    out = answer(variant_pext("1-55039870-G-A"))
+    assert out["ok"], out.get("error")
+    (row,) = out["answer"]["rows"]
+    assert (row["gene_symbol"], row["most_severe_consequence"]) == (
+        "PCSK9",
+        "stop_gained",
+    )
+    assert row["exp_prop_mean"] == pytest.approx(0.5044090858417758)
+    assert len(row) > 40  # One column per GTEx tissue.
+    out = answer(region_pext("1-55039838-55039900"), limit=100)
+    assert out["ok"], out.get("error")
+    assert out["answer"]["summary"]["genes"] == ["PCSK9"]
+    assert out["answer"]["summary"]["bases"] == out["answer"]["bases"]["n_rows"] > 0
+
+
+def test_coverage_allele_number_and_bins_live() -> None:
+    """Read depth, allele numbers on chrX, and frequency bins in small regions."""
+    out = answer(region_coverage("1-55051000-55052000", "genomes"), limit=1)
+    assert out["ok"], out.get("error")
+    assert out["answer"]["summary"]["bases"] == 1001
+    out = answer(region_allele_number("X-31241100-31241200", "genomes"), limit=1)
+    assert out["ok"], out.get("error")
+    row = out["answer"]["bases"]["rows"][0]
+    assert row["AN"] == row["AN_XX"] + row["AN_XY"] == 112717
+    assert row["AN_percent"] == 97
+    out = answer(freq_bin_counts("1-55039447-55064852", data_type="genomes"))
+    assert out["ok"], out.get("error")
+    assert out["answer"] == {
+        "0.01% - 0.1%": 364,
+        "0.1% - 1.0%": 190,
+        ">1.0%": 186,
+        "doubletons": 826,
+        "doubletons - 0.01%": 1322,
+        "singletons": 2819,
+    }

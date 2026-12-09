@@ -1,5 +1,8 @@
 """Offline tests for the recipes: validation, generated code, and field paths."""
 
+import ast
+import inspect
+
 import black
 import hail as hl
 import pytest
@@ -14,14 +17,24 @@ from evals.hail_grade import (
     init_hail,
     release_globals,
 )
-from gnomad_toolbox.assistant.functions import toolbox_calls
+from gnomad_toolbox.assistant.functions import public_functions, toolbox_calls
 from gnomad_toolbox.assistant.recipes import (
+    age_distribution,
     check_gene,
+    constraint_plofs,
+    freq_bin_counts,
     gene_constraint,
+    gene_or_region,
     gene_variants,
     lookup_variant,
+    normalize_region,
     normalize_variant,
+    region_allele_number,
+    region_coverage,
+    region_pext,
+    region_variants,
     release_version,
+    variant_pext,
 )
 from gnomad_toolbox.assistant.runner import check_code
 from gnomad_toolbox.load_data import _get_dataset
@@ -48,6 +61,32 @@ RECIPES = {
     ),
     "gene_all": lambda: gene_variants("PCSK9"),
     "constraint": lambda: gene_constraint("PCSK9"),
+    "region": lambda: region_variants("1-55039447-55064852", plof=True, max_af=0.01),
+    "region_all": lambda: region_variants(
+        "chr1:55,039,447-55,064,852", pass_only=False, data_type="genomes"
+    ),
+    "constraint_plofs": lambda: constraint_plofs("PCSK9"),
+    "age": lambda: age_distribution("1-55051215-G-GA"),
+    "age_genomes": lambda: age_distribution("1-55051215-G-GA", data_types=["genomes"]),
+    "freq_bins_gene": lambda: freq_bin_counts("PCSK9"),
+    "freq_bins_region": lambda: freq_bin_counts(
+        "1-55039447-55064852",
+        af_cutoffs=[0.01, 0.001],
+        singletons=False,
+        doubletons=False,
+        pass_only=False,
+        data_type="genomes",
+    ),
+    "pext": lambda: variant_pext("1-55039870-G-A"),
+    "pext_no_tissues": lambda: variant_pext("1-55039870-G-A", tissues=False),
+    "pext_gene": lambda: region_pext("PCSK9"),
+    "pext_region": lambda: region_pext("1-55039447-55064852"),
+    "coverage": lambda: region_coverage("PCSK9"),
+    "coverage_genomes": lambda: region_coverage("1-55051000-55052000", "genomes"),
+    "allele_number": lambda: region_allele_number("PCSK9"),
+    "allele_number_genomes": lambda: region_allele_number(
+        "X-31241100-31241200", data_type="genomes"
+    ),
 }
 
 
@@ -115,6 +154,96 @@ def test_recipe_code_is_clean_and_allowed(name) -> None:
     assert black.format_str(recipe.code, mode=black.Mode()) == recipe.code
     assert toolbox_calls(recipe.code)
     assert recipe.steps and recipe.filters_applied and recipe.caveats
+
+
+@pytest.mark.parametrize("name", RECIPES)
+def test_recipe_calls_bind_to_toolbox_signatures(name) -> None:
+    """Every toolbox call in recipe code fits the function's signature."""
+    funcs = public_functions()
+    calls = [
+        node
+        for node in ast.walk(ast.parse(RECIPES[name]().code))
+        if isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Name)
+        and node.func.id in funcs
+    ]
+    assert calls
+    for call in calls:
+        inspect.signature(funcs[call.func.id]).bind(
+            *call.args, **{k.arg: k.value for k in call.keywords}
+        )
+
+
+@pytest.mark.parametrize(
+    "given,expected",
+    [
+        ("1-55039447-55064852", ("chr1", 55039447, 55064852)),
+        ("chr1:55,039,447-55,064,852", ("chr1", 55039447, 55064852)),
+        ("x 100 100", ("chrX", 100, 100)),
+        ("MT-1-16569", ("chrM", 1, 16569)),
+    ],
+)
+def test_normalize_region(given, expected) -> None:
+    """Regions are parsed with both ends included."""
+    assert normalize_region(given) == expected
+
+
+@pytest.mark.parametrize(
+    "bad,error",
+    [
+        ("PCSK9", "not a region"),
+        ("1-55051215-G-GA", "not a region"),
+        ("1-200-100", "start"),
+        ("1-0-10", "start"),
+        ("1-1-1000001", "limited to"),
+    ],
+)
+def test_normalize_region_rejects(bad, error) -> None:
+    """Malformed, reversed, and over-long regions are refused."""
+    with pytest.raises(ValueError, match=error):
+        normalize_region(bad)
+
+
+def test_gene_or_region() -> None:
+    """A gene-or-region field tells the two apart."""
+    assert gene_or_region("PCSK9") == ("gene", "PCSK9")
+    assert gene_or_region("1-100-200") == ("region", "chr1:100-200")
+    with pytest.raises(ValueError, match="gene symbol or a region"):
+        gene_or_region("not a gene")
+
+
+def test_region_interval_includes_the_end() -> None:
+    """Hail intervals exclude their end, so the rendered interval ends one past it."""
+    recipe = region_variants("1-100-200")
+    assert 'filter_by_intervals("chr1:100-201", ' in recipe.code
+    assert recipe.query["region"] == "chr1:100-200"
+    assert "Region: chr1:100-200 (GRCh38, both ends included)." in (
+        recipe.filters_applied
+    )
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        {"af_cutoffs": []},
+        {"af_cutoffs": [0]},
+        {"af_cutoffs": [1.5]},
+        {"data_type": "joint"},
+    ],
+)
+def test_freq_bin_counts_rejects(kwargs) -> None:
+    """Bin edges must be 1-8 numbers between 0 and 1, on exomes or genomes."""
+    with pytest.raises(ValueError):
+        freq_bin_counts("PCSK9", **kwargs)
+
+
+def test_gene_only_steps() -> None:
+    """Base-level pext keeps only the gene's rows when asked about a gene."""
+    assert 'ht.filter(ht.gene_symbol == "PCSK9")' in region_pext("PCSK9").code
+    assert "gene_symbol ==" not in region_pext("1-100-200").code
+    exome_flags = region_allele_number("PCSK9").code
+    assert "outside_ukb_capture_region" in exome_flags
+    assert "outside_" not in region_allele_number("PCSK9", "genomes").code
 
 
 @pytest.fixture
