@@ -6,7 +6,7 @@
 <title>gnomAD toolbox</title>
 <style>
   :root {
-    color-scheme: light dark;
+    color-scheme: light;
     --stock: #ffffff; --panel: #f1f4f7; --raised: #ffffff; --tint: #e6edf5;
     --ink: #16191d; --ink-2: #4c5764; --rule: #d9dfe6; --field: #737f8c;
     --head: #16191d; --head-text: #ffffff; --head-2: #b4bdc7; --head-line: #4a535e;
@@ -21,19 +21,6 @@
     --sans: "Helvetica Neue", Helvetica, Arial, sans-serif;
     --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
     --ease: cubic-bezier(0.16, 1, 0.3, 1);
-  }
-  @media (prefers-color-scheme: dark) {
-    :root {
-      --stock: #111418; --panel: #181c21; --raised: #1c2127; --tint: #243040;
-      --ink: #e7ebef; --ink-2: #aab3bd; --rule: #2c333b; --field: #7c8794;
-      --head: #222930; --head-text: #ffffff; --head-2: #b2bbc5; --head-line: #59636e;
-      --qbar: #5d6d7f;
-      --base-a: #52c784; --base-c: #7eadf3; --base-g: #e7ebef; --base-t: #ff8077;
-      --pass: #52c784; --fail: #ff8077; --stale: #e8a94f; --bad-soft: #2e1c1b;
-      --link: #8fbaf6; --focus: #8fbaf6;
-      --action: #e7ebef; --action-text: #111418; --action-hover: #ffffff;
-      --code-bg: #0b0d10; --code-text: #e1e6eb; --code-line: #2c333b;
-    }
   }
   * { box-sizing: border-box; }
   html { scrollbar-color: var(--field) transparent; }
@@ -57,15 +44,20 @@
   .skip:focus { top: 12px; }
   .wrap { max-width: 1440px; margin: 0 auto; padding: 0 32px; }
 
+  /* Beta notice: a stamped strip above the header, on every view. */
+  .beta { background: var(--tint); color: var(--ink); border-bottom: 1px solid var(--rule); font-size: var(--t-s); }
+  .beta .wrap { display: flex; align-items: center; gap: 12px; padding-top: 7px; padding-bottom: 7px; }
+  .beta p { margin: 0; }
+  .betastamp {
+    flex: none; font-size: var(--t-xs); font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase;
+    border: 2px solid var(--ink); border-radius: 3px; padding: 0 8px;
+  }
+
   /* Header: one solid ink field with the name and the menus. */
   header { background: var(--head); color: var(--head-text); }
   header :focus-visible { outline-color: var(--head-text); }
   .brand { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 14px; padding-top: 18px; }
   h1 { font-size: var(--t-xl); line-height: 1.2; margin: 0; letter-spacing: -0.01em; }
-  .tag {
-    font-size: var(--t-xs); letter-spacing: 0.06em; text-transform: uppercase; color: var(--head-2);
-    border: 1px solid var(--head-line); padding: 1px 7px; border-radius: 3px;
-  }
   .brand p { margin: 0; flex: 1 1 420px; color: var(--head-2); font-size: var(--t-s); text-align: right; }
   .navrow { display: flex; align-items: flex-end; flex-wrap: wrap; gap: 8px 16px; margin-top: 10px; }
   nav { display: flex; flex-wrap: wrap; gap: 0 2px; }
@@ -381,11 +373,17 @@
 </head>
 <body>
 <a class="skip" href="#question">Skip to the question</a>
+<div class="beta" role="note" aria-label="Beta">
+  <div class="wrap">
+    <span class="betastamp">Beta</span>
+    <p>An unofficial prototype, here for testing. Answers can be wrong or change without
+      notice, so check anything you rely on.</p>
+  </div>
+</div>
 <header>
   <div class="wrap">
     <div class="brand">
       <h1>gnomAD toolbox</h1>
-      <span class="tag">Unofficial prototype</span>
       <p>Answers computed by gnomad-toolbox on the public gnomAD release tables, in Hail on
         this computer.</p>
     </div>

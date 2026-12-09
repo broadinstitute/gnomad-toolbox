@@ -155,7 +155,7 @@ components:
 
 Each answer is a base call printed over its evidence, as on a Sanger chromatogram printout: the number leads, and its quality sits directly beneath it. The page is white trace stock under one solid ink header field. Colour is kept for data, state and selection; everything else is ink, grey rules and blue-grey.
 
-This is an Operate page: a local, single-user tool served by `gnomad-toolbox ui`, tuned for a 1440 px screen share, and usable at 800 and 390 px. Light and dark follow the system and keep the same colour roles, with dark on an ink ground. The CSP allows no external fonts or images, so the page uses the system Helvetica Neue stack, a mono stack, and inline SVG icons. It has no raster assets.
+This is an Operate page: a local, single-user tool served by `gnomad-toolbox ui`, tuned for a 1440 px screen share, and usable at 800 and 390 px. The page is light only: it sets `color-scheme: light` and has no dark theme, whatever the system setting. The CSP allows no external fonts or images, so the page uses the system Helvetica Neue stack, a mono stack, and inline SVG icons. It has no raster assets.
 
 It rejects the category default: a grey page with white cards and one blue, and answers shown as raw field dumps.
 
@@ -170,25 +170,25 @@ It rejects the category default: a grey page with white cards and one blue, and 
 
 Ink and blue-grey on white stock. Each saturated colour has exactly one meaning.
 
-| Role | Token | Light | Dark |
-|---|---|---|---|
-| Page ground | `--stock` | #ffffff | #111418 |
-| History rail, table heads, ramp track | `--panel` | #f1f4f7 | #181c21 |
-| Inputs, menus, small buttons | `--raised` | #ffffff | #1c2127 |
-| Hover, selection, open state | `--tint` | #e6edf5 | #243040 |
-| Text, heavy rules | `--ink` | #16191d | #e7ebef |
-| Secondary text | `--ink-2` | #4c5764 | #aab3bd |
-| Hairlines | `--rule` | #d9dfe6 | #2c333b |
-| Control borders | `--field` | #737f8c | #7c8794 |
-| Header field | `--head` / `--head-text` / `--head-2` / `--head-line` | #16191d / #fff / #b4bdc7 / #4a535e | #222930 / #fff / #b2bbc5 / #59636e |
-| Provenance bars, AF ramp fill, reading bars | `--qbar` | #7d8fa4 | #5d6d7f |
-| Allele A / C / G / T | `--base-a` / `-c` / `-g` / `-t` | #11783f / #2160c4 / #16191d / #c42f29 | #52c784 / #7eadf3 / #e7ebef / #ff8077 |
-| QC pass / fail and not applied | `--pass` / `--fail` | #11783f / #c42f29 | #52c784 / #ff8077 |
-| Out of date | `--stale` | #8a5300 | #e8a94f |
-| Error box ground | `--bad-soft` | #fbeceb | #2e1c1b |
-| Links, focus ring | `--link` / `--focus` | #2160c4 | #8fbaf6 |
-| Primary action | `--action` / `--action-text` / `--action-hover` | #16191d / #fff / #343b44 | #e7ebef / #111418 / #fff |
-| Code block | `--code-bg` / `--code-text` / `--code-line` | #16191d / #e8ecf0 / #16191d | #0b0d10 / #e1e6eb / #2c333b |
+| Role | Token | Value |
+|---|---|---|
+| Page ground | `--stock` | #ffffff |
+| History rail, table heads, ramp track | `--panel` | #f1f4f7 |
+| Inputs, menus, small buttons | `--raised` | #ffffff |
+| Hover, selection, open state | `--tint` | #e6edf5 |
+| Text, heavy rules | `--ink` | #16191d |
+| Secondary text | `--ink-2` | #4c5764 |
+| Hairlines | `--rule` | #d9dfe6 |
+| Control borders | `--field` | #737f8c |
+| Header field | `--head` / `--head-text` / `--head-2` / `--head-line` | #16191d / #fff / #b4bdc7 / #4a535e |
+| Provenance bars, AF ramp fill, reading bars | `--qbar` | #7d8fa4 |
+| Allele A / C / G / T | `--base-a` / `-c` / `-g` / `-t` | #11783f / #2160c4 / #16191d / #c42f29 |
+| QC pass / fail and not applied | `--pass` / `--fail` | #11783f / #c42f29 |
+| Out of date | `--stale` | #8a5300 |
+| Error box ground | `--bad-soft` | #fbeceb |
+| Links, focus ring | `--link` / `--focus` | #2160c4 |
+| Primary action | `--action` / `--action-text` / `--action-hover` | #16191d / #fff / #343b44 |
+| Code block | `--code-bg` / `--code-text` / `--code-line` | #16191d / #e8ecf0 / #16191d |
 
 ### Named Rules
 
@@ -240,7 +240,7 @@ Edges are square or nearly square: 3px for the tag and stamps, 4px for controls,
 
 ## Components
 
-**Header.** A solid `--head` field holding the brand, the "Unofficial prototype" tag (an inline bordered label, 12px, uppercase), the right-aligned tagline, and the navigation row. The menu buttons are `--head-2`. The active one turns `--head-text`, weight 600, with a 3px underline. The dropdowns are `--raised` lists, 280 to 380px wide, with a two-line entry (bold name, then a 14px description) and an SVG check on the current entry. The gnomAD browser button is outlined in `--head-line`.
+**Header.** A solid `--head` field holding the brand, the right-aligned tagline (hidden under 560px), and the navigation row. The menu buttons are `--head-2`. The active one turns `--head-text`, weight 600, with a 3px underline. The dropdowns are `--raised` lists, 280 to 380px wide, with a two-line entry (bold name, then a 14px description) and an SVG check on the current entry. The gnomAD browser button is outlined in `--head-line`.
 
 **Buttons.**
 - **Primary:** an `--action` fill, weight 600, padding 9px 20px. The label names the task ("Look up", "List variants", "Get constraint"), never "Run".
@@ -271,6 +271,8 @@ On a fresh answer the bars grow upward over 700ms, staggered by 60ms.
 
 **Quality bar states.** The base bar is `--qbar`. `.pass` and `.fail` fill it with colour. `.absent` is a hollow `--qbar` ring. `.notapplied` is a hollow `--fail` ring. Under `forced-colors`, every bar gets a CanvasText border.
 
+**Beta notice.** A `--tint` strip above the header on every view, with a `--rule` bottom hairline and 14px `--ink` text: a "Beta" stamp (the stamp style below, in `--ink`) and one sentence saying this is an unofficial prototype for testing, that answers can be wrong or change, and to check anything relied on. It is not dismissible and carries no colour of its own, so it never competes with data or state.
+
 **Stamps.** An inline box with a 2px `currentColor` border: 12px, 700, 0.08em tracking, uppercase, 3px radius. A 14px note follows it. "Out of date" uses `--stale`. "Code only, not run" and "Cancelled" use `--ink-2`. A stamp sits on top of the answer and never removes it.
 
 **Waiting state.** Five 7px `--qbar` "reading" bars, 44px tall, rise in turn (1.4s loop, staggered by 0.15s). Beside them, "Running in Hail… N s" at 22px tabular, a note, and a Cancel button. With reduced motion the bars stand still.
@@ -290,7 +292,7 @@ On a fresh answer the bars grow upward over 700ms, staggered by 60ms.
 ### Do:
 - **Do** use colour only for data, state or selection.
 - **Do** keep A, C, G and T colours (`--base-a`, `--base-c`, `--base-g`, `--base-t`) on allele letters only.
-- **Do** put every new size, colour and radius on `:root` and give each colour a dark value in the `prefers-color-scheme: dark` block.
+- **Do** put every new size, colour and radius on `:root`. The page is light only; do not add a dark theme.
 - **Do** set figures with `tabular-nums lining-nums` and right-align numeric table columns.
 - **Do** mark a replaced or unrun answer with a stamp, and keep the answer visible below it.
 - **Do** wrap every animation in `prefers-reduced-motion: no-preference`, using `--ease` (cubic-bezier(0.16, 1, 0.3, 1)).
