@@ -182,6 +182,59 @@
   .runopts input[type=number] { width: 80px; padding: 4px 8px; }
   #status:empty { display: none; }
 
+  /* Column picker: a table's columns to show, or one to group the variants by. */
+  .colpick { margin: 16px 0 0; border: 1px solid var(--rule); border-radius: 4px; background: var(--raised); }
+  .colpick > summary {
+    display: flex; align-items: center; gap: 8px; padding: 10px 14px; cursor: pointer;
+    font-size: var(--t-s); font-weight: 600; list-style: none;
+  }
+  .colpick > summary::-webkit-details-marker { display: none; }
+  .colpick > summary .icon { transform: rotate(-90deg); transition: transform 160ms var(--ease); }
+  .colpick[open] > summary .icon { transform: none; }
+  .colpick[open] > summary { border-bottom: 1px solid var(--rule); }
+  .colpick > summary:hover { background: var(--panel); }
+  .colstatus { font-weight: 400; color: var(--ink-2); font-family: var(--mono); font-size: var(--t-xs); overflow-wrap: anywhere; }
+  .colbody { padding: 0 14px 14px; }
+  .colbar { display: flex; flex-wrap: wrap; gap: 10px 20px; align-items: flex-end; margin: 12px 0 8px; }
+  .colbar input[type=search] {
+    font: inherit; font-size: var(--t-s); color: var(--ink); background: var(--raised); width: 280px; max-width: 100%;
+    border: 1px solid var(--field); border-radius: 4px; padding: 7px 10px;
+  }
+  .colbar select { font-size: var(--t-s); padding: 7px 10px; max-width: 100%; }
+  .colbar .small { margin-bottom: 4px; }
+  .colnote:empty { display: none; }
+  .colnote { margin: 4px 0 8px; }
+  .colchosen { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 12px; }
+  .colchosen[hidden] { display: none; }
+  .chip {
+    display: inline-flex; align-items: center; gap: 6px; font: var(--t-xs)/1.4 var(--mono); color: var(--ink);
+    background: var(--tint); border: 1px solid transparent; border-radius: 3px; padding: 3px 6px 3px 8px; cursor: pointer;
+  }
+  .chip:hover { border-color: var(--field); }
+  .chip svg { width: 9px; height: 9px; flex: none; color: var(--ink-2); }
+  .colfields { border: 0; margin: 0; padding: 0; min-width: 0; }
+  .colfields:disabled .collist { opacity: 0.45; }
+  .collist { max-height: 440px; overflow: auto; border-top: 1px solid var(--rule); }
+  .colcat { border-bottom: 1px solid var(--rule); }
+  .colcat[hidden] { display: none; }
+  .colcat > summary {
+    display: flex; align-items: baseline; gap: 10px; padding: 8px 2px; cursor: pointer;
+    font-size: var(--t-s); font-weight: 600; color: var(--heading);
+  }
+  .ccount { font-weight: 400; font-size: var(--t-xs); color: var(--ink-2); }
+  .colrows {
+    list-style: none; margin: 0; padding: 0 0 8px; display: grid; gap: 0 24px;
+    grid-template-columns: repeat(auto-fill, minmax(min(340px, 100%), 1fr));
+  }
+  .colrows li { margin: 0; }
+  .colrows li[hidden] { display: none; }
+  .colrows label { display: grid; grid-template-columns: 16px minmax(0, 1fr); gap: 1px 10px; padding: 5px 4px; border-radius: 3px; cursor: pointer; }
+  .colrows label:hover { background: var(--panel); }
+  .colrows input { margin: 2px 0 0; grid-row: span 2; }
+  .cid { font: var(--t-xs)/1.45 var(--mono); overflow-wrap: anywhere; }
+  .ctype { color: var(--ink-2); margin-left: 6px; }
+  .cdesc { grid-column: 2; font-size: var(--t-xs); line-height: 1.4; color: var(--ink-2); }
+
   /* The answer: the call, its quality bars, then the evidence. */
   #result { padding-top: 24px; }
   .answer { position: relative; }
@@ -303,7 +356,7 @@
   }
   @keyframes reading { 0%, 100% { transform: scaleY(0.25); } 40% { transform: scaleY(1); } }
 
-  /* Notebook examples. */
+  /* Examples. */
   .nbtitle { font-size: var(--t-l); margin: 32px 0 2px; }
   .nbtitle:first-of-type { margin-top: 16px; }
   .examples { list-style: none; padding: 0; margin: 0; }
@@ -445,7 +498,7 @@
           </div>
         </div>
         <button type="button" class="menubtn" data-tab="run">Your code</button>
-        <button type="button" class="menubtn" data-tab="examples">Notebook examples</button>
+        <button type="button" class="menubtn" data-tab="examples">Examples</button>
       </nav>
       <button type="button" id="gb-open" class="gbopen" aria-expanded="false"
         title="Show the gnomAD browser in a panel at the bottom of this page; while it is open, it shows the page for each answer">gnomAD browser</button>
@@ -500,6 +553,10 @@
         <label><input type="checkbox" name="mane_select_only"> ... in the MANE Select transcript</label>
         <label><input type="checkbox" name="include_failing"> include variants that fail QC</label>
       </div>
+      <details class="colpick" data-table-from="data_type">
+        <summary><svg class="icon" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 4.5 6 8l3.5-3.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Columns and grouping</span> <span class="colstatus">default columns</span></summary>
+        <div class="colbody"></div>
+      </details>
       <div class="buttons">
         <button class="primary" type="submit" value="run">List variants</button>
         <button class="secondary" type="submit" value="code">Show code only</button>
@@ -526,6 +583,10 @@
       <div class="row">
         <label><input type="checkbox" name="include_failing"> include variants that fail QC</label>
       </div>
+      <details class="colpick" data-table-from="data_type">
+        <summary><svg class="icon" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 4.5 6 8l3.5-3.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Columns and grouping</span> <span class="colstatus">default columns</span></summary>
+        <div class="colbody"></div>
+      </details>
       <div class="buttons">
         <button class="primary" type="submit" value="run">List variants</button>
         <button class="secondary" type="submit" value="code">Show code only</button>
@@ -580,6 +641,10 @@
       </div>
       <p class="hint">LOEUF, pLI, missense Z, and observed/expected counts for the MANE
         Select transcript (else the canonical one), from constraint v4.1.1.</p>
+      <details class="colpick" data-table="constraint">
+        <summary><svg class="icon" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 4.5 6 8l3.5-3.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Columns</span> <span class="colstatus">default columns</span></summary>
+        <div class="colbody"></div>
+      </details>
       <div class="buttons">
         <button class="primary" type="submit" value="run">Get constraint</button>
         <button class="secondary" type="submit" value="code">Show code only</button>
@@ -735,7 +800,7 @@ const TOKEN = "__TOKEN__";
 const BROWSER = "https://gnomad.broadinstitute.org";
 const HISTORY_KEY = "gnomad-toolbox-history";
 const MAX_HISTORY = 40;
-// Notebook examples, grouped by notebook (from gnomad_toolbox/assistant/examples.py).
+// Examples, grouped by notebook (from gnomad_toolbox/assistant/examples.py).
 const NOTEBOOK_EXAMPLES = __EXAMPLES__;
 const EXAMPLE_BY_CODE = new Map(NOTEBOOK_EXAMPLES.flatMap(nb =>
   nb.examples.map(ex => [ex.code.trimEnd(), { ...ex, notebookTitle: nb.title }])));
@@ -877,7 +942,7 @@ function payloadFor(form, codeOnly) {
     p.pass_only = !p.include_failing;
     delete p.include_failing;
   }
-  return p;
+  return { ...p, ...pickerPayload(form.dataset.kind) };
 }
 
 // Put a saved question back in its form, so it can be changed and asked again.
@@ -896,6 +961,246 @@ function fillForm(kind, p) {
     }
   }
   if (p.limit) document.getElementById("limit").value = p.limit;
+  fillPicker(kind, p);
+}
+
+// Column picker: the columns of the table a form reads (POST /api/columns, from the
+// table's schema), to choose those the answer shows, or one to group variants by.
+// Nothing chosen means the recipe's default columns, so the request leaves them out.
+const catalogs = {};
+const pickers = {};
+function loadCatalog(table) {
+  if (!catalogs[table]) {
+    catalogs[table] = fetch("/api/columns", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Toolbox-Token": TOKEN },
+      body: JSON.stringify({ table }),
+    }).then(async (res) => {
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+      return data;
+    });
+    catalogs[table].catch(() => delete catalogs[table]);
+  }
+  return catalogs[table];
+}
+function crossIcon() {
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("viewBox", "0 0 10 10");
+  svg.setAttribute("aria-hidden", "true");
+  const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+  path.setAttribute("d", "M2 2l6 6M8 2l-6 6");
+  path.setAttribute("stroke", "currentColor");
+  path.setAttribute("stroke-width", "1.6");
+  path.setAttribute("stroke-linecap", "round");
+  svg.append(path);
+  return svg;
+}
+function pickerTable(state) {
+  return state.box.dataset.table || state.form.elements[state.box.dataset.tableFrom].value;
+}
+// Chosen columns: the defaults first, in their order, then the rest in table order.
+function orderColumns(catalog, ids) {
+  const set = new Set(ids);
+  const first = catalog.defaults.filter(i => set.has(i));
+  return [...first, ...catalog.columns.map(c => c.id).filter(i => set.has(i) && !first.includes(i))];
+}
+function shownColumns(state) {
+  return state.chosen || (state.catalog ? state.catalog.defaults : []);
+}
+function setChosen(state, ids) {
+  const ordered = orderColumns(state.catalog, ids);
+  const defaults = state.catalog.defaults;
+  const same = ordered.length === defaults.length && defaults.every(i => ordered.includes(i));
+  state.chosen = same ? null : ordered;
+  state.note = ordered.length ? "" : "Choose at least one column.";
+}
+function pickerPayload(kind) {
+  const state = pickers[kind];
+  if (!state) return {};
+  if (state.groupBy) return { group_by: state.groupBy };
+  return state.chosen ? { columns: state.chosen } : {};
+}
+function pickerStatus(state) {
+  const status = state.box.querySelector(".colstatus");
+  if (state.groupBy) status.textContent = `grouped by ${state.groupBy}`;
+  else if (!state.chosen) status.textContent = "default columns";
+  else status.textContent = `${state.chosen.length} column${state.chosen.length === 1 ? "" : "s"}`;
+}
+// The question changed: stamp the answer out of date.
+function pickerChanged(state) {
+  pickerStatus(state);
+  state.form.dispatchEvent(new Event("change"));
+}
+async function syncPicker(state) {
+  const table = pickerTable(state);
+  const body = state.box.querySelector(".colbody");
+  if (!state.catalog || state.catalog.table !== table) {
+    if (state.box.open) body.replaceChildren(el("p", { class: "hint" }, `Reading the columns of the ${table} table.`));
+    let catalog;
+    try {
+      catalog = await loadCatalog(table);
+    } catch (err) {
+      body.replaceChildren(el("p", { class: "error" }, `Could not list the columns: ${err.message || err}`));
+      return;
+    }
+    if (pickerTable(state) !== table) return;
+    state.catalog = catalog;
+    const ids = new Set(catalog.columns.map(c => c.id));
+    const notes = [];
+    if (state.chosen) {
+      const dropped = state.chosen.filter(i => !ids.has(i));
+      if (dropped.length) notes.push(`Not in ${table}, so left out: ${dropped.join(", ")}.`);
+      setChosen(state, state.chosen.filter(i => ids.has(i)));
+    }
+    if (state.groupBy && !catalog.columns.some(c => c.id === state.groupBy && c.groupable)) {
+      notes.push(`${state.groupBy} is not in ${table}, so the variants are not grouped.`);
+      state.groupBy = "";
+    }
+    state.note = notes.join(" ");
+    pickerStatus(state);
+  }
+  buildPicker(state);
+}
+function buildPicker(state) {
+  const { catalog } = state;
+  const body = state.box.querySelector(".colbody");
+  const note = el("p", { class: "hint colnote", "aria-live": "polite" }, state.note);
+  const chips = el("div", { class: "colchosen", "aria-label": "Columns shown" });
+  const fields = el("fieldset", { class: "colfields" },
+    el("legend", { class: "sr-only" }, `Columns of the ${catalog.table} v${catalog.version} table`));
+  const list = el("div", { class: "collist" });
+  fields.append(list);
+  const boxes = new Map();
+  const cats = [];
+  for (const name of catalog.categories) {
+    const cols = catalog.columns.filter(c => c.category === name);
+    const count = el("span", { class: "ccount" });
+    const rows = cols.map(c => {
+      const input = el("input", { type: "checkbox", value: c.id });
+      boxes.set(c.id, input);
+      const names = c.names.join(", ");
+      const label = el("label", { title: `In the answer: ${names}` }, input,
+        el("span", { class: "cid" }, c.id, el("span", { class: "ctype" }, c.type)),
+        c.description ? el("span", { class: "cdesc" }, c.description) : null);
+      const li = el("li", {}, label);
+      li.dataset.text = `${c.id} ${names} ${c.description}`.toLowerCase();
+      return li;
+    });
+    const cat = el("details", { class: "colcat" }, el("summary", {}, name, count), el("ul", { class: "colrows" }, rows));
+    cats.push({ cat, cols, count, rows });
+    list.append(cat);
+  }
+  const refresh = () => {
+    const shown = shownColumns(state);
+    for (const [id, input] of boxes) input.checked = shown.includes(id);
+    for (const { cols, count } of cats) {
+      const n = cols.filter(c => shown.includes(c.id)).length;
+      count.textContent = n ? `${n} of ${cols.length} chosen` : `${cols.length}`;
+    }
+    chips.replaceChildren(...shown.map(id => {
+      const chip = el("button", { type: "button", class: "chip", title: `Remove ${id}` }, id, crossIcon());
+      chip.addEventListener("click", () => {
+        setChosen(state, shown.filter(i => i !== id));
+        refresh();
+        pickerChanged(state);
+      });
+      return chip;
+    }));
+    chips.hidden = Boolean(state.groupBy);
+    fields.disabled = Boolean(state.groupBy);
+    note.textContent = state.groupBy
+      ? `One row per value of ${state.groupBy}, with the number of variants (n_variants), largest first. ` +
+        "The columns apply when the variants are not grouped."
+      : state.note;
+  };
+  list.addEventListener("change", (event) => {
+    const input = event.target;
+    const shown = shownColumns(state).filter(i => i !== input.value);
+    setChosen(state, input.checked ? [...shown, input.value] : shown);
+    refresh();
+    pickerStatus(state);
+  });
+  const search = el("input", { type: "search", placeholder: "e.g. cadd, hgvsp, lof, nfe" });
+  const filter = () => {
+    const words = search.value.toLowerCase().split(/\s+/).filter(Boolean);
+    for (const { cat, rows } of cats) {
+      let any = false;
+      for (const li of rows) {
+        const hit = words.every(w => li.dataset.text.includes(w));
+        li.hidden = !hit;
+        any = any || hit;
+      }
+      cat.hidden = !any;
+      if (words.length) cat.open = any;
+    }
+  };
+  // Typing a search does not change the question, and Enter does not submit it.
+  search.addEventListener("input", (event) => {
+    event.stopPropagation();
+    filter();
+  });
+  search.addEventListener("change", event => event.stopPropagation());
+  search.addEventListener("keydown", (event) => {
+    if (event.key === "Enter") event.preventDefault();
+  });
+  const reset = el("button", { type: "button", class: "small" }, "Default columns");
+  reset.addEventListener("click", () => {
+    state.chosen = null;
+    state.note = "";
+    refresh();
+    pickerChanged(state);
+  });
+  const clear = el("button", { type: "button", class: "small" }, "Clear");
+  clear.addEventListener("click", () => {
+    state.chosen = [];
+    state.note = "Choose at least one column.";
+    refresh();
+    pickerChanged(state);
+  });
+  const bar = el("div", { class: "colbar" });
+  const groupable = catalog.columns.filter(c => c.groupable);
+  if (groupable.length) {
+    const select = el("select", {}, el("option", { value: "" }, "Nothing: one row per variant"),
+      catalog.categories.map(name => {
+        const opts = groupable.filter(c => c.category === name);
+        return opts.length ? el("optgroup", { label: name }, opts.map(c => el("option", { value: c.id }, c.id))) : null;
+      }));
+    select.value = state.groupBy;
+    select.addEventListener("change", () => {
+      state.groupBy = select.value;
+      refresh();
+      pickerStatus(state);
+    });
+    bar.append(el("label", { class: "field" }, el("span", {}, "Group the variants by"), select));
+  }
+  bar.append(el("label", { class: "field" }, el("span", {}, "Find a column"), search), reset, clear);
+  body.replaceChildren(bar, note, chips, fields);
+  refresh();
+}
+function fillPicker(kind, p) {
+  const state = pickers[kind];
+  if (!state) return;
+  state.chosen = Array.isArray(p.columns) ? [...p.columns] : null;
+  state.groupBy = p.group_by || "";
+  state.note = "";
+  pickerStatus(state);
+  if (state.chosen || state.groupBy) state.box.open = true;
+  if (state.box.open) syncPicker(state);
+}
+for (const box of document.querySelectorAll(".colpick")) {
+  const form = box.closest("form");
+  const state = { form, box, catalog: null, chosen: null, groupBy: "", note: "" };
+  pickers[form.dataset.kind] = state;
+  box.addEventListener("toggle", () => {
+    if (box.open) syncPicker(state);
+  });
+  if (box.dataset.tableFrom) {
+    form.elements[box.dataset.tableFrom].addEventListener("change", () => {
+      if (state.catalog || box.open) syncPicker(state);
+    });
+  }
+  pickerStatus(state);
 }
 
 for (const form of document.querySelectorAll("form")) {
@@ -1037,15 +1342,17 @@ function describe(e) {
   const consequences = cats.length ? cats.join(", ") : "all consequences";
   const af = p.max_af !== null && p.max_af !== undefined ? `AF <= ${p.max_af}` : null;
   const failing = p.pass_only === false ? "incl. failing QC" : null;
+  const shape = p.group_by ? `by ${p.group_by}` :
+    Array.isArray(p.columns) ? `${p.columns.length} column${p.columns.length === 1 ? "" : "s"}` : null;
   switch (e.kind) {
     case "variant":
       return { title: p.variant, detail: detail((p.data_types || []).join(", "),
         p.ancestry && "by ancestry", p.transcripts && "transcripts") };
     case "gene":
       return { title: p.gene, detail: detail(p.data_type, consequences,
-        p.lof_hc && (p.mane_select_only ? "LOFTEE HC (MANE)" : "LOFTEE HC"), af, failing) };
+        p.lof_hc && (p.mane_select_only ? "LOFTEE HC (MANE)" : "LOFTEE HC"), af, failing, shape) };
     case "region":
-      return { title: p.region, detail: detail(p.data_type, consequences, af, failing) };
+      return { title: p.region, detail: detail(p.data_type, consequences, af, failing, shape) };
     case "freq_bins":
       return { title: p.where, detail: detail(p.data_type, `edges ${(p.af_cutoffs || []).join(", ")}`, failing) };
     case "age":
@@ -1058,11 +1365,12 @@ function describe(e) {
     case "allele_number":
       return { title: p.where, detail: p.data_type };
     case "constraint":
+      return { title: p.gene, detail: detail(shape) };
     case "constraint_plofs":
       return { title: p.gene, detail: "" };
   }
   const ex = EXAMPLE_BY_CODE.get(String(p.code).trimEnd());
-  if (ex) return { kind: "Notebook example", title: ex.title, detail: `${ex.notebookTitle} · ${ex.section}` };
+  if (ex) return { kind: "Example", title: ex.title, detail: `${ex.notebookTitle} · ${ex.section}` };
   return { title: firstCodeLine(p.code), detail: "" };
 }
 // The same question: same form, same inputs (cached or not), same mode.
@@ -1285,6 +1593,7 @@ const FIELD_LABELS = {
   mane_select: "MANE Select", canonical: "Canonical", transcript: "Transcript", gene: "Gene",
   gene_id: "Gene ID", gene_symbol: "Gene", exp_prop_mean: "pext (mean over tissues)",
   lof: "LOFTEE", lof_flags: "LOFTEE flags", exome_coverage: "Exome coverage",
+  n_variants: "Variants",
 };
 // The fields shown first; the rest fold into "All fields".
 const KEY_FIELDS = {
@@ -1528,7 +1837,7 @@ function renderEntry(e, saved = false) {
   return art;
 }
 
-// Notebook examples: Run fills in Your code and runs it; the history names the example.
+// Examples: Run fills in Your code and runs it; the history names the example.
 function openExample(ex) {
   selectTab("run");
   const form = document.getElementById("form-run");

@@ -74,7 +74,7 @@ def test_instruction_field_paths_exist() -> None:
 
 
 def test_tools_are_registered() -> None:
-    """The seven tools have descriptions; all but the code runner are read-only."""
+    """The eight tools have descriptions; all but the code runner are read-only."""
     tools = {t.name: t for t in asyncio.run(mcp_server.server.list_tools())}
     assert set(tools) == {
         "lookup_variant",
@@ -82,6 +82,7 @@ def test_tools_are_registered() -> None:
         "gene_constraint",
         "run_toolbox_code",
         "list_toolbox_functions",
+        "list_table_columns",
         "explain_field",
         "describe_datasets",
     }
@@ -106,6 +107,30 @@ def test_code_only_returns_code_steps_and_filters() -> None:
     assert "present_as" in out and "answer" not in out
     out = mcp_server.lookup_variant("1-55051215-G-GA", ["joint"], code_only=True)
     assert 'data_type="joint", version="4.1"' in out["code"]
+
+
+def test_columns_and_group_by() -> None:
+    """Columns are listed offline, and chosen columns or groups reach the code."""
+    out = mcp_server.list_table_columns("exomes", search="cadd")
+    assert [c["id"] for c in out["columns"]] == [
+        "in_silico_predictors.cadd.phred",
+        "in_silico_predictors.cadd.raw_score",
+    ]
+    out = mcp_server.list_table_columns("genomes", groupable_only=True)
+    assert out["columns"] and all(c["groupable"] for c in out["columns"])
+    chosen = ["freq[adj]", "in_silico_predictors.cadd.phred"]
+    out = mcp_server.gene_variants("PCSK9", columns=chosen, code_only=True)
+    assert "cadd_phred=ht.in_silico_predictors.cadd.phred" in out["code"]
+    out = mcp_server.gene_variants(
+        "PCSK9", group_by="vep.most_severe_consequence", code_only=True
+    )
+    assert "counts = grouped.aggregate(n_variants=hl.agg.count())" in out["code"]
+    out = mcp_server.gene_constraint("PCSK9", columns=["mis.z_score"], code_only=True)
+    assert "result = ht.select(mis_z=ht.mis.z_score)" in out["code"]
+    with pytest.raises(ToolError, match="cannot group"):
+        mcp_server.gene_variants("PCSK9", group_by="freq[adj]", code_only=True)
+    with pytest.raises(ToolError, match="table must be one of"):
+        mcp_server.list_table_columns("nope")
 
 
 def test_bad_input_is_a_tool_error() -> None:

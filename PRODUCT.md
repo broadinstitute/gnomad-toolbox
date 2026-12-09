@@ -54,7 +54,7 @@ It runs locally and needs no Google account: the public bucket is read anonymous
   container image; README quickstart for macOS and Linux). It opens at `127.0.0.1` with a
   random token in the URL.
 - Tabs: Variant, Gene variants, Gene constraint, Your code (free-form toolbox code that
-  assigns `result`), and Notebook examples (all 31 examples from the toolbox notebooks,
+  assigns `result`), and Examples (all 31 examples from the toolbox notebooks,
   ready to run).
 - "Show code only" prints a recipe's code without running it. "Edit in Your code" copies
   a recipe's code into the code tab.
@@ -114,7 +114,7 @@ obs/exp, pLoF, LOFTEE HC/LC, MANE Select, canonical transcript.
   - "Findings for the team" and "Known limitations".
 - `evals/`: the questions, held-out tasks, grader, and results.
 - `gnomad_toolbox/notebooks/` and `assistant/examples.py`: the 31 notebook examples on the
-  Notebook examples tab.
+  Examples tab.
 - README quickstart (container on macOS and Linux) and setup docs.
 
 What does not exist, and must not be invented:

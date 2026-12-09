@@ -10,10 +10,11 @@ without running it (no Java needed).
 import json
 import textwrap
 from dataclasses import asdict
-from typing import Any, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional
 
 import click
 
+from gnomad_toolbox.assistant.columns import TABLES, describe_columns
 from gnomad_toolbox.assistant.doctor import format_checks, run_checks
 from gnomad_toolbox.assistant.environment import FAIL
 from gnomad_toolbox.assistant.fields import (
@@ -47,6 +48,10 @@ Examples:
   gnomad-toolbox variant 1-55051215-G-GA
   gnomad-toolbox variant X-31241164-C-T --data-type exomes --ancestry
   gnomad-toolbox gene PCSK9 --plof --lof-hc --max-af 0.001
+  gnomad-toolbox gene PCSK9 --plof --group-by vep.most_severe_consequence
+  gnomad-toolbox columns exomes cadd
+  gnomad-toolbox gene PCSK9 --missense --column 'freq[nfe_adj]' \\
+      --column in_silico_predictors.cadd.phred
   gnomad-toolbox constraint PCSK9
   gnomad-toolbox constraint PCSK9 --code-only
   gnomad-toolbox run my_query.py
@@ -73,6 +78,25 @@ limit_option = click.option(
 no_cache_option = click.option(
     "--no-cache", is_flag=True, help="Rerun even if an identical run is cached."
 )
+
+
+def column_option(table: str, default: str) -> Callable[[Callable], Callable]:
+    """
+    Option choosing the columns to show.
+
+    :param table: Table named in the help, for `gnomad-toolbox columns`.
+    :param default: The default columns, in words.
+    :return: Click option.
+    """
+    return click.option(
+        "--column",
+        "columns",
+        multiple=True,
+        help=(
+            f"Column to show, by ID (list them with `gnomad-toolbox columns {table}`); "
+            f"repeat for several. Default: {default}."
+        ),
+    )
 
 
 def _bullets(title: str, items: List[str]) -> List[str]:
@@ -231,6 +255,15 @@ def variant(
     type=click.Choice(["exomes", "genomes"]),
     help="Release table to read.",
 )
+@column_option(
+    "exomes", "adj AC, AN, AF, homozygote count, filters, most severe consequence"
+)
+@click.option(
+    "--group-by",
+    default=None,
+    help="Count the variants per value of this column (e.g. "
+    "vep.most_severe_consequence) instead of listing them.",
+)
 @code_only_option
 @json_option
 @limit_option
@@ -246,6 +279,8 @@ def gene(
     max_af: Optional[float],
     include_failing: bool,
     data_type: str,
+    columns: tuple,
+    group_by: Optional[str],
     code_only: bool,
     as_json: bool,
     limit: int,
@@ -264,19 +299,76 @@ def gene(
         max_af=max_af,
         pass_only=not include_failing,
         data_type=data_type,
+        columns=list(columns) or None,
+        group_by=group_by,
     )
     emit(recipe, code_only, as_json, limit, no_cache)
 
 
 @main.command()
 @click.argument("gene")
+@column_option(
+    "constraint", "LOEUF, pLI, pLoF and missense obs/exp/oe, Z scores, flags"
+)
 @code_only_option
 @json_option
 @no_cache_option
-def constraint(gene: str, code_only: bool, as_json: bool, no_cache: bool) -> None:
+def constraint(
+    gene: str, columns: tuple, code_only: bool, as_json: bool, no_cache: bool
+) -> None:
     """Show LOEUF, pLI, missense Z, and obs/exp for the MANE Select/canonical row."""
-    recipe = build(gene_constraint, gene)
+    recipe = build(gene_constraint, gene, columns=list(columns) or None)
     emit(recipe, code_only, as_json, 50, no_cache)
+
+
+def format_columns(d: Dict[str, Any]) -> str:
+    """
+    Format :func:`gnomad_toolbox.assistant.columns.describe_columns` as text.
+
+    :param d: Column description.
+    :return: Text.
+    """
+    lines = [f"{d['table']} v{d['version']}; always shown: {', '.join(d['key'])}"]
+    if d["defaults"]:
+        lines.append(
+            textwrap.fill(
+                f"Shown when no --column is given: {', '.join(d['defaults'])}",
+                88,
+                subsequent_indent="  ",
+            )
+        )
+    if not d["columns"]:
+        lines.append("No columns match.")
+    for category in d["categories"]:
+        lines += ["", f"{category}:"]
+        for c in d["columns"]:
+            if c["category"] != category:
+                continue
+            group = ", --group-by" if c["groupable"] else ""
+            lines.append(f"  {c['id']}  ({c['type']}{group})")
+            if c["description"]:
+                lines.append(
+                    textwrap.fill(
+                        c["description"],
+                        88,
+                        initial_indent="      ",
+                        subsequent_indent="      ",
+                    )
+                )
+    return "\n".join(lines) + "\n"
+
+
+@main.command(name="columns")
+@click.argument("table", type=click.Choice(TABLES))
+@click.argument("search", required=False)
+@click.option("--groupable", is_flag=True, help="Only the columns --group-by accepts.")
+@json_option
+def columns_command(
+    table: str, search: Optional[str], groupable: bool, as_json: bool
+) -> None:
+    """List a release table's columns for --column and --group-by; SEARCH filters."""
+    d = describe_columns(table, search=search, groupable_only=groupable)
+    click.echo(json.dumps(d, indent=2) if as_json else format_columns(d), nl=as_json)
 
 
 @main.command(name="run")

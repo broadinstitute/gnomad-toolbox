@@ -17,6 +17,7 @@ from evals.hail_grade import (
     init_hail,
     release_globals,
 )
+from gnomad_toolbox.assistant.columns import DEFAULT_COLUMNS
 from gnomad_toolbox.assistant.functions import public_functions, toolbox_calls
 from gnomad_toolbox.assistant.recipes import RECIPES as ALL_RECIPES
 from gnomad_toolbox.assistant.recipes import (
@@ -65,10 +66,31 @@ RECIPES = {
         "PCSK9", missense=True, synonymous=True, pass_only=False, data_type="genomes"
     ),
     "gene_all": lambda: gene_variants("PCSK9"),
+    "gene_columns": lambda: gene_variants(
+        "PCSK9",
+        plof=True,
+        lof_hc=True,
+        columns=[
+            "freq[adj]",
+            "freq[nfe_adj]",
+            "vep.transcript_consequences.hgvsp",
+            "vep.transcript_consequences.lof",
+            "in_silico_predictors.cadd.phred",
+        ],
+    ),
+    "gene_grouped": lambda: gene_variants(
+        "PCSK9", plof=True, group_by="vep.most_severe_consequence"
+    ),
     "constraint": lambda: gene_constraint("PCSK9"),
+    "constraint_columns": lambda: gene_constraint(
+        "PCSK9", columns=["lof.oe_ci.upper", "mis.z_score", "lof.gen_anc_obs.global"]
+    ),
     "region": lambda: region_variants("1-55039447-55064852", plof=True, max_af=0.01),
     "region_all": lambda: region_variants(
         "chr1:55,039,447-55,064,852", pass_only=False, data_type="genomes"
+    ),
+    "region_grouped": lambda: region_variants(
+        "1-55039447-55064852", pass_only=False, data_type="genomes", group_by="filters"
     ),
     "constraint_plofs": lambda: constraint_plofs("PCSK9"),
     "age": lambda: age_distribution("1-55051215-G-GA"),
@@ -314,6 +336,75 @@ def test_gene_constraint_field_paths(monkeypatch) -> None:
     namespace: dict = {}
     exec(gene_constraint("PCSK9").code, namespace)  # noqa: S102
     assert {"loeuf", "pli", "mis_z", "constraint_flags"} <= set(namespace["result"].row)
+    exec(RECIPES["constraint_columns"]().code, namespace)  # noqa: S102
+    assert list(namespace["result"].row) == [
+        *stand_in.key,
+        "loeuf",
+        "mis_z",
+        "lof_gen_anc_obs_global",
+    ]
+
+
+@pytest.mark.parametrize(
+    "name,fields",
+    [
+        ("gene_columns", ["AC", "AN", "AF", "homozygote_count", "AC_nfe"]),
+        ("gene_grouped", ["most_severe_consequence", "n_variants"]),
+        ("region_grouped", ["filters", "n_variants"]),
+    ],
+)
+def test_chosen_columns_and_groups_build(stand_in_toolbox, name, fields) -> None:
+    """Chosen columns and grouped counts build on the real schema."""
+    recipe = RECIPES[name]()
+    result = run_on_stand_in(recipe.code, recipe.query["data_type"])["result"]
+    assert set(fields) <= set(result.row)
+
+
+def test_default_columns_render_the_default_code() -> None:
+    """Choosing exactly the default columns renders the same code as choosing none."""
+    for data_type in ("exomes", "genomes"):
+        default = gene_variants("PCSK9", data_type=data_type)
+        chosen = gene_variants(
+            "PCSK9", data_type=data_type, columns=DEFAULT_COLUMNS[data_type]
+        )
+        assert chosen.code == default.code
+    chosen = gene_constraint("PCSK9", columns=DEFAULT_COLUMNS["constraint"])
+    assert chosen.code == gene_constraint("PCSK9").code
+
+
+def test_columns_and_group_by_text() -> None:
+    """Steps and caveats describe the chosen columns or the grouping."""
+    chosen = RECIPES["gene_columns"]()
+    assert 'nfe = ht.freq[ht.freq_index_dict["nfe_adj"]]' in chosen.code
+    assert chosen.query["columns"][1] == "freq[nfe_adj]"
+    assert any(s.startswith("ht.select keeps the chosen columns") for s in chosen.steps)
+    assert any("filter_to_high_confidence_loftee trims" in c for c in chosen.caveats)
+    every = gene_variants("PCSK9", columns=["vep.transcript_consequences.lof"])
+    assert any("every VEP 105 transcript" in c for c in every.caveats)
+    grouped = RECIPES["region_grouped"]()
+    assert "grouped = ht.group_by(filters=ht.filters)" in grouped.code
+    assert "filters [] (empty) is PASS." in grouped.caveats
+    assert grouped.query["group_by"] == "filters"
+    assert any(s.startswith("group_by groups the variants") for s in grouped.steps)
+
+
+@pytest.mark.parametrize(
+    "kwargs,error",
+    [
+        ({"columns": ["filters"], "group_by": "filters"}, "not both"),
+        ({"group_by": "freq[adj]"}, "cannot group"),
+        ({"columns": ["nope"]}, "not a column of the exomes table"),
+        ({"columns": []}, "at least one"),
+        ({"columns": ["lof.pLI"]}, "not a column"),
+    ],
+)
+def test_columns_and_group_by_rejects(kwargs, error) -> None:
+    """Bad columns or groupings are refused before any code is built."""
+    with pytest.raises(ValueError, match=error):
+        gene_variants("PCSK9", **kwargs)
+    if "columns" in kwargs and "group_by" not in kwargs:
+        with pytest.raises(ValueError):
+            region_variants("1-100-200", **kwargs)
 
 
 @pytest.mark.parametrize("table", ["exomes", "genomes", "joint"])
@@ -482,6 +573,38 @@ def test_gene_constraint_summary() -> None:
     assert "pLI 0.00, missense Z 1.24" in s["text"]
     assert "Flagged (no_exp_lof)" in s["text"]
     assert summarize(gene_constraint("PCSK9"), _table())["value"] == "Not found"
+
+
+def test_grouped_summary() -> None:
+    """Grouped answers report the total, the number of values, and the largest."""
+    recipe = gene_variants("PCSK9", plof=True, group_by="vep.most_severe_consequence")
+    s = summarize(
+        recipe,
+        _table(
+            {"most_severe_consequence": "frameshift_variant", "n_variants": 67},
+            {"most_severe_consequence": "stop_gained", "n_variants": 31},
+        ),
+    )
+    assert s["text"] == (
+        "98 variants in PCSK9 (exomes v4.1.1): pLoF; PASS. By "
+        "vep.most_severe_consequence: 2 values, the largest frameshift_variant (67)."
+    )
+    assert (s["value"], s["detail"]) == ("98", "2 groups by vep.most_severe_consequence")
+    by_filters = region_variants("1-100-200", pass_only=False, group_by="filters")
+    cut = {"n_rows": 3, "rows": [{"filters": [], "n_variants": 10}], "truncated": True}
+    s = summarize(by_filters, cut)
+    assert s["value"] == "≥ 10" and "the largest PASS (10)" in s["text"]
+    assert "3 values; the 1 largest hold 10 variants" in s["text"]
+    assert summarize(by_filters, _table())["text"].startswith("No variants in")
+
+
+def test_constraint_summary_without_loeuf() -> None:
+    """Chosen constraint columns without LOEUF name the transcript instead."""
+    row = {"gene": "PCSK9", "transcript": "ENST00000302118", "mane_select": True,
+           "mis_z": 1.236046}
+    s = summarize(gene_constraint("PCSK9", columns=["mis.z_score"]), _table(row))
+    assert (s["label"], s["value"]) == ("Transcript", "ENST00000302118")
+    assert s["text"] == "PCSK9: ENST00000302118 (MANE Select), constraint v4.1.1."
 
 
 def test_freq_bin_summary_orders_bins() -> None:

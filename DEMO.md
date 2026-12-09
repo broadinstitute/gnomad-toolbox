@@ -26,11 +26,12 @@ Nothing has been pushed or published. The earlier browser-API version is kept on
 | Session | `gnomad_toolbox/assistant/session.py` | One local Hail session reading the public bucket UNAUTHENTICATED |
 | Function catalogue | `gnomad_toolbox/assistant/functions.py` | Signature, docstring, and "applies / does not apply" notes for every public toolbox function |
 | Field docs | `gnomad_toolbox/assistant/fields.py` | `explain_field` and `describe_datasets` (versions taken from `load_data`) |
-| CLI | `gnomad-toolbox` | `variant`, `gene`, `constraint`, `run FILE`, `functions`, `explain`, `datasets` (text, or `--json`), `doctor`, `ui`; `--code-only` prints the code without Java |
+| Column catalog | `gnomad_toolbox/assistant/columns.py`, `data/table_schemas.json` | Every column of the exomes, genomes, joint, and constraint tables, read from their row schemas and the release index dicts (1,228 in all, with descriptions). Gene and region variant lists and gene constraint can show chosen columns (an explicit `ht.select`) or count variants per value of one (`group_by`) |
+| CLI | `gnomad-toolbox` | `variant`, `gene`, `constraint`, `columns TABLE [SEARCH]`, `run FILE`, `functions`, `explain`, `datasets` (text, or `--json`), `doctor`, `ui`; `--column`/`--group-by` choose what `gene` and `constraint` show; `--code-only` prints the code without Java |
 | Web page | `gnomad_toolbox/assistant/web.py`, `data/ui.html`; `docker/open-ui.sh` | `gnomad-toolbox ui` serves a local page (standard library only) with a form for each recipe (grouped in Variants, Frequency, Constraint, pext, and Coverage menus), a box for your own code, and every notebook example ready to run (`assistant/examples.py`). Each answer shows a table, the code, the steps, the filters applied and not applied, caveats, and the tables read, with links that show the gnomAD browser in a panel docked at the bottom of the page. A History panel keeps each question and its code in the browser (`localStorage`), with "Download .py". Loopback only, a random token in the URL and on every API call, local `Host` only (no DNS rebinding), JSON only, and a per-page script nonce in the CSP. `docker/open-ui.sh` starts it in the image and opens the browser |
 | Setup checks | `gnomad_toolbox/assistant/environment.py`, `doctor.py` | Find the Java Spark will start and its version, and the Java each connector jar needs (from its class files). `init_hail` runs them first, so a missing Java fails with the fix instead of `JAVA_GATEWAY_EXITED`. `gnomad-toolbox doctor` adds the bucket, the cache, `spark-defaults.conf`, and an optional live read |
 | Container image | `Dockerfile`, `docker/` | Java 11, Hail 0.2.135, gcs-connector 3.1.24 (checksum-checked), anonymous reads, non-root user; all 141 Python dependencies pinned to the versions the tests ran with (`docker/lock.py`); `mcp` runs the server, anything else is a CLI command. Builds with Podman, Colima, Apple's `container`, or Docker (no BuildKit-only syntax), for the host CPU. Built here with Podman 6.2.1 (linux/arm64); `doctor --live` passes in the container |
-| MCP server | `gnomad-toolbox-mcp` | 7 tools: `lookup_variant`, `gene_variants`, `gene_constraint`, `run_toolbox_code`, `list_toolbox_functions`, `explain_field`, `describe_datasets`. Its instructions require the code and filters in every answer and list the core Hail pitfalls |
+| MCP server | `gnomad-toolbox-mcp` | 8 tools: `lookup_variant`, `gene_variants`, `gene_constraint`, `run_toolbox_code`, `list_toolbox_functions`, `list_table_columns`, `explain_field`, `describe_datasets`. Its instructions require the code and filters in every answer and list the core Hail pitfalls |
 | Skill | `.claude/skills/gnomad-data/SKILL.md` | Tool choice, required answer format, dataset table, 16 pitfalls, and a cheat-sheet of each function's default filters |
 | New toolbox functions | `filtering/constraint.py`, `filtering/frequency.py` | `get_gene_constraint` (MANE Select/canonical Ensembl rows) and `filter_by_max_af` |
 | Evals | `evals/` | 15 lookup questions (answers re-derived with the toolbox), 14 Hail code-writing tasks, and 17 held-out Hail tasks |
@@ -177,7 +178,7 @@ In the smoke test, Haiku called `lookup_variant` once ($0.003, 17 s). Its reply 
 The page's menus group the questions: Variants (single, in a gene, in a region),
 Frequency (counts by frequency bin, carrier ages), Constraint (gene metrics, the pLoFs
 it counts), pext (a variant, a gene or region), and Coverage (read depth, allele
-number); then Your code and Notebook examples.
+number); then Your code and Examples.
 Rerun steps 2-4 there (answers come from the cache). The variant answer leads with
 its summary sentence and the joint AF on a log scale, then a bar for the data type,
 one for each table's QC status, and a hollow red one naming the filters not applied
@@ -195,7 +196,14 @@ question stamps the answer "Out of date".
   Each answer also links to the page it is about; for code, the server reads the
   literal arguments of its toolbox calls (a variant ID or contig/position/ref/alt, a
   gene symbol, intervals). While the panel is open, it follows each answer.
-- Notebook examples lists all 31 examples from the four notebooks. Run "Exomes
+- Variants › In a gene, In a region, and Constraint › Gene metrics have a "Columns
+  and grouping" section. Open it on the PCSK9 pLoF question, search "nfe", tick
+  `freq[nfe_adj]`, then search "cadd" and tick `in_silico_predictors.cadd.phred`: the
+  code gains `nfe = ht.freq[ht.freq_index_dict["nfe_adj"]]` and the columns. Then
+  pick "Group the variants by" `vep.most_severe_consequence`: the answer is one row
+  per consequence with its count (PCSK9 exomes, pLoF, LOFTEE HC, AF ≤ 0.001: 127
+  variants, 67 frameshift).
+- Examples lists all 31 examples from the four notebooks. Run "Exomes
   v4.1.1": it prints the schema (`ht.describe()`, shown under "Printed output") and
   shows 5 variants as columns.
 

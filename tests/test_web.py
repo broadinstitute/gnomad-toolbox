@@ -97,6 +97,16 @@ def test_recipe_browser_pages(no_hail) -> None:
             "exomes or genomes",
         ),
         ("/api/pext", {"variant": "1-1-A-T", "tissues": 1}, "true or false"),
+        ("/api/gene", {"gene": "PCSK9", "columns": "filters"}, "list of column IDs"),
+        ("/api/gene", {"gene": "PCSK9", "group_by": 3}, "column ID"),
+        (
+            "/api/gene",
+            {"gene": "PCSK9", "columns": ["filters"], "group_by": "filters"},
+            "not both",
+        ),
+        ("/api/region", {"region": "1-1-2", "group_by": "freq[adj]"}, "cannot group"),
+        ("/api/constraint", {"gene": "PCSK9", "columns": ["filters"]}, "not a column"),
+        ("/api/columns", {"table": "nope"}, "table must be one of"),
         ("/api/run", {"code": "  "}, "result"),
         ("/api/run", {"code": 1}, "result"),
     ],
@@ -106,6 +116,28 @@ def test_bad_input_is_400(no_hail, path, payload, message) -> None:
     status, data = web.handle_api(path, payload)
     assert status == 400
     assert message in data["error"]
+
+
+def test_columns_catalog_and_choices(no_hail) -> None:
+    """The picker's catalog loads without Hail, and choices reach the code."""
+    status, data = web.handle_api("/api/columns", {"table": "genomes"})
+    assert status == 200
+    assert data["defaults"] == ["freq[adj]", "filters", "vep.most_severe_consequence"]
+    assert any(c["id"] == "freq[ami_adj]" for c in data["columns"])
+    chosen = {"columns": ["filters", "in_silico_predictors.cadd.phred"]}
+    status, data = web.handle_api(
+        "/api/gene", {"gene": "PCSK9", **chosen, "code_only": True}
+    )
+    assert status == 200
+    assert "cadd_phred=ht.in_silico_predictors.cadd.phred" in data["code"]
+    status, data = web.handle_api(
+        "/api/region", {"region": "1-100-200", "group_by": "filters", "code_only": True}
+    )
+    assert "grouped = ht.group_by(filters=ht.filters)" in data["code"]
+    status, data = web.handle_api(
+        "/api/gene", {"gene": "PCSK9", "group_by": "", "code_only": True}
+    )
+    assert status == 200 and "group_by" not in data["code"]
 
 
 def test_unknown_path_and_non_object(no_hail) -> None:

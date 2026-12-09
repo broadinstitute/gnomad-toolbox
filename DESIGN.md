@@ -255,6 +255,13 @@ Edges are square or nearly square: 3px for the tag and stamps, 4px for controls,
 
 **Inputs.** `--raised`, a 1px `--field` border, 4px radius, padding 8px 10px. The question input is mono at 300px wide (full width under 560px). Checkboxes use `accent-color: var(--ink)`. An invalid input gets a `--fail` border. A label sits above its control in 14px `--ink-2`. Run options sit on the button row, pushed to the right.
 
+**Column picker.** A closed `<details>` below a form's options (variants in a gene or region; gene metrics), in a 1px `--rule` box on `--raised`, 4px radius. The summary is "Columns and grouping" ("Columns" for constraint), weight 600 at 14px, with a rotating SVG chevron. After it comes the state in 12px mono `--ink-2`: "default columns", "N columns" or "grouped by X". Opened, it shows:
+- **Controls:** a "Group the variants by" select (variant lists only; the first option is "Nothing: one row per variant"), a "Find a column" search, and small "Default columns" and "Clear" buttons.
+- **Chosen columns:** chips in 12px mono on `--tint` with an SVG cross that removes the column, in output order.
+- **Column list:** up to 440px tall and scrolling. Each table category is a closed `<details>` in `--heading` 600, with "N of M chosen". Its rows sit in a grid of columns at least 340px wide. Each row has a checkbox, the mono column ID and its type in `--ink-2`, then a 12px `--ink-2` description.
+
+While a column groups the variants, the list is disabled at 45% opacity and a note says why. Defaults are never sent: only a changed choice reaches the code. A change stamps the answer "Out of date".
+
 **Answer (signature component).** The parts come in this order:
 1. **Heading:** the variant ID in mono with base-coloured alleles, followed by the 16px `--ink-2` question kind and tables.
 2. **Call:** a label and the value at `--t-call`, weight 600.

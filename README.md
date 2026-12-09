@@ -367,6 +367,10 @@ podman run --rm -v gnomad-toolbox-cache:/cache gnomad-toolbox variant 1-55051215
 ```commandline
 gnomad-toolbox variant 1-55051215-G-GA                # exomes, genomes, and joint
 gnomad-toolbox gene PCSK9 --plof --lof-hc --max-af 0.001
+gnomad-toolbox columns exomes cadd                    # find column IDs to show
+gnomad-toolbox gene PCSK9 --missense --column 'freq[nfe_adj]' \
+    --column in_silico_predictors.cadd.phred           # choose the columns
+gnomad-toolbox gene PCSK9 --plof --group-by vep.most_severe_consequence
 gnomad-toolbox constraint PCSK9 --code-only           # print the code, no Java needed
 gnomad-toolbox run my_query.py                        # your own toolbox code
 gnomad-toolbox datasets                               # versions, groups, setup, limits
@@ -374,6 +378,16 @@ gnomad-toolbox datasets                               # versions, groups, setup,
 
 Each recipe answer starts with a one-sentence summary (the MCP tools return it as
 `summary`), then the answer, the exact code, and the filters applied and not applied.
+
+Gene and region variant lists and gene constraint show a few columns by default.
+`gnomad-toolbox columns TABLE [SEARCH]` lists every column of the exomes, genomes,
+joint, or constraint table, read from its schema: frequencies per genetic ancestry
+group (`freq[afr_adj]`), FAF, grpmax, filters, VEP and per-transcript fields, in silico
+scores, region flags, site metrics, and constraint metrics. `--column` (repeatable)
+shows those instead, and `--group-by` counts the variants per value of a string or
+true/false column (for example `filters` or `vep.most_severe_consequence`). The code
+stays explicit: the chosen columns become an `ht.select(...)`, and grouping becomes
+`group_by(...).aggregate(n_variants=hl.agg.count())`.
 
 With the image, use `podman run --rm -v gnomad-toolbox-cache:/cache gnomad-toolbox` in
 place of `gnomad-toolbox`.
@@ -409,6 +423,9 @@ docker/open-ui.sh          # image: starts it in Podman and opens the page
 - With the image, rebuild after pulling changes (`podman build -t gnomad-toolbox .`).
   Stop it with `podman stop gnomad-toolbox-ui`. For another tool or port:
   `CONTAINER_TOOL=docker PORT=9000 docker/open-ui.sh`.
+- Variants in a gene or region, and gene metrics, have a "Columns and grouping"
+  section: search the table's columns by name or description, tick the ones to show,
+  or pick a column to count the variants by. The chosen columns go into the code.
 - Each question keeps its last answer. "Show code only" prints the code without
   running it, and "Edit in Your code" copies a recipe's code to Your code to change it.
   Changing the question marks the answer shown as out of date, and a running question
@@ -416,7 +433,7 @@ docker/open-ui.sh          # image: starts it in Podman and opens the page
 - The History panel lists every question with its code; click one to see its answer
   again with the form filled in. "Copy all code" and "Download .py" collect the code
   of every question in one file. History is kept in your browser only.
-- Notebook examples has every example from the toolbox's notebooks, ready to
+- Examples has every example from the toolbox's notebooks, ready to
   run: "Run" opens one in Your code and runs it, and "Code" shows it first. What the
   code prints (such as `ht.describe()`) is shown below the answer.
 - Variants, genes, transcripts, and loci in answers link to their gnomAD browser
@@ -459,11 +476,13 @@ the cache once the first run finishes.
 
 The MCP server's tools:
 
-- **Recipes:** `lookup_variant`, `gene_variants`, `gene_constraint`. (The web page's
-  other questions are recipes too, in `assistant/recipes.py`, but are not MCP tools
-  yet; an assistant can run the same code with `run_toolbox_code`.)
+- **Recipes:** `lookup_variant`, `gene_variants` (with `columns` or `group_by`),
+  `gene_constraint` (with `columns`). (The web page's other questions are recipes
+  too, in `assistant/recipes.py`, but are not MCP tools yet; an assistant can run the
+  same code with `run_toolbox_code`.)
 - **Your own code:** `run_toolbox_code`.
-- **Reference:** `list_toolbox_functions`, `explain_field`, `describe_datasets`.
+- **Reference:** `list_toolbox_functions`, `list_table_columns`, `explain_field`,
+  `describe_datasets`.
 
 The agent skill in `.claude/skills/gnomad-data/` tells an assistant which tool to use,
 how to present answers, and the pitfalls to check.

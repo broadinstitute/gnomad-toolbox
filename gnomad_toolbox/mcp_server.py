@@ -19,6 +19,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 
 from gnomad_toolbox.assistant import fields, functions, recipes
+from gnomad_toolbox.assistant.columns import describe_columns
 from gnomad_toolbox.assistant.runner import run_code
 
 PRESENT = (
@@ -38,7 +39,9 @@ How to answer:
 - Prefer a recipe tool: lookup_variant (one variant: frequencies, filters, grpmax,
   FAF, ancestry groups, transcripts), gene_variants (a gene's variants with
   consequence, LOFTEE, PASS, and AF filters), gene_constraint (LOEUF, pLI, missense
-  Z, obs/exp).
+  Z, obs/exp). To show other fields (in silico scores, ancestry frequencies, HGVS,
+  ...) or count variants per value of a field, find the column IDs with
+  list_table_columns and pass them as columns or group_by.
 - Otherwise write toolbox code and run it with run_toolbox_code. Call
   list_toolbox_functions for exact signatures and default filters, and explain_field
   for every field the code reads. The code must assign `result`.
@@ -189,6 +192,8 @@ def gene_variants(
     max_af: Optional[float] = None,
     pass_only: bool = True,
     data_type: Literal["exomes", "genomes"] = "exomes",
+    columns: Optional[List[str]] = None,
+    group_by: Optional[str] = None,
     limit: int = 50,
     code_only: bool = False,
 ) -> Dict[str, Any]:
@@ -199,8 +204,9 @@ def gene_variants(
     UTR, else exons), then optionally filter_by_consequence_category,
     filter_to_high_confidence_loftee, and filter_by_max_af. answer.n_rows is the
     number of matching variants; rows holds the first `limit` with adj AC, AN, AF,
-    homozygote count, filters, and most severe consequence. Returns the exact code,
-    steps, and filters applied and not applied.
+    homozygote count, filters, and most severe consequence (or the chosen columns).
+    With group_by, rows are the values of that column with n_variants each, largest
+    first. Returns the exact code, steps, and filters applied and not applied.
 
     :param gene: GENCODE gene symbol, e.g. "PCSK9".
     :param categories: Keep variants with a transcript consequence in any of "plof",
@@ -215,6 +221,12 @@ def gene_variants(
         (default True).
     :param data_type: "exomes" (v4.1.1, default) or "genomes" (v4.1.1). The joint
         table has no VEP annotations.
+    :param columns: Column IDs to show instead of the defaults, from
+        list_table_columns, e.g. ["freq[adj]", "freq[nfe_adj]",
+        "in_silico_predictors.cadd.phred", "vep.transcript_consequences.hgvsp"].
+    :param group_by: Column ID to count variants by instead of listing them, e.g.
+        "vep.most_severe_consequence" or "filters" (groupable columns in
+        list_table_columns). Not with columns.
     :param limit: Maximum rows returned (default 50); n_rows is always the total.
     :param code_only: Return the code and explanation without running it.
     :return: Dict with answer, code, steps, filters_applied, filters_not_applied,
@@ -233,6 +245,8 @@ def gene_variants(
             max_af=max_af,
             pass_only=pass_only,
             data_type=data_type,
+            columns=columns,
+            group_by=group_by,
         ),
         code_only,
         limit,
@@ -240,7 +254,9 @@ def gene_variants(
 
 
 @tool(READ_ONLY)
-def gene_constraint(gene: str, code_only: bool = False) -> Dict[str, Any]:
+def gene_constraint(
+    gene: str, columns: Optional[List[str]] = None, code_only: bool = False
+) -> Dict[str, Any]:
     """
     Get a gene's constraint metrics with gnomad-toolbox code (get_gene_constraint).
 
@@ -250,11 +266,16 @@ def gene_constraint(gene: str, code_only: bool = False) -> Dict[str, Any]:
     and constraint_flags (do not interpret flagged rows).
 
     :param gene: GENCODE gene symbol, matched exactly, e.g. "PCSK9".
+    :param columns: Column IDs to show instead of the defaults, from
+        list_table_columns("constraint"), e.g. ["lof.oe_ci.upper",
+        "lof_hc_lc.oe_ci.upper", "mis.oe_ci.upper"].
     :param code_only: Return the code and explanation without running it.
     :return: Dict with answer, code, steps, filters_applied, filters_not_applied,
         caveats, source, and toolbox_functions.
     """
-    return _respond(lambda: recipes.gene_constraint(gene), code_only, 50)
+    return _respond(
+        lambda: recipes.gene_constraint(gene, columns=columns), code_only, 50
+    )
 
 
 @tool(RUNS_CODE)
@@ -306,6 +327,37 @@ def list_toolbox_functions(name: Optional[str] = None) -> List[Dict[str, Any]]:
         if not funcs:
             raise ToolError(f"no toolbox function named {name!r}")
     return funcs
+
+
+@tool(OFFLINE)
+def list_table_columns(
+    table: Literal["exomes", "genomes", "joint", "constraint"],
+    search: Optional[str] = None,
+    groupable_only: bool = False,
+) -> Dict[str, Any]:
+    """
+    List the columns of a release table, for the columns and group_by options.
+
+    Every field of the table's rows, read from its schema: frequencies per genetic
+    ancestry group (e.g. "freq[afr_adj]", "faf[adj]"), grpmax/fafmax, filters, VEP
+    fields and per-transcript fields (e.g. "vep.transcript_consequences.hgvsp"), in
+    silico predictors, region flags, site metrics, histograms, and constraint
+    metrics. Each has an ID (pass it to gene_variants or gene_constraint), the
+    field name(s) in the answer, its type, a description, and whether it can group
+    variants. The key (locus and alleles; gene and transcript) is always shown. No
+    data is read.
+
+    :param table: "exomes", "genomes" (gene_variants), "joint" (for reference), or
+        "constraint" (gene_constraint).
+    :param search: Keep columns whose ID, names, or description contain every word,
+        e.g. "cadd", "spliceai", "nfe freq", "loeuf".
+    :param groupable_only: Keep only the columns group_by accepts.
+    :return: Dict with table, version, key, defaults, categories, and columns.
+    """
+    try:
+        return describe_columns(table, search=search, groupable_only=groupable_only)
+    except ValueError as e:
+        raise ToolError(str(e)) from e
 
 
 @tool(OFFLINE)

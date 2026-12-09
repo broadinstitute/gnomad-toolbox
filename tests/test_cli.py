@@ -42,6 +42,33 @@ def test_code_only_prints_code_and_filters_without_hail(no_hail) -> None:
     assert "Answer:" not in out.output
 
 
+def test_columns_and_group_by(no_hail) -> None:
+    """`columns` lists a table's columns; --column and --group-by reach the code."""
+    out = invoke("columns", "exomes", "cadd")
+    assert out.exit_code == 0, out.output
+    assert "  in_silico_predictors.cadd.phred  (float32)" in out.output
+    assert "  vep.most_severe_consequence  (" not in out.output
+    out = invoke("columns", "constraint", "--json")
+    assert json.loads(out.output)["defaults"][0] == "lof.oe_ci.upper"
+    out = invoke(
+        "gene",
+        "PCSK9",
+        "--column",
+        "freq[nfe_adj]",
+        "--column",
+        "in_silico_predictors.revel_max",
+        "--code-only",
+    )
+    assert out.exit_code == 0, out.output
+    assert "revel_max=ht.in_silico_predictors.revel_max" in out.output
+    out = invoke("gene", "PCSK9", "--group-by", "filters", "--code-only")
+    assert "grouped = ht.group_by(filters=ht.filters)" in out.output
+    out = invoke("constraint", "PCSK9", "--column", "mis.z_score", "--code-only")
+    assert "result = ht.select(mis_z=ht.mis.z_score)" in out.output
+    out = invoke("gene", "PCSK9", "--group-by", "freq[adj]")
+    assert out.exit_code == 2 and "cannot group" in out.output
+
+
 def test_bad_input_is_a_usage_error(no_hail) -> None:
     """Invalid variants and genes fail before any code is built."""
     out = invoke("variant", "rs527413419")

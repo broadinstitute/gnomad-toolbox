@@ -25,6 +25,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 from urllib.parse import parse_qs, urlparse
 
+from gnomad_toolbox.assistant.columns import describe_columns
 from gnomad_toolbox.assistant.examples import notebook_examples
 from gnomad_toolbox.assistant.functions import public_functions
 from gnomad_toolbox.assistant.recipes import (
@@ -114,6 +115,38 @@ def _max_af(payload: Dict[str, Any]) -> Optional[float]:
     return float(value)
 
 
+def _columns(payload: Dict[str, Any]) -> Optional[List[str]]:
+    """
+    Read the optional list of column IDs to show.
+
+    :param payload: Request JSON.
+    :return: Column IDs, or None for the recipe's default columns.
+    :raises ValueError: If it is not a list of strings.
+    """
+    value = payload.get("columns")
+    if value is None:
+        return None
+    if not isinstance(value, list) or not all(isinstance(c, str) for c in value):
+        raise ValueError("columns must be a list of column IDs")
+    return value
+
+
+def _group_by(payload: Dict[str, Any]) -> Optional[str]:
+    """
+    Read the optional column to group variants by.
+
+    :param payload: Request JSON.
+    :return: Column ID, or None (also for "") to list the variants.
+    :raises ValueError: If it is not a string.
+    """
+    value = payload.get("group_by")
+    if value in (None, ""):
+        return None
+    if not isinstance(value, str):
+        raise ValueError("group_by must be a column ID")
+    return value
+
+
 def _recipe_response(build: Callable[[], Any], payload: Dict[str, Any]):
     """
     Build a recipe and run it, or return only its code and explanation.
@@ -169,6 +202,8 @@ def _gene(payload: Dict[str, Any]) -> Dict[str, Any]:
             max_af=_max_af(payload),
             pass_only=_flag(payload, "pass_only", True),
             data_type=_data_type(payload),
+            columns=_columns(payload),
+            group_by=_group_by(payload),
         ),
         payload,
     )
@@ -182,7 +217,10 @@ def _constraint(payload: Dict[str, Any]) -> Dict[str, Any]:
     :return: Response.
     """
     return _recipe_response(
-        lambda: gene_constraint(str(payload.get("gene", ""))), payload
+        lambda: gene_constraint(
+            str(payload.get("gene", "")), columns=_columns(payload)
+        ),
+        payload,
     )
 
 
@@ -250,6 +288,8 @@ def _region(payload: Dict[str, Any]) -> Dict[str, Any]:
             max_af=_max_af(payload),
             pass_only=_flag(payload, "pass_only", True),
             data_type=_data_type(payload),
+            columns=_columns(payload),
+            group_by=_group_by(payload),
         ),
         payload,
     )
@@ -457,6 +497,16 @@ def browser_pages(code: str) -> List[Dict[str, str]]:
     return pages
 
 
+def _table_columns(payload: Dict[str, Any]) -> Dict[str, Any]:
+    """
+    List the columns of a release table, for the column picker.
+
+    :param payload: Request JSON (``table``: exomes, genomes, joint, or constraint).
+    :return: See columns.describe_columns.
+    """
+    return describe_columns(str(payload.get("table", "")))
+
+
 def _run(payload: Dict[str, Any]) -> Dict[str, Any]:
     """
     Run the user's own toolbox code.
@@ -486,6 +536,7 @@ ROUTES = {
     "/api/coverage": _coverage,
     "/api/allele_number": _allele_number,
     "/api/run": _run,
+    "/api/columns": _table_columns,
 }
 
 

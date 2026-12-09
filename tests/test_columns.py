@@ -1,0 +1,303 @@
+"""Offline tests for the column catalog: schemas, IDs, names, and the code it renders."""
+
+import gzip
+import json
+import keyword
+import os
+import re
+
+import black
+import hail as hl
+import pytest
+
+from evals.hail_grade import build_row, evaluate, release_globals, release_table
+from gnomad_toolbox.assistant.columns import (
+    DEFAULT_COLUMNS,
+    MAX_COLUMNS,
+    TABLES,
+    _by_id,
+    call_lines,
+    check_columns,
+    check_group_by,
+    column_words,
+    describe_columns,
+    group_lines,
+    hail_path,
+    parse_type,
+    select_lines,
+    table_columns,
+    table_schemas,
+    type_name,
+)
+from gnomad_toolbox.assistant.recipes import release_version
+from tests.test_assistant_runner import constraint_stand_in
+
+PUBLIC = os.path.join(os.path.dirname(__file__), "fixtures", "public")
+FIXTURES = {
+    "exomes": "gnomad.exomes.v4.1.1.sites",
+    "genomes": "gnomad.genomes.v4.1.1.sites",
+    "joint": "gnomad.joint.v4.1.sites",
+    "constraint": "gnomad.v4.1.1.constraint_metrics",
+}
+
+
+def test_parse_type() -> None:
+    """Scala-syntax types parse to nested tuples and print as Hail names them."""
+    t = parse_type(
+        "Struct{a:Array[Int32],`b c`:Dict[String,Set[Float64]],l:Locus(GRCh38),"
+        "h:Struct{bin_edges:Array[Float64],bin_freq:Array[Int64],n_smaller:Int64,"
+        "n_larger:Int64}}"
+    )
+    assert t[0] == "struct"
+    fields = dict(t[1])
+    assert fields["a"] == ("array", "Int32")
+    assert fields["b c"] == ("dict", "String", ("set", "Float64"))
+    assert [type_name(fields[f]) for f in ("a", "b c", "l", "h")] == [
+        "array<int32>",
+        "dict<str, set<float64>>",
+        "locus<GRCh38>",
+        "histogram",
+    ]
+
+
+@pytest.mark.parametrize(
+    "bad", ["Struct{a:Int32", "Struct{a:", "Array[Int32", "Int32 Int32", ""]
+)
+def test_parse_type_rejects(bad) -> None:
+    """Truncated or trailing text is not a type."""
+    with pytest.raises(ValueError, match="not a Hail type"):
+        parse_type(bad)
+
+
+def test_hail_path_indexes_keywords() -> None:
+    """Fields named like Python keywords are indexed, not read as attributes."""
+    assert hail_path(["info", "AS_FS"]) == "ht.info.AS_FS"
+    assert hail_path(["lof", "gen_anc_obs", "global"]) == 'ht.lof.gen_anc_obs["global"]'
+
+
+@pytest.mark.parametrize("table", TABLES)
+def test_schemas_match_the_release_metadata(table) -> None:
+    """The packaged schemas are the release tables' own, at the versions load_data reads."""
+    path = os.path.join(PUBLIC, f"{FIXTURES[table]}.metadata.json.gz")
+    with gzip.open(path, "rt", encoding="utf-8") as f:
+        spec = json.load(f)["table_type"]
+    key, row = re.fullmatch(r"Table\{global:.*,key:\[(.*?)\],row:(.*)\}", spec).groups()
+    schema = table_schemas()[table]
+    assert schema["key"] == key.split(",") and schema["row"] == row
+    if table != "constraint":
+        assert schema["version"] == release_version(table)
+
+
+@pytest.mark.parametrize("table", TABLES)
+def test_catalog_ids_and_names_are_unique(table) -> None:
+    """Every column has its own ID and names; only fields of one array share a name."""
+    columns = table_columns(table)
+    assert len({c.id for c in columns}) == len(columns)
+    assert not set(table_schemas()[table]["key"]) & {c.id for c in columns}
+    owner = {}
+    for c in columns:
+        for name in c.names:
+            assert name.isidentifier() and not keyword.iskeyword(name), name
+            tag = c.path if c.subfield else c.id
+            assert owner.setdefault(name, tag) == tag, name
+
+
+def test_catalog_contents() -> None:
+    """Spot checks of IDs, names, types, descriptions, and grouping."""
+    exomes = _by_id("exomes")
+    afr = exomes["freq[afr_adj]"]
+    assert afr.names == ("AC_afr", "AN_afr", "AF_afr", "homozygote_count_afr")
+    assert afr.description.startswith("All individuals in afr (African")
+    assert not any(re.search(r"\d", i) for i in exomes if i.startswith("freq["))
+    assert exomes["in_silico_predictors.cadd.phred"].names == ("cadd_phred",)
+    assert exomes["vep.transcript_consequences.hgvsp"].subfield == "hgvsp"
+    assert exomes["vep.most_severe_consequence"].groupable
+    assert exomes["filters"].groupable and exomes["filters"].type == "set<str>"
+    assert not exomes["vep.allele_string"].groupable
+    assert not exomes["vep.transcript_consequences.lof"].groupable
+    joint = _by_id("joint")
+    assert joint["joint.freq[adj]"].names[0] == "joint_AC"
+    assert joint["exomes.faf[afr_adj]"].index == "ht.exomes_globals.faf_index_dict"
+    constraint = _by_id("constraint")
+    assert constraint["lof.oe_ci.upper"].names == ("loeuf",)
+    assert not any(c.groupable for c in table_columns("constraint"))
+
+
+@pytest.mark.parametrize("table", TABLES)
+def test_describe_columns(table) -> None:
+    """The picker's catalog lists defaults, categories in order, and every column."""
+    out = describe_columns(table)
+    assert out["defaults"] == DEFAULT_COLUMNS.get(table, [])
+    if out["defaults"]:
+        assert check_columns(table, out["defaults"]) == out["defaults"]
+    assert len(out["columns"]) == len(table_columns(table))
+    assert {c["category"] for c in out["columns"]} == set(out["categories"])
+    assert {"id", "names", "type", "category", "description", "groupable"} == set(
+        out["columns"][0]
+    )
+    if table in ("exomes", "genomes"):
+        assert out["categories"][0] == "Frequencies (freq)"
+
+
+@pytest.mark.parametrize(
+    "ids,error",
+    [
+        ([], "at least one"),
+        ("filters", "list of column IDs"),
+        ([1], "list of column IDs"),
+        (["nope"], "'nope' is not a column of the exomes table"),
+        (["locus"], "is not a column"),
+        ([c.id for c in table_columns("exomes")][: MAX_COLUMNS + 1], "at most"),
+    ],
+)
+def test_check_columns_rejects(ids, error) -> None:
+    """Unknown, empty, and over-long column lists are refused."""
+    with pytest.raises(ValueError, match=error):
+        check_columns("exomes", ids)
+
+
+def test_check_columns_strips_and_dedupes() -> None:
+    """Repeats are dropped and the order kept."""
+    assert check_columns("exomes", [" filters", "freq[adj]", "filters"]) == [
+        "filters",
+        "freq[adj]",
+    ]
+    with pytest.raises(ValueError, match="table must be one of"):
+        check_columns("joint_v4", ["filters"])
+
+
+@pytest.mark.parametrize(
+    "table,column",
+    [
+        ("exomes", "freq[adj]"),
+        ("exomes", "vep.transcript_consequences.lof"),
+        ("exomes", "vep.id"),
+        ("exomes", "nope"),
+        ("constraint", "gene_flags"),
+    ],
+)
+def test_check_group_by_rejects(table, column) -> None:
+    """Only str/bool columns outside arrays (and filters) can group variants."""
+    with pytest.raises(ValueError, match="cannot group variants"):
+        check_group_by(table, column)
+
+
+def test_call_lines_wraps_like_black() -> None:
+    """Calls fit on one line, wrap their arguments, or explode one per line."""
+    short = call_lines("result = ht.select", ["a=ht.a", "b=ht.b"])
+    assert short == ["result = ht.select(a=ht.a, b=ht.b)"]
+    args = [f"field_{i}=ht.info.field_{i}" for i in range(6)]
+    for lines in (call_lines("result = ht.select", args), short):
+        code = "\n".join(lines) + "\n"
+        assert black.format_str(code, mode=black.Mode()) == code
+    one = call_lines("grouped = ht.group_by", ["x" * 90])
+    assert one == ["grouped = ht.group_by(", f"    {'x' * 90}", ")"]
+
+
+def _chunks(ids, size=MAX_COLUMNS):
+    """Split IDs into lists of at most size."""
+    return [ids[i : i + size] for i in range(0, len(ids), size)]
+
+
+@pytest.mark.parametrize("table", TABLES)
+def test_every_column_renders_and_builds(table) -> None:
+    """
+    Every column's code is black-formatted and builds on the real schema.
+
+    Columns are taken in schema order and reversed, so every column appears next
+    to different neighbours, in groups of at most MAX_COLUMNS.
+    """
+    ht = constraint_stand_in() if table == "constraint" else release_table(table)
+    ids = [c.id for c in table_columns(table)]
+    for chunk in _chunks(ids) + _chunks(ids[::-1]):
+        lines, names = select_lines(table, chunk)
+        code = "\n".join(lines) + "\n"
+        assert black.format_str(code, mode=black.Mode()) == code
+        namespace = {"ht": ht, "hl": hl}
+        exec(code, namespace)  # noqa: S102
+        assert list(namespace["result"].row) == list(ht.key) + names
+
+
+@pytest.mark.parametrize("table", ["exomes", "genomes", "joint"])
+def test_every_groupable_column_builds(table) -> None:
+    """Grouping code builds for each groupable column and counts per value."""
+    ht = release_table(table)
+    for c in table_columns(table):
+        if not c.groupable:
+            continue
+        lines, name = group_lines(table, c.id)
+        code = "\n".join(lines) + "\n"
+        assert black.format_str(code, mode=black.Mode()) == code
+        namespace = {"ht": ht, "hl": hl}
+        exec(code, namespace)  # noqa: S102
+        assert list(namespace["result"].row) == [name, "n_variants"]
+
+
+@pytest.mark.parametrize(
+    "table,ids,spec,expected",
+    [
+        (
+            "exomes",
+            [
+                "freq[afr_adj]",
+                "faf[adj]",
+                "in_silico_predictors.cadd.phred",
+                "vep.transcript_consequences.hgvsp",
+                "vep.transcript_consequences.lof",
+            ],
+            {
+                "freq[afr_adj].AC": 5,
+                "faf[adj].faf95": 0.01,
+                "in_silico_predictors.cadd.phred": 21.5,
+                "vep.transcript_consequences": [
+                    {"hgvsp": "p.Arg1Ter", "lof": "HC", "gene_symbol": "PCSK9"}
+                ],
+            },
+            {
+                "AC_afr": 5,
+                "faf95": 0.01,
+                "cadd_phred": 21.5,
+                "transcript_consequences": [{"hgvsp": "p.Arg1Ter", "lof": "HC"}],
+            },
+        ),
+        (
+            "joint",
+            ["joint.freq[adj]", "exomes.freq[afr_adj]", "genomes.filters"],
+            {
+                "joint.freq[adj].AC": 7,
+                "exomes.freq[afr_adj].AC": 2,
+                "genomes.filters": ["AC0"],
+            },
+            {"joint_AC": 7, "exomes_AC_afr": 2, "genomes_filters": {"AC0"}},
+        ),
+    ],
+)
+def test_chosen_columns_read_the_right_values(table, ids, spec, expected) -> None:
+    """Indexed entries go through the right index dict; arrays keep the chosen fields."""
+    lines, _ = select_lines(table, ids)
+    namespace = {"ht": release_table(table), "hl": hl}
+    exec("\n".join(lines), namespace)  # noqa: S102
+    out = evaluate(
+        namespace["result"]._tir.new_row,
+        {"row": build_row(table, spec), "global": release_globals(table)},
+    )
+    for name, value in expected.items():
+        assert out[name] == value, name
+
+
+def test_column_words() -> None:
+    """Chosen columns are described with their paths; array fields are grouped."""
+    words = column_words(
+        "exomes",
+        [
+            "freq[adj]",
+            "vep.transcript_consequences.hgvsp",
+            "in_silico_predictors.cadd.phred",
+            "vep.transcript_consequences.lof",
+        ],
+    )
+    assert words == (
+        "AC, AN, AF, homozygote_count (freq[adj]); transcript_consequences (hgvsp, "
+        "lof of each vep.transcript_consequences); cadd_phred "
+        "(in_silico_predictors.cadd.phred)"
+    )
