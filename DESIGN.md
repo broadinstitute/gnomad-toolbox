@@ -10,10 +10,12 @@ colors:
   ink-2: "#4c5764"
   rule: "#d9dfe6"
   field: "#737f8c"
-  head: "#16191d"
+  head: "#13396b"
   head-text: "#ffffff"
-  head-2: "#b4bdc7"
-  head-line: "#4a535e"
+  head-2: "#b8c8dd"
+  head-line: "#46679a"
+  heading: "#13396b"
+  band: "#edf2f9"
   qbar: "#7d8fa4"
   base-a: "#11783f"
   base-c: "#2160c4"
@@ -25,16 +27,16 @@ colors:
   bad-soft: "#fbeceb"
   link: "#2160c4"
   focus: "#2160c4"
-  action: "#16191d"
+  action: "#2160c4"
   action-text: "#ffffff"
-  action-hover: "#343b44"
+  action-hover: "#1a4f9f"
   code-bg: "#16191d"
   code-text: "#e8ecf0"
 typography:
   call:
     fontFamily: "Helvetica Neue, Helvetica, Arial, sans-serif"
     fontSize: "52px"
-    fontWeight: 300
+    fontWeight: 600
     lineHeight: 1.05
     letterSpacing: "-0.02em"
     fontFeature: "tnum, lnum"
@@ -153,14 +155,14 @@ components:
 
 **Creative North Star: "The Trace Print"**
 
-Each answer is a base call printed over its evidence, as on a Sanger chromatogram printout: the number leads, and its quality sits directly beneath it. The page is white trace stock under one solid ink header field. Colour is kept for data, state and selection; everything else is ink, grey rules and blue-grey.
+Each answer is a base call printed over its evidence, as on a Sanger chromatogram printout: the number leads, and its quality sits directly beneath it. The page is white trace stock under one solid deep blue header field, with the same blue on headings and a pale blue band behind each answer's call. Otherwise colour is kept for data, state and action; everything else is ink, grey rules and blue-grey.
 
 This is an Operate page: a local, single-user tool served by `gnomad-toolbox ui`, tuned for a 1440 px screen share, and usable at 800 and 390 px. The page is light only: it sets `color-scheme: light` and has no dark theme, whatever the system setting. The CSP allows no external fonts or images, so the page uses the system Helvetica Neue stack, a mono stack, and inline SVG icons. It has no raster assets.
 
 It rejects the category default: a grey page with white cards and one blue, and answers shown as raw field dumps.
 
 **Key Characteristics:**
-- A headline call at display size and weight 300, with tabular figures.
+- A headline call at display size and weight 600, with tabular figures.
 - A strip of quality bars under the call: provenance, QC per table, and the filters not applied.
 - The four base colours appear only on alleles.
 - Stamped states ("Out of date", "Code only, not run", "Cancelled") replace an answer rather than hiding it.
@@ -180,19 +182,21 @@ Ink and blue-grey on white stock. Each saturated colour has exactly one meaning.
 | Secondary text | `--ink-2` | #4c5764 |
 | Hairlines | `--rule` | #d9dfe6 |
 | Control borders | `--field` | #737f8c |
-| Header field | `--head` / `--head-text` / `--head-2` / `--head-line` | #16191d / #fff / #b4bdc7 / #4a535e |
+| Header field | `--head` / `--head-text` / `--head-2` / `--head-line` | #13396b / #fff / #b8c8dd / #46679a |
+| Headings (form title, History, answer sections) | `--heading` | #13396b |
+| Answer band behind the call and quality strip | `--band` | #edf2f9 |
 | Provenance bars, AF ramp fill, reading bars | `--qbar` | #7d8fa4 |
 | Allele A / C / G / T | `--base-a` / `-c` / `-g` / `-t` | #11783f / #2160c4 / #16191d / #c42f29 |
 | QC pass / fail and not applied | `--pass` / `--fail` | #11783f / #c42f29 |
 | Out of date | `--stale` | #8a5300 |
 | Error box ground | `--bad-soft` | #fbeceb |
 | Links, focus ring | `--link` / `--focus` | #2160c4 |
-| Primary action | `--action` / `--action-text` / `--action-hover` | #16191d / #fff / #343b44 |
+| Primary action | `--action` / `--action-text` / `--action-hover` | #2160c4 / #fff / #1a4f9f |
 | Code block | `--code-bg` / `--code-text` / `--code-line` | #16191d / #e8ecf0 / #16191d |
 
 ### Named Rules
 
-**The Colour Carries Data Rule.** Colour may mark only data (base colours on alleles, pass and fail on QC), state (stale, failed, error) or selection and interaction (link, focus, tint). Headings, panels, buttons and decoration stay ink, grey or blue-grey.
+**The Colour Carries Data Rule.** Colour may mark only data (base colours on alleles, pass and fail on QC, in both the bars and their words), state (stale, failed, error) or action and interaction (the blue primary button, link, focus, tint). The header field and headings are deep blue (`--head`, `--heading`), and the call sits on the pale blue `--band`. Other panels, secondary buttons and decoration stay ink, grey or blue-grey.
 
 **The Base Call Rule.** A green, C blue, G ink and T red appear only on the letters of an allele, set by `variantTitle()` as `.b-A` to `.b-T`. Never reuse a base colour for a non-allele meaning, except that pass shares green and fail shares red.
 
@@ -203,7 +207,7 @@ Ink and blue-grey on white stock. Each saturated colour has exactly one meaning.
 **Sans:** `--sans` ("Helvetica Neue", Helvetica, Arial, sans-serif), the only text family. **Mono:** `--mono` (ui-monospace, "SF Mono", Menlo, Consolas, monospace), for variant IDs, field names, the question input and code. Figures in tables, the call and counts use `tabular-nums lining-nums`.
 
 ### Hierarchy
-- **Call** (300, 52px, 1.05, -0.02em; 40px under 560px): the headline value only, after a 22px `--ink-2` label.
+- **Call** (600, 52px, 1.05, -0.02em; 40px under 560px): the headline value only, after a 22px `--ink-2` label.
 - **Brand** (700, 22px, 1.2, -0.01em): the page name in the header. The waiting time also uses 22px.
 - **Title** (700, 18px, 1.3): the form title and the answer heading. The variant ID in the heading is mono at 18px.
 - **Sentence** (400, 18px, 1.5): the summary sentence beside the call.
@@ -253,11 +257,11 @@ Edges are square or nearly square: 3px for the tag and stamps, 4px for controls,
 
 **Answer (signature component).** The parts come in this order:
 1. **Heading:** the variant ID in mono with base-coloured alleles, followed by the 16px `--ink-2` question kind and tables.
-2. **Call:** a label and the value at `--t-call`, weight 300.
+2. **Call:** a label and the value at `--t-call`, weight 600.
 3. **AF ramp:** a 200px log scale from 1e-6 to 1, with a `--qbar` fill and a 2px ink mark.
 4. **Summary sentence:** from `recipes.summarize()`, shared with the CLI and MCP; never rewritten in the page.
 5. **Detail line:** 14px `--ink-2`, adding only what the sentence lacks.
-6. **Quality strip:** 7px bars between 1px rules, each with a 12px label over a 16px value.
+6. **Quality strip:** 7px bars under a 1px rule, each with a 12px label over a 16px value; PASS words are `--pass`, failing and not-applied words `--fail`. The call and the strip share one `--band` panel (6px radius, 20px 24px padding; 16px under 560px), where the ramp track turns white.
    - A blue-grey bar for the data type.
    - A green or red bar per table for PASS or failing QC.
    - A hollow blue-grey bar for a table the variant is absent from.
