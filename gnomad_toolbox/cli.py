@@ -88,16 +88,20 @@ def _bullets(title: str, items: List[str]) -> List[str]:
 
 def format_answer(out: Dict[str, Any], show_answer: bool = True) -> str:
     """
-    Format a recipe answer as text: answer, code, steps, filters, caveats, source.
+    Format a recipe answer as text.
+
+    Sections: summary, answer, code, steps, filters, caveats, source.
 
     :param out: Output of :func:`gnomad_toolbox.assistant.recipes.answer`, or a
         recipe dict when only the code is shown.
-    :param show_answer: Whether to include the answer and source sections.
+    :param show_answer: Whether to include the summary, answer, and source sections.
     :return: Text.
     """
     lines = []
     if show_answer:
         if out.get("ok"):
+            if out.get("summary"):
+                lines += [out["summary"]["text"], ""]
             lines += ["Answer:", json.dumps(out["answer"], indent=2), ""]
         else:
             lines += [f"Error: {out.get('error')}", ""]

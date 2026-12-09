@@ -51,13 +51,14 @@ def test_bad_input_is_a_usage_error(no_hail) -> None:
 
 
 def test_answer_is_printed_with_code_and_source(monkeypatch) -> None:
-    """A run prints the answer, then the code, explanation, and source."""
+    """A run prints the summary and answer, then the code, explanation, and source."""
 
     def fake_answer(recipe, limit, use_cache):
         return {
             **recipe.__dict__,
             "ok": True,
             "answer": {"n_rows": 1, "rows": [{"loeuf": 1.14}], "truncated": False},
+            "summary": {"text": "PCSK9: LOEUF 1.14."},
             "source": {
                 "tables_read": ["gs://gcp-public-data--gnomad/x.ht"],
                 "hail_version": "0.2.135",
@@ -71,7 +72,8 @@ def test_answer_is_printed_with_code_and_source(monkeypatch) -> None:
     assert out.exit_code == 0, out.output
     text = out.output
     assert (
-        text.index("Answer:")
+        text.index("PCSK9: LOEUF 1.14.")
+        < text.index("Answer:")
         < text.index("get_gene_constraint(")
         < text.index("Source:")
     )

@@ -18,10 +18,14 @@ from evals.hail_grade import (
     release_globals,
 )
 from gnomad_toolbox.assistant.functions import public_functions, toolbox_calls
+from gnomad_toolbox.assistant.recipes import RECIPES as ALL_RECIPES
 from gnomad_toolbox.assistant.recipes import (
+    SUMMARIES,
     age_distribution,
+    bin_label,
     check_gene,
     constraint_plofs,
+    format_number,
     freq_bin_counts,
     gene_constraint,
     gene_or_region,
@@ -34,6 +38,7 @@ from gnomad_toolbox.assistant.recipes import (
     region_pext,
     region_variants,
     release_version,
+    summarize,
     variant_pext,
 )
 from gnomad_toolbox.assistant.runner import check_code
@@ -372,3 +377,173 @@ def test_lookup_variant_shows_transcripts_once() -> None:
     recipe = lookup_variant("1-55051215-G-GA", transcripts=True)
     assert recipe.code.count("transcript_consequences=") == 1
     assert 'version="4.1"' in recipe.code and 'version="4.1.1"' in recipe.code
+
+
+def _table(*rows) -> dict:
+    """Return a Table result as the runner converts it."""
+    return {"n_rows": len(rows), "rows": list(rows), "truncated": False}
+
+
+@pytest.mark.parametrize(
+    "x, expected",
+    [
+        (None, "missing"),
+        (919, "919"),
+        (456260, "456,260"),
+        (0.0020142024284399247, "0.002014"),
+        (0.0006317119393556538, "0.0006317"),
+        (7.087e-07, "7.087e-7"),
+        (1343103.117366, "1,343,103.1"),
+        (47.127855, "47.13"),
+        (0.0, "0"),
+    ],
+)
+def test_format_number(x, expected) -> None:
+    """Numbers keep every digit before the decimal point and 4 significant digits."""
+    assert format_number(x) == expected
+
+
+def test_every_recipe_has_a_summary() -> None:
+    """Each recipe has a summary function."""
+    assert set(SUMMARIES) == set(ALL_RECIPES)
+
+
+def test_lookup_variant_summary() -> None:
+    """The joint AF leads, with QC per data type and the grpmax FAF95."""
+    recipe = lookup_variant("1-55051215-G-GA")
+    common = {"locus": "chr1:55051215", "alleles": ["G", "GA"]}
+    result = {
+        "exomes": _table({**common, "AC": 192, "AN": 303936, "AF": 0.0006317,
+                          "homozygote_count": 2, "filters": []}),
+        "genomes": _table({**common, "AC": 727, "AN": 152324, "AF": 0.004773,
+                           "homozygote_count": 9, "filters": ["AC0"]}),
+        "joint": _table({**common, "AC": 919, "AN": 456260, "AF": 0.0020142,
+                         "homozygote_count": 11, "hemizygote_count": 0,
+                         "exomes_filters": [], "genomes_filters": ["AC0"],
+                         "faf95_grpmax": 0.01552492, "faf95_grpmax_gen_anc": "afr"}),
+    }
+    s = summarize(recipe, result)
+    assert s["label"] == "AF" and s["value"] == "0.002014"
+    assert s["text"] == (
+        "AF 0.002014 (919 of 456,260 alleles) in joint v4.1; PASS in exomes; fails "
+        "QC in genomes (AC0); grpmax FAF95 0.01552 (afr)."
+    )
+    assert [q["status"] for q in s["qc"]] == ["pass", "fail"]
+    assert s["variant"] == "chr1-55051215-G-GA" and s["af"] == 0.0020142
+
+
+def test_lookup_variant_summary_not_found() -> None:
+    """A variant in no table is reported as not found, not as AF = 0."""
+    recipe = lookup_variant("1-55051215-G-T", data_types=["exomes"])
+    s = summarize(recipe, {"exomes": _table()})
+    assert s["value"] == "Not found"
+    assert "not in exomes v4.1.1" in s["text"] and "No row is not AF = 0" in s["text"]
+
+
+def test_lookup_variant_summary_absent_from_one_data_type() -> None:
+    """A joint row with no genome filters means the variant is not in genomes."""
+    recipe = lookup_variant("1-55051215-G-GA", data_types=["joint"])
+    row = {"AC": 1, "AN": 10, "AF": 0.1, "homozygote_count": 0,
+           "exomes_filters": [], "genomes_filters": None}
+    s = summarize(recipe, {"joint": _table(row)})
+    assert "PASS in exomes; not in genomes" in s["text"]
+
+
+def test_variant_list_summary() -> None:
+    """Gene and region lists report the count and the filters in words."""
+    gene = summarize(
+        gene_variants("PCSK9", plof=True, lof_hc=True, max_af=0.001),
+        _table({}, {}),
+    )
+    assert gene["text"] == (
+        "2 variants in PCSK9 (exomes v4.1.1): pLoF; LOFTEE HC; PASS; adj AF ≤ 0.001."
+    )
+    region = summarize(
+        region_variants("1-55039447-55064852", pass_only=False), _table({})
+    )
+    assert region["label"] == "Variant"
+    assert "all consequences; PASS or failing QC" in region["text"]
+    assert gene["qc"][0]["status"] == "pass"
+    assert region["qc"][0] == {
+        "data_type": "exomes v4.1.1",
+        "filters": "PASS and failing QC",
+        "status": "notapplied",
+    }
+
+
+def test_gene_constraint_summary() -> None:
+    """Constraint reports the MANE Select row and flags."""
+    row = {"gene": "PCSK9", "transcript": "ENST00000302118", "mane_select": True,
+           "loeuf": 1.144135, "pli": 0.0, "mis_z": 1.236046, "lof_obs": 57,
+           "lof_exp": 62.116009, "constraint_flags": ["no_exp_lof"]}
+    other = {**row, "transcript": "ENST0000000001", "mane_select": False}
+    s = summarize(gene_constraint("PCSK9"), _table(other, row))
+    assert s["value"] == "1.14" and "ENST00000302118 (MANE Select)" in s["text"]
+    assert "pLI 0.00, missense Z 1.24" in s["text"]
+    assert "Flagged (no_exp_lof)" in s["text"]
+    assert summarize(gene_constraint("PCSK9"), _table())["value"] == "Not found"
+
+
+def test_freq_bin_summary_orders_bins() -> None:
+    """Bins come back in frequency order with their edges spelled out."""
+    result = {"0.01% - 0.1%": 98, "0.1% - 1.0%": 17, ">1.0%": 25, "doubletons": 390,
+              "doubletons - 0.01%": 979, "singletons": 1279}
+    s = summarize(freq_bin_counts("PCSK9"), result)
+    assert [b["bin"] for b in s["bins"]] == [
+        "singletons", "doubletons", "doubletons - 0.01%", "0.01% - 0.1%",
+        "0.1% - 1.0%", ">1.0%",
+    ]
+    assert s["value"] == "2,788"
+    assert "AC 3 or more and AF below 0.01%: 979" in s["text"]
+
+
+@pytest.mark.parametrize(
+    "name, expected",
+    [
+        ("AC0", "AC 0 (no high-quality alleles)"),
+        ("singletons", "Singletons (AC 1)"),
+        ("AC0 - 0.1%", "AC 1 or more and AF below 0.1%"),
+        ("singletons - 0.1%", "AC 2 or more and AF below 0.1%"),
+        ("doubletons - 0.01%", "AC 3 or more and AF below 0.01%"),
+        ("0.01% - 0.1%", "AF 0.01% to below 0.1%"),
+        (">1.0%", "AF 1.0% or more"),
+    ],
+)
+def test_bin_label(name, expected) -> None:
+    """Bin names from get_variant_count_by_freq_bin are spelled out."""
+    assert bin_label(name) == expected
+
+
+def test_age_and_pext_summaries() -> None:
+    """Carrier ages count every carrier; pext reports the mean and the tissues."""
+    hist = {"bin_edges": [30.0, 35.0], "bin_freq": [10], "n_smaller": 29, "n_larger": 1}
+    row = {"age_distributions": {"age_hist_het": hist, "age_hist_hom": None}}
+    age = summarize(age_distribution("1-55051215-G-GA", data_types=["exomes"]),
+                    {"exomes": _table(row)})
+    assert age["value"] == "40"
+    pext_row = {"gene_symbol": "PCSK9", "most_severe_consequence": "stop_gained",
+                "lof": "HC", "exp_prop_mean": 0.504409, "Liver": 0.795, "Lung": 0.0}
+    pext = summarize(variant_pext("1-55039870-G-A"), _table(pext_row))
+    assert pext["value"] == "0.50"
+    assert "highest in Liver (0.80)" in pext["detail"] and "0 in 1 of 2" in pext["detail"]
+
+
+def test_region_summaries() -> None:
+    """Coverage, allele number, and base-level pext summarize their aggregates."""
+    coverage = summarize(region_coverage("PCSK9"), {"summary": {
+        "bases": 3724, "mean_depth": 47.127855, "median_depth": 32,
+        "mean_fraction_over_10": 0.9257, "mean_fraction_over_20": 0.90245,
+        "mean_fraction_over_30": 0.712722}, "bases": _table()})
+    assert coverage["value"] == "47.13x" and "90.2% of samples" in coverage["text"]
+    an = summarize(region_allele_number("PCSK9"), {"summary": {
+        "bases": 4192, "mean_AN": 1343103.117366, "mean_AN_percent": 91.15458,
+        "fraction_AN_percent_20_or_more": 0.939408,
+        "fraction_AN_percent_90_or_more": 0.894323}, "bases": _table()})
+    assert an["value"] == "1,343,103" and "(91.2% of possible alleles)" in an["text"]
+    empty = summarize(region_pext("PCSK9"), {"summary": {"bases": 0}, "bases": _table()})
+    assert empty["value"] == "None"
+
+
+def test_summary_of_an_unexpected_shape_is_none() -> None:
+    """A result without the recipe's usual shape gets no summary, not an error."""
+    assert summarize(gene_constraint("PCSK9"), "not a table") is None

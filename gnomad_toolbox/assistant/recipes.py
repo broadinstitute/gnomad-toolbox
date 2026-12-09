@@ -1390,6 +1390,576 @@ RECIPES = {
 }
 
 
+CATEGORY_NAMES = {
+    "plof": "pLoF",
+    "missense": "missense/inframe",
+    "synonymous": "synonymous",
+    "other": "other",
+}
+
+
+def format_number(x: Optional[float]) -> str:
+    """
+    Format a number the way the web page shows it.
+
+    Integers get thousands separators. Other numbers get 4 significant digits, or
+    3 decimals in scientific notation below 0.0001, and never lose digits before the
+    decimal point (at most one decimal from 1,000 up).
+
+    :param x: Number, or None.
+    :return: Text; "missing" for None.
+    """
+    if x is None:
+        return "missing"
+    if float(x).is_integer() and abs(x) < 1e15:
+        return f"{int(x):,}"
+    if abs(x) < 1e-4:
+        mantissa, exponent = f"{x:.3e}".split("e")
+        return f"{mantissa}e{int(exponent)}"
+    if abs(x) >= 1000:
+        return f"{x:,.1f}"
+    return f"{float(f'{x:.4g}'):g}"
+
+
+def _percent(fraction: Optional[float]) -> str:
+    """Format a fraction as a percentage with one decimal."""
+    return "missing" if fraction is None else f"{fraction * 100:.1f}%"
+
+
+def _number(x: Optional[float]) -> str:
+    """Format a percentage that is already in percent, with one decimal."""
+    return "missing" if x is None else f"{x:.1f}"
+
+
+def _fixed(x: Optional[float]) -> str:
+    """Format a score with two decimals, as gnomAD shows LOEUF, pLI, and Z."""
+    return "missing" if x is None else f"{x:.2f}"
+
+
+def _label(data_type: str) -> str:
+    """Name a release table, e.g. "exomes v4.1.1"."""
+    return f"{data_type} v{release_version(data_type)}"
+
+
+def _and(items: Sequence[str]) -> str:
+    """Join words as English: "a", "a and b", "a, b and c"."""
+    items = list(items)
+    return items[0] if len(items) == 1 else f"{', '.join(items[:-1])} and {items[-1]}"
+
+
+def _rows(table: Any) -> List[Dict[str, Any]]:
+    """Return the rows of a Table result; [] for None (a table not asked for)."""
+    if table is None:
+        return []
+    if not isinstance(table, dict) or "rows" not in table:
+        raise TypeError("not a Table result")
+    return table["rows"]
+
+
+def _where(query: Dict[str, Any]) -> str:
+    """Return the gene or region a recipe is about."""
+    return query.get("gene") or query.get("region") or ""
+
+
+def _qc(found: Dict[str, Dict[str, Any]]) -> List[Dict[str, str]]:
+    """
+    Return the QC state of a variant in exomes and genomes.
+
+    :param found: Row of the variant in each table it is in.
+    :return: List of dicts with 'data_type', 'filters' ("PASS" or the failing filters),
+        and 'status' ("pass", "fail", or "absent"); see also _list_qc.
+    """
+    qc = []
+    for dt in ("exomes", "genomes"):
+        if dt in found:
+            filters = found[dt].get("filters")
+        elif "joint" in found:
+            filters = found["joint"].get(f"{dt}_filters")
+        else:
+            continue
+        if filters is None:
+            qc.append(
+                {"data_type": _label(dt), "filters": "absent", "status": "absent"}
+            )
+        elif filters:
+            qc.append(
+                {
+                    "data_type": _label(dt),
+                    "filters": ", ".join(filters),
+                    "status": "fail",
+                }
+            )
+        else:
+            qc.append({"data_type": _label(dt), "filters": "PASS", "status": "pass"})
+    return qc
+
+
+def _list_qc(data_type: str, pass_only: bool) -> List[Dict[str, str]]:
+    """
+    Return the QC filter of a variant list or count, in the shape of _qc.
+
+    :param data_type: "exomes" or "genomes".
+    :param pass_only: Whether only variants that pass QC are kept.
+    :return: One dict; 'status' is "pass", or "notapplied" without a PASS filter.
+    """
+    if pass_only:
+        return [
+            {"data_type": _label(data_type), "filters": "PASS only", "status": "pass"}
+        ]
+    return [
+        {
+            "data_type": _label(data_type),
+            "filters": "PASS and failing QC",
+            "status": "notapplied",
+        }
+    ]
+
+
+def _qc_text(qc: Sequence[Dict[str, str]]) -> str:
+    """Describe QC states in words, e.g. "PASS in exomes and genomes"."""
+    words = []
+    passing = [q["data_type"].split()[0] for q in qc if q["status"] == "pass"]
+    if passing:
+        words.append(f"PASS in {_and(passing)}")
+    for q in qc:
+        dt = q["data_type"].split()[0]
+        if q["status"] == "fail":
+            words.append(f"fails QC in {dt} ({q['filters']})")
+        elif q["status"] == "absent":
+            words.append(f"not in {dt}")
+    return "; ".join(words)
+
+
+def _summary_lookup_variant(recipe: Recipe, result: Any) -> Dict[str, Any]:
+    """Summarize a variant lookup: its AF, QC, and grpmax FAF."""
+    q = recipe.query
+    variant_id = q["variant"]
+    found = {
+        dt: _rows(result.get(dt))[0] for dt in q["data_types"] if _rows(result.get(dt))
+    }
+    if not found:
+        tables = _and([_label(dt) for dt in q["data_types"]])
+        return {
+            "text": (
+                f"{variant_id} is not in {tables}. No row is not AF = 0: check the "
+                "variant ID and the allele number at the site."
+            ),
+            "label": "Variant",
+            "value": "Not found",
+            "detail": f"0 rows in {tables}",
+            "data": tables,
+            "variant": variant_id,
+        }
+    main = next(dt for dt in ("joint", "exomes", "genomes") if dt in found)
+    row = found[main]
+    af, ac, an = row.get("AF"), row.get("AC"), row.get("AN")
+    qc = _qc(found)
+    detail = [f"{format_number(row.get('homozygote_count'))} homozygotes"]
+    if row.get("hemizygote_count"):
+        detail.append(f"{format_number(row['hemizygote_count'])} hemizygotes")
+    detail.extend(
+        f"{_label(dt)} AF {format_number(r.get('AF'))}"
+        for dt, r in found.items()
+        if dt != main
+    )
+    text = (
+        f"AF {format_number(af)} ({format_number(ac)} of {format_number(an)} "
+        f"alleles) in {_label(main)}"
+    )
+    if qc:
+        text += f"; {_qc_text(qc)}"
+    if row.get("faf95_grpmax") is not None:
+        faf = (
+            f"grpmax FAF95 {format_number(row['faf95_grpmax'])} "
+            f"({row.get('faf95_grpmax_gen_anc')})"
+        )
+        text += f"; {faf}"
+    return {
+        "text": text + ".",
+        "label": "AF",
+        "value": format_number(af),
+        "detail": " · ".join(detail),
+        "data": f"{_label(main)}, adj genotypes",
+        "variant": variant_id,
+        "af": af,
+        "qc": qc,
+    }
+
+
+def _summary_variant_list(recipe: Recipe, result: Any) -> Dict[str, Any]:
+    """Summarize a gene's or region's variant list: the count and its filters."""
+    q = recipe.query
+    n = result["n_rows"]
+    cats = [CATEGORY_NAMES[c] for c in q["categories"]]
+    bits = [", ".join(cats) if cats else "all consequences"]
+    if q.get("lof_hc"):
+        bits.append(
+            "LOFTEE HC" + (" in MANE Select" if q.get("mane_select_only") else "")
+        )
+    bits.append("PASS" if q["pass_only"] else "PASS or failing QC")
+    if q["max_af"] is not None:
+        bits.append(f"adj AF ≤ {q['max_af']}")
+    noun = "variant" if n == 1 else "variants"
+    data = _label(q["data_type"])
+    return {
+        "text": (
+            f"{format_number(n)} {noun} in {_where(q)} ({data}): {'; '.join(bits)}."
+        ),
+        "label": noun.capitalize(),
+        "value": format_number(n),
+        "data": data,
+        "qc": _list_qc(q["data_type"], q["pass_only"]),
+    }
+
+
+def _summary_gene_constraint(recipe: Recipe, result: Any) -> Dict[str, Any]:
+    """Summarize a gene's constraint: LOEUF, pLI, and missense Z."""
+    gene = recipe.query["gene"]
+    version = release_version("exomes")
+    data = f"constraint v{VARIANT_DATA[version]['dataset_versions']['constraint']}"
+    rows = _rows(result)
+    if not rows:
+        return {
+            "text": (
+                f"{gene} has no row in {data}: it is not a GENCODE v39 gene "
+                "symbol there (check aliases and case)."
+            ),
+            "label": "LOEUF",
+            "value": "Not found",
+            "detail": "0 rows",
+            "data": data,
+        }
+    row = next((r for r in rows if r.get("mane_select")), rows[0])
+    which = "MANE Select" if row.get("mane_select") else "canonical"
+    text = (
+        f"{gene}: LOEUF {_fixed(row.get('loeuf'))}, pLI {_fixed(row.get('pli'))}, "
+        f"missense Z {_fixed(row.get('mis_z'))} for {row.get('transcript')} "
+        f"({which}), {data}."
+    )
+    if row.get("constraint_flags"):
+        text += (
+            f" Flagged ({', '.join(row['constraint_flags'])}): do not interpret these "
+            "metrics."
+        )
+    return {
+        "text": text,
+        "label": "LOEUF",
+        "value": _fixed(row.get("loeuf")),
+        "detail": (
+            f"pLoF observed {format_number(row.get('lof_obs'))} of "
+            f"{format_number(row.get('lof_exp'))} expected"
+        ),
+        "data": f"{data}, {row.get('transcript')} ({which})",
+    }
+
+
+def _summary_constraint_plofs(recipe: Recipe, result: Any) -> Dict[str, Any]:
+    """Summarize the pLoFs that constraint counts as observed in a gene."""
+    gene = recipe.query["gene"]
+    version = release_version("exomes")
+    constraint = VARIANT_DATA[version]["dataset_versions"]["constraint"]
+    n = result["n_rows"]
+    return {
+        "text": (
+            f"{format_number(n)} pLoF variants in {gene} are counted as observed "
+            f"(lof_obs) by constraint v{constraint}, from exomes v{version}."
+        ),
+        "label": "Observed pLoFs",
+        "value": format_number(n),
+        "detail": (
+            "PASS SNVs, LOFTEE HC in the canonical transcript, rare, well covered"
+        ),
+        "data": f"exomes v{version}, constraint v{constraint}",
+    }
+
+
+def _carriers(hist: Optional[Dict[str, Any]]) -> int:
+    """Count the carriers in an age histogram, including those outside its bins."""
+    if not hist:
+        return 0
+    return (
+        sum(hist.get("bin_freq") or [])
+        + (hist.get("n_smaller") or 0)
+        + (hist.get("n_larger") or 0)
+    )
+
+
+def _summary_age_distribution(recipe: Recipe, result: Any) -> Dict[str, Any]:
+    """Summarize carrier ages: how many carriers have a known age."""
+    q = recipe.query
+    counts = {}
+    for dt in q["data_types"]:
+        rows = _rows(result.get(dt))
+        if rows:
+            hists = rows[0].get("age_distributions") or {}
+            counts[dt] = (
+                _carriers(hists.get("age_hist_het")),
+                _carriers(hists.get("age_hist_hom")),
+            )
+    tables = _and([_label(dt) for dt in q["data_types"]])
+    if not counts:
+        return {
+            "text": f"{q['variant']} is not in {tables}.",
+            "label": "Carriers with a known age",
+            "value": "Not found",
+            "detail": f"0 rows in {tables}",
+            "data": tables,
+            "variant": q["variant"],
+        }
+    parts = [
+        f"{format_number(het)} heterozygous and {format_number(hom)} homozygous in "
+        f"{_label(dt)}"
+        for dt, (het, hom) in counts.items()
+    ]
+    total = sum(het + hom for het, hom in counts.values())
+    return {
+        "text": f"Carriers of {q['variant']} with a known age: {'; '.join(parts)}.",
+        "label": "Carriers with a known age",
+        "value": format_number(total),
+        "data": f"{tables}, adj genotypes",
+        "variant": q["variant"],
+    }
+
+
+def _bin_order(name: str) -> Tuple[int, float]:
+    """Sort key of a frequency bin name from get_variant_count_by_freq_bin."""
+    ac_bins = {"AC0": 0, "singletons": 1, "doubletons": 2}
+    if name in ac_bins:
+        return ac_bins[name], 0.0
+    if name.startswith(">"):
+        return 4, float(name[1:].rstrip("%"))
+    low = name.split(" - ")[0]
+    if low in ac_bins:
+        return 3, 0.0
+    return 4, float(low.rstrip("%"))
+
+
+def bin_label(name: str) -> str:
+    """
+    Spell out a frequency bin name from get_variant_count_by_freq_bin.
+
+    E.g. "doubletons - 0.01%" is "AC 3 or more and AF below 0.01%".
+
+    :param name: Bin name.
+    :return: Label.
+    """
+    fixed = {
+        "AC0": "AC 0 (no high-quality alleles)",
+        "singletons": "Singletons (AC 1)",
+        "doubletons": "Doubletons (AC 2)",
+    }
+    if name in fixed:
+        return fixed[name]
+    if name.startswith(">"):
+        return f"AF {name[1:]} or more"
+    low, high = name.split(" - ")
+    after = {"AC0": "AC 1 or more", "singletons": "AC 2 or more"}
+    if low in after or low == "doubletons":
+        return f"{after.get(low, 'AC 3 or more')} and AF below {high}"
+    return f"AF {low} to below {high}"
+
+
+def _summary_freq_bin_counts(recipe: Recipe, result: Any) -> Dict[str, Any]:
+    """Summarize variant counts by frequency bin, in frequency order."""
+    q = recipe.query
+    bins = [
+        {"bin": name, "label": bin_label(name), "count": count}
+        for name, count in sorted(result.items(), key=lambda kv: _bin_order(kv[0]))
+    ]
+    total = sum(b["count"] for b in bins)
+    data = _label(q["data_type"])
+    qc = "PASS" if q["pass_only"] else "PASS or failing QC"
+    listed = "; ".join(f"{b['label']}: {format_number(b['count'])}" for b in bins)
+    return {
+        "text": (
+            f"{format_number(total)} {qc} variants in {_where(q)} ({data}), by "
+            f"adj AC and AF. {listed}."
+        ),
+        "label": "Variants",
+        "value": format_number(total),
+        "detail": "Each variant is in the first bin its adj AC and AF fit",
+        "data": data,
+        "qc": _list_qc(q["data_type"], q["pass_only"]),
+        "bins": bins,
+    }
+
+
+def _summary_variant_pext(recipe: Recipe, result: Any) -> Dict[str, Any]:
+    """Summarize a variant's pext score."""
+    q = recipe.query
+    pext = VARIANT_DATA[release_version("exomes")]["dataset_versions"]["pext"]
+    rows = _rows(result)
+    if not rows:
+        return {
+            "text": (
+                f"{q['variant']} has no row in pext {pext}: annotation-level pext "
+                "covers coding SNVs only."
+            ),
+            "label": "pext",
+            "value": "Not found",
+            "detail": "0 rows",
+            "data": f"pext {pext}",
+            "variant": q["variant"],
+        }
+    row = rows[0]
+    consequence = row.get("most_severe_consequence")
+    if row.get("lof"):
+        consequence = f"{consequence}, LOFTEE {row['lof']}"
+    detail = []
+    fixed = {"locus", "alleles", "gene_id", "gene_symbol", "exp_prop_mean"}
+    fixed.update(["most_severe_consequence", "lof", "lof_flags"])
+    tissues = {
+        k: v for k, v in row.items() if k not in fixed and isinstance(v, (int, float))
+    }
+    if tissues:
+        top = max(tissues, key=tissues.get)
+        zero = sum(1 for v in tissues.values() if v == 0)
+        detail.append(f"highest in {top} ({_fixed(tissues[top])})")
+        detail.append(f"0 in {zero} of {len(tissues)} tissues")
+    others = f" ({len(rows)} genes; the first is shown)" if len(rows) > 1 else ""
+    return {
+        "text": (
+            f"pext {_fixed(row.get('exp_prop_mean'))} (mean over GTEx tissues) "
+            f"for {q['variant']} in {row.get('gene_symbol')} ({consequence}), "
+            f"pext {pext}{others}."
+        ),
+        "label": "pext",
+        "value": _fixed(row.get("exp_prop_mean")),
+        "detail": " · ".join(detail),
+        "data": f"pext {pext}, annotation level",
+        "variant": q["variant"],
+    }
+
+
+def _summary_region_pext(recipe: Recipe, result: Any) -> Dict[str, Any]:
+    """Summarize base-level pext across a gene or region."""
+    q = recipe.query
+    pext = VARIANT_DATA[release_version("exomes")]["dataset_versions"]["pext"]
+    s = result["summary"]
+    where = _where(q)
+    if not s.get("bases"):
+        return {
+            "text": f"No base of {where} has a pext {pext} score.",
+            "label": "Mean pext",
+            "value": "None",
+            "detail": "0 bases",
+            "data": f"pext {pext}, base level",
+        }
+    return {
+        "text": (
+            f"Mean pext {_fixed(s.get('mean_exp_prop_mean'))} over "
+            f"{format_number(s['bases'])} bases of {where} (from "
+            f"{_fixed(s.get('min_exp_prop_mean'))} to {_fixed(s.get('max_exp_prop_mean'))}), "
+            f"pext {pext}."
+        ),
+        "label": "Mean pext",
+        "value": _fixed(s.get("mean_exp_prop_mean")),
+        "data": f"pext {pext}, base level",
+    }
+
+
+def _summary_region_coverage(recipe: Recipe, result: Any) -> Dict[str, Any]:
+    """Summarize read depth across a gene or region."""
+    q = recipe.query
+    dt = q["data_type"]
+    version = VARIANT_DATA[release_version(dt)]["dataset_versions"]["coverage"][dt]
+    data = f"{dt} coverage v{version}"
+    s = result["summary"]
+    where = _where(q)
+    if not s.get("bases"):
+        return {
+            "text": f"No base of {where} is in {data}.",
+            "label": "Mean depth",
+            "value": "None",
+            "detail": "0 bases",
+            "data": data,
+        }
+    over = [
+        f"over {n}x: {_percent(s.get(f'mean_fraction_over_{n}'))}" for n in (10, 30)
+    ]
+    return {
+        "text": (
+            f"Mean depth {format_number(s.get('mean_depth'))}x over "
+            f"{format_number(s['bases'])} bases of {where} ({data}); on average "
+            f"{_percent(s.get('mean_fraction_over_20'))} of samples are over 20x."
+        ),
+        "label": "Mean depth",
+        "value": f"{format_number(s.get('mean_depth'))}x",
+        "detail": (
+            f"Median {format_number(s.get('median_depth'))}x · samples {', '.join(over)}"
+        ),
+        "data": data,
+    }
+
+
+def _summary_region_allele_number(recipe: Recipe, result: Any) -> Dict[str, Any]:
+    """Summarize the allele number across a gene or region."""
+    q = recipe.query
+    dt = q["data_type"]
+    version = VARIANT_DATA[release_version(dt)]["dataset_versions"]["all_sites_an"]
+    data = f"{dt} all-sites AN v{version}, adj"
+    s = result["summary"]
+    where = _where(q)
+    if not s.get("bases"):
+        return {
+            "text": f"No base of {where} is in {data}.",
+            "label": "Mean allele number",
+            "value": "None",
+            "detail": "0 bases",
+            "data": data,
+        }
+    mean_an = s.get("mean_AN")
+    value = "missing" if mean_an is None else f"{round(mean_an):,}"
+    return {
+        "text": (
+            f"Mean AN {value} ({_number(s.get('mean_AN_percent'))}% of possible "
+            f"alleles) over {format_number(s['bases'])} bases of {where} ({data}); "
+            f"{_percent(s.get('fraction_AN_percent_20_or_more'))} of bases have at least "
+            "20%."
+        ),
+        "label": "Mean allele number",
+        "value": value,
+        "detail": (
+            f"{_percent(s.get('fraction_AN_percent_90_or_more'))} of bases have at least "
+            "90%"
+        ),
+        "data": data,
+    }
+
+
+SUMMARIES = {
+    "lookup_variant": _summary_lookup_variant,
+    "gene_variants": _summary_variant_list,
+    "region_variants": _summary_variant_list,
+    "gene_constraint": _summary_gene_constraint,
+    "constraint_plofs": _summary_constraint_plofs,
+    "age_distribution": _summary_age_distribution,
+    "freq_bin_counts": _summary_freq_bin_counts,
+    "variant_pext": _summary_variant_pext,
+    "region_pext": _summary_region_pext,
+    "region_coverage": _summary_region_coverage,
+    "region_allele_number": _summary_region_allele_number,
+}
+
+
+def summarize(recipe: Recipe, result: Any) -> Optional[Dict[str, Any]]:
+    """
+    Summarize a recipe's result in one sentence, with its headline value.
+
+    :param recipe: Recipe that produced the result.
+    :param result: The result, as converted by the runner.
+    :return: Dict with 'text' (one sentence), 'label' and 'value' (the headline,
+        e.g. "AF" and "0.002014"), 'detail', and 'data' (table, version, and
+        genotypes), plus 'variant', 'af', 'qc' (QC state or filter per data type), or
+        'bins' where they apply. None
+        if the result does not have the recipe's usual shape.
+    """
+    try:
+        return SUMMARIES[recipe.name](recipe, result)
+    except (AttributeError, KeyError, IndexError, TypeError, ValueError):
+        return None
+
+
 def answer(recipe: Recipe, limit: int = 50, use_cache: bool = True) -> Dict[str, Any]:
     """
     Run a recipe's code and combine its result with the explanation.
@@ -1397,14 +1967,15 @@ def answer(recipe: Recipe, limit: int = 50, use_cache: bool = True) -> Dict[str,
     :param recipe: Recipe to run.
     :param limit: Maximum rows returned per Table.
     :param use_cache: Whether to reuse cached outputs of identical runs.
-    :return: Dict with 'answer' (the result), 'code', 'steps', 'filters_applied',
-        'filters_not_applied', 'caveats', and 'source'.
+    :return: Dict with 'answer' (the result), 'summary' (see summarize), 'code',
+        'steps', 'filters_applied', 'filters_not_applied', 'caveats', and 'source'.
     """
     run = run_code(recipe.code, limit=limit, use_cache=use_cache)
     out = asdict(recipe)
     out["ok"] = run["ok"]
     if run["ok"]:
         out["answer"] = run["result"]
+        out["summary"] = summarize(recipe, run["result"])
     else:
         out["error"] = run["error"]
     out["source"] = {
