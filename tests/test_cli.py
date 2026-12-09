@@ -153,3 +153,42 @@ def test_doctor_exit_code_follows_failures(monkeypatch) -> None:
     checks.append(Check("GCS connector", FAIL, "missing", "install it"))
     out = invoke("doctor")
     assert out.exit_code == 1 and "      fix: install it" in out.output
+
+
+def test_lists_from_arguments_and_files(no_hail, tmp_path) -> None:
+    """Several arguments, or --file, use the list recipes; one argument does not."""
+    out = invoke("variant", "1-55051215-G-GA", "X-31241164-C-T", "--code-only")
+    assert out.exit_code == 0, out.output
+    assert "ht = get_variants(variants, " in out.output
+    vcf = tmp_path / "x.vcf"
+    vcf.write_text(
+        "##fileformat=VCFv4.2\n#CHROM\tPOS\tID\tREF\tALT\n1\t55051215\t.\tG\tGA\n"
+    )
+    out = invoke("variant", "--file", str(vcf), "--code-only")
+    assert 'variants = ["chr1-55051215-G-GA"]' in out.output
+    genes = tmp_path / "genes.csv"
+    genes.write_text("symbol,score\nPCSK9,1\nLDLR,2\n")
+    out = invoke(
+        "gene", "APOB", "--file", str(genes), "--plof", "--group-by", "gene_symbols",
+        "--code-only",
+    )
+    assert out.exit_code == 0, out.output
+    assert 'genes = ["APOB", "PCSK9", "LDLR"]' in out.output
+    assert 'by_gene = ht.explode(ht.gene_symbols, name="gene")' in out.output
+    out = invoke("constraint", "PCSK9", "LDLR", "--code-only")
+    assert 'ht = get_gene_constraint(genes, version="4.1.1")' in out.output
+    out = CliRunner().invoke(
+        cli.main, ["region", "--file", "-", "--code-only"], input="chr1\t99\t200\n"
+    )
+    assert out.exit_code == 0, out.output
+    assert 'regions = ["chr1:100-200"]' in out.output
+    out = invoke("region", "1-100-200", "--code-only")
+    assert 'filter_by_intervals("chr1:100-201", ' in out.output
+
+
+def test_list_errors_are_usage_errors(no_hail) -> None:
+    """No entries, or bad ones, fail before any code is built."""
+    out = invoke("gene")
+    assert out.exit_code == 2 and "Give a gene, or --file" in out.output
+    out = invoke("region", "1-100-200", "PCSK9")
+    assert out.exit_code == 2 and "1 of 2 entries are not valid" in out.output

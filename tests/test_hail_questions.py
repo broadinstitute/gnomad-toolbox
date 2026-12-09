@@ -17,6 +17,7 @@ hl = pytest.importorskip("hail")
 
 from evals.hail_grade import (  # noqa: E402
     HailRuntimeError,
+    _stand_in_hail,
     build_row,
     evaluate,
     extract_code,
@@ -808,6 +809,26 @@ def test_interval_contains_follows_hail(text, locus, inside) -> None:
         hl.parse_locus(locus, "GRCh38")
     )
     assert evaluate(expr._ir, {}) is inside
+
+
+def test_parse_variant_follows_hail() -> None:
+    """parse_variant splits CHR:POS:REF:ALTS, or raises where Hail raises."""
+    init_hail()
+    out = evaluate(hl.parse_variant("chr1:100:A:T,G", "GRCh38")._ir, {})
+    assert (str(out["locus"]), out["alleles"]) == ("chr1:100", ["A", "T", "G"])
+    for text in ("chr1:100:A", "chr1:x:A:T", "chr99:1:A:T", "chr1:0:A:T"):
+        with pytest.raises(HailRuntimeError):
+            evaluate(hl.parse_variant(text, "GRCh38")._ir, {})
+
+
+def test_stand_in_eval_returns_what_hail_returns() -> None:
+    """hl.eval in the grader gives structs as hl.Struct, as Hail does."""
+    init_hail()
+    with _stand_in_hail("exomes", []):
+        v = hl.eval(hl.parse_variant("chr1:100:A:T", "GRCh38"))
+        index = hl.eval(hl.struct(d=hl.dict({"adj": 0}), s=hl.set([1])))
+    assert (v.locus, v.alleles) == (hl.Locus("chr1", 100, "GRCh38"), ["A", "T"])
+    assert index == hl.Struct(d={"adj": 0}, s={1})
 
 
 X_HEMI_CODE = """

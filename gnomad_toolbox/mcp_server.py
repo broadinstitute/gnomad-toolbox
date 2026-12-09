@@ -12,7 +12,7 @@ each step does, the filters applied and not applied, and the tables read. Run wi
 
 import inspect
 from dataclasses import asdict
-from typing import Any, Callable, Dict, List, Literal, Optional
+from typing import Any, Callable, Dict, List, Literal, Optional, Union
 
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
@@ -39,9 +39,11 @@ How to answer:
 - Prefer a recipe tool: lookup_variant (one variant: frequencies, filters, grpmax,
   FAF, ancestry groups, transcripts), gene_variants (a gene's variants with
   consequence, LOFTEE, PASS, and AF filters), gene_constraint (LOEUF, pLI, missense
-  Z, obs/exp). To show other fields (in silico scores, ancestry frequencies, HGVS,
-  ...) or count variants per value of a field, find the column IDs with
-  list_table_columns and pass them as columns or group_by.
+  Z, obs/exp). Each also takes a list (variants, or genes) and answers for all of
+  them in one run; gene_variants with a list adds gene_symbols to each row and can
+  group_by "gene_symbols" for counts per gene. To show other fields (in silico
+  scores, ancestry frequencies, HGVS, ...) or count variants per value of a field,
+  find the column IDs with list_table_columns and pass them as columns or group_by.
 - Otherwise write toolbox code and run it with run_toolbox_code. Call
   list_toolbox_functions for exact signatures and default filters, and explain_field
   for every field the code reads. The code must assign `result`.
@@ -144,24 +146,27 @@ def _respond(build: Callable[[], recipes.Recipe], code_only: bool, limit: int):
 
 @tool(READ_ONLY)
 def lookup_variant(
-    variant: str,
+    variant: Union[str, List[str]],
     data_types: Optional[List[DataType]] = None,
     ancestry: bool = False,
     transcripts: bool = False,
     code_only: bool = False,
 ) -> Dict[str, Any]:
     """
-    Look up one GRCh38 variant with gnomad-toolbox code (get_single_variant).
+    Look up GRCh38 variants with gnomad-toolbox (get_single_variant, get_variants).
 
     For each data type (exomes v4.1.1, genomes v4.1.1, joint exome + genome v4.1):
     adj AC, AN, AF, homozygote and hemizygote counts, QC filters (empty = PASS;
     joint has exomes_filters and genomes_filters), grpmax AF and group, faf95 grpmax
     and group, region flags; exomes/genomes add the most severe consequence and rsID;
     joint adds the exome-vs-genome CMH and stat_union p-values. No PASS filter is
-    applied. Returns the answer with the exact code, steps, filters, and caveats.
+    applied. A list gives one row per variant found in each table, and the summary
+    names the variants not found. Returns the answer with the exact code, steps,
+    filters, and caveats.
 
     :param variant: Variant ID chrom-pos-ref-alt on GRCh38, e.g. "1-55051215-G-GA"
-        ("chr" prefix and ":" separators accepted). rsIDs are not accepted.
+        ("chr" prefix and ":" separators accepted), or a list of up to 1,000. rsIDs
+        are not accepted.
     :param data_types: Any of "exomes", "genomes", "joint". Default: all three.
     :param ancestry: Also return adj AC/AN/AF/homozygote count per genetic ancestry
         group (afr, ami, amr, asj, eas, fin, mid, nfe, remaining, sas).
@@ -172,7 +177,11 @@ def lookup_variant(
         caveats, source (tables read, versions), and toolbox_functions.
     """
     return _respond(
-        lambda: recipes.lookup_variant(
+        lambda: (
+            recipes.lookup_variant
+            if isinstance(variant, str)
+            else recipes.lookup_variants
+        )(
             variant,
             data_types=data_types or recipes.DATA_TYPES,
             ancestry=ancestry,
@@ -185,7 +194,7 @@ def lookup_variant(
 
 @tool(READ_ONLY)
 def gene_variants(
-    gene: str,
+    gene: Union[str, List[str]],
     categories: Optional[List[Category]] = None,
     lof_hc: bool = False,
     mane_select_only: bool = False,
@@ -206,9 +215,12 @@ def gene_variants(
     number of matching variants; rows holds the first `limit` with adj AC, AN, AF,
     homozygote count, filters, and most severe consequence (or the chosen columns).
     With group_by, rows are the values of that column with n_variants each, largest
-    first. Returns the exact code, steps, and filters applied and not applied.
+    first. For a list of genes, filter_by_gene_symbols keeps each gene's variants
+    and adds gene_symbols (the listed genes each variant is in); group_by
+    "gene_symbols" counts each gene's variants. Returns the exact code, steps, and
+    filters applied and not applied.
 
-    :param gene: GENCODE gene symbol, e.g. "PCSK9".
+    :param gene: GENCODE gene symbol, e.g. "PCSK9", or a list of up to 100.
     :param categories: Keep variants with a transcript consequence in any of "plof",
         "missense" (missense, inframe indels, start/stop lost), "synonymous", "other".
         Omit for all consequences.
@@ -234,7 +246,11 @@ def gene_variants(
     """
     chosen = set(categories or [])
     return _respond(
-        lambda: recipes.gene_variants(
+        lambda: (
+            recipes.gene_variants
+            if isinstance(gene, str)
+            else recipes.gene_list_variants
+        )(
             gene,
             plof="plof" in chosen,
             missense="missense" in chosen,
@@ -255,7 +271,9 @@ def gene_variants(
 
 @tool(READ_ONLY)
 def gene_constraint(
-    gene: str, columns: Optional[List[str]] = None, code_only: bool = False
+    gene: Union[str, List[str]],
+    columns: Optional[List[str]] = None,
+    code_only: bool = False,
 ) -> Dict[str, Any]:
     """
     Get a gene's constraint metrics with gnomad-toolbox code (get_gene_constraint).
@@ -265,7 +283,8 @@ def gene_constraint(
     its percentile, pLI, pLoF/missense obs, exp, and o/e, missense and synonymous Z,
     and constraint_flags (do not interpret flagged rows).
 
-    :param gene: GENCODE gene symbol, matched exactly, e.g. "PCSK9".
+    :param gene: GENCODE gene symbol, matched exactly, e.g. "PCSK9", or a list of up
+        to 1,000 (the summary names any with no row).
     :param columns: Column IDs to show instead of the defaults, from
         list_table_columns("constraint"), e.g. ["lof.oe_ci.upper",
         "lof_hc_lc.oe_ci.upper", "mis.oe_ci.upper"].
@@ -274,7 +293,13 @@ def gene_constraint(
         caveats, source, and toolbox_functions.
     """
     return _respond(
-        lambda: recipes.gene_constraint(gene, columns=columns), code_only, 50
+        lambda: (
+            recipes.gene_constraint
+            if isinstance(gene, str)
+            else recipes.gene_list_constraint
+        )(gene, columns=columns),
+        code_only,
+        50,
     )
 
 

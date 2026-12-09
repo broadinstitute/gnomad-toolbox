@@ -7,6 +7,7 @@ runner executes and what the user is shown, so it can be copied and rerun as-is 
 any Hail session that can read the public gnomAD bucket.
 """
 
+import csv
 import re
 from dataclasses import asdict, dataclass, field
 from typing import Any, Dict, List, Optional, Sequence, Tuple
@@ -34,10 +35,30 @@ REGION_RE = re.compile(
     re.IGNORECASE,
 )
 GENE_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,39}")
+# Column names a gene list's header line may have.
+GENE_HEADERS = {
+    "gene",
+    "genes",
+    "symbol",
+    "gene_symbol",
+    "gene symbol",
+    "gene_name",
+    "gene name",
+    "hgnc_symbol",
+    "name",
+}
 DATA_TYPES = ("exomes", "genomes", "joint")
-# Regions are capped so that a question stays quick on a laptop.
+# Regions and lists are capped so that a question stays quick on a laptop.
 MAX_REGION_BP = 1_000_000
+MAX_VARIANTS = 1000
+MAX_GENES = 100
+MAX_CONSTRAINT_GENES = 1000
+MAX_REGIONS = 100
+MAX_REGIONS_BP = 10_000_000
 LINE_LENGTH = 88
+# The column of a gene or region list's answer naming the listed genes or regions
+# each variant is in, and what one of them is called.
+LIST_COLUMNS = {"gene_symbols": "gene", "regions": "region"}
 # Module of each public toolbox function, for the imports of recipe code.
 FUNCTION_MODULES = {name: f.__module__ for name, f in public_functions().items()}
 TRANSCRIPT_FIELDS = (
@@ -177,6 +198,130 @@ def gene_or_region(where: str) -> Tuple[str, str]:
         raise ValueError(
             f"{where!r} is not a gene symbol or a region like 1-55039447-55064852"
         ) from None
+
+
+def _check_list(items: Sequence[str], check: Any, noun: str, limit: int) -> List[Any]:
+    """
+    Validate a list of variants, genes, or regions, reporting every bad entry.
+
+    :param items: Entries as given.
+    :param check: Function that validates (and normalizes) one entry.
+    :param noun: Plural noun for messages, e.g. "variants".
+    :param limit: Maximum number of distinct entries.
+    :return: The normalized entries, without repeats, in order.
+    :raises ValueError: If it is not a list, is empty or too long, or has bad entries.
+    """
+    if isinstance(items, str) or not isinstance(items, (list, tuple)):
+        raise ValueError(f"{noun} must be a list")
+    if len(items) > 10 * limit:
+        raise ValueError(
+            f"Lists are limited to {limit:,} {noun} here ({len(items):,} given)"
+        )
+    good, bad = [], []
+    for item in items:
+        try:
+            good.append(check(str(item)))
+        except ValueError as e:
+            bad.append(str(e))
+    if bad:
+        more = f" (and {len(bad) - 3} more)" if len(bad) > 3 else ""
+        raise ValueError(
+            f"{len(bad)} of {len(items)} entries are not valid: {'; '.join(bad[:3])}"
+            f"{more}"
+        )
+    good = list(dict.fromkeys(good))
+    if not good:
+        raise ValueError(f"The list has no {noun}")
+    if len(good) > limit:
+        raise ValueError(
+            f"Lists are limited to {limit:,} {noun} here ({len(good):,} given); "
+            "split the list, or use Your code (or run_toolbox_code)"
+        )
+    return good
+
+
+def read_list(text: str, kind: str, filename: str = "") -> Dict[str, Any]:
+    """
+    Read a list of variants, genes, or regions from pasted text or a file's text.
+
+    Entries are one per line, or the first column of a TSV or CSV file (genes can
+    also be separated by commas or spaces, and variants by commas). A VCF gives one
+    variant per ALT allele; a BED file gives one region per line (BED starts are
+    0-based, so 1 is added). Blank lines, lines starting with #, BED track and
+    browser lines, and a header line (a first line with no digits, or for genes a
+    column name such as "gene_symbol") are skipped. Entries are not validated here.
+
+    :param text: Text.
+    :param kind: "variant", "gene", or "region".
+    :param filename: File name, if any; a name ending in .csv reads comma-separated
+        columns.
+    :return: Dict with 'items' (entries, in order) and 'skipped' (header lines).
+    :raises ValueError: If kind is not one of the three.
+    """
+    if kind not in ("variant", "gene", "region"):
+        raise ValueError("kind must be variant, gene, or region")
+    is_csv = filename.lower().endswith(".csv")
+    items: List[str] = []
+    skipped = 0
+    first = True
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        if kind == "region" and line.split()[0] in ("track", "browser"):
+            continue
+        fields = line.split("\t")
+        if kind == "variant" and len(fields) >= 5 and fields[1].strip().isdigit():
+            # VCF: CHROM, POS, ID, REF, ALT (comma-separated ALT alleles).
+            chrom, pos, ref = fields[0].strip(), fields[1].strip(), fields[3].strip()
+            alts = [a.strip() for a in fields[4].split(",")]
+            items += [
+                f"{chrom}-{pos}-{ref}-{a}" for a in alts if a not in ("", ".", "*")
+            ]
+            first = False
+            continue
+        if (
+            kind == "region"
+            and len(fields) >= 3
+            and fields[1].strip().isdigit()
+            and fields[2].strip().isdigit()
+        ):
+            # BED: 0-based start, end excluded.
+            start, end = int(fields[1]) + 1, int(fields[2])
+            items.append(f"{fields[0].strip()}-{start}-{end}")
+            first = False
+            continue
+        value = fields[0]
+        if is_csv:
+            value = next(csv.reader([value]))[0] if value else ""
+        value = value.strip()
+        if first:
+            first = False
+            if kind == "gene" and value.lower() in GENE_HEADERS:
+                skipped += 1
+                continue
+            if kind != "gene" and not re.search(r"\d", value):
+                skipped += 1
+                continue
+        split = {"gene": r"[\s,;]+", "variant": r"[,;]", "region": r";"}[kind]
+        items += [v.strip() for v in re.split(split, value) if v.strip()]
+    return {"items": items, "skipped": skipped}
+
+
+def _list_lines(name: str, items: Sequence[str]) -> List[str]:
+    """
+    Render ``name = ["a", "b"]`` wrapped the way black wraps it.
+
+    :param name: Variable name.
+    :param items: Strings, already validated (no quotes or backslashes).
+    :return: Code lines.
+    """
+    quoted = [f'"{i}"' for i in items]
+    one_line = f"{name} = [{', '.join(quoted)}]"
+    if len(one_line) <= LINE_LENGTH:
+        return [one_line]
+    # Black puts each item of a list that does not fit on its own line.
+    return [f"{name} = [", *[f"    {q}," for q in quoted], "]"]
 
 
 @dataclass
@@ -336,6 +481,7 @@ def _output(
     group_by: Optional[str],
     default_step: Optional[str],
     loftee_trimmed: bool = False,
+    listed: Optional[str] = None,
 ) -> Tuple[_Part, List[str]]:
     """
     Render the result: chosen columns of each row, or variant counts per value.
@@ -348,6 +494,10 @@ def _output(
     :param default_step: Step explaining the default columns, if any.
     :param loftee_trimmed: Whether filter_to_high_confidence_loftee trimmed
         vep.transcript_consequences to the gene's HC transcripts.
+    :param listed: For lists, the column naming the listed genes or regions each
+        variant is in ("gene_symbols" from filter_by_gene_symbols, or "regions" from
+        filter_by_regions). Rows keep it, and group_by may name it (counts per
+        listed gene or region).
     :return: Part (code and steps) and caveats.
     :raises ValueError: If both are given, or either is not valid for the table.
     """
@@ -357,7 +507,29 @@ def _output(
                 "Choose columns or group_by, not both: a grouped answer has one row "
                 "per value"
             )
-        group_by = check_group_by(table, group_by)
+        if listed and group_by.strip() == listed:
+            one = LIST_COLUMNS[listed]
+            code = [
+                f'by_{one} = ht.explode(ht.{listed}, name="{one}")',
+                f"grouped = by_{one}.group_by(by_{one}.{one})",
+                "counts = grouped.aggregate(n_variants=hl.agg.count())",
+                "result = counts.order_by(hl.desc(counts.n_variants))",
+            ]
+            step = (
+                f"explode gives each variant one row per listed {one} it is in "
+                f"({one}), group_by and aggregate count each {one}'s variants "
+                f"(n_variants), and order_by puts the {one} with the most first; "
+                f"listed {one}s with no variants have no row."
+            )
+            return _Part(code=code, steps=[step]), []
+        try:
+            group_by = check_group_by(table, group_by)
+        except ValueError as e:
+            if not listed:
+                raise
+            raise ValueError(
+                f"{e}, or {listed} (counts per listed {LIST_COLUMNS[listed]})"
+            ) from None
         code, name = group_lines(table, group_by)
         step = (
             f"group_by groups the variants by {group_by} (named {name}), aggregate "
@@ -368,14 +540,21 @@ def _output(
             ["filters [] (empty) is PASS."] if group_by.endswith("filters") else []
         )
         return _Part(code=code, steps=[step]), caveats
+    extra = [f"{listed}=ht.{listed}"] if listed else []
     if columns is None:
-        code, _ = select_lines(table, DEFAULT_COLUMNS[table])
+        code, _ = select_lines(table, DEFAULT_COLUMNS[table], extra)
         return _Part(code=code, steps=[default_step] if default_step else []), []
     ids = check_columns(table, columns)
-    code, _ = select_lines(table, ids)
+    code, _ = select_lines(table, ids, extra)
     step = (
         "ht.select keeps the chosen columns of each row, besides its key "
-        f"({TABLE_KEYS[table]}): {column_words(table, ids)}."
+        f"({TABLE_KEYS[table]}"
+        + (
+            f" and {listed}, the listed {LIST_COLUMNS[listed]}s it is in"
+            if listed
+            else ""
+        )
+        + f"): {column_words(table, ids)}."
     )
     caveats = []
     if any(i.startswith("vep.transcript_consequences.") for i in ids):
@@ -475,7 +654,7 @@ def _call(target: str, func: str, args: Sequence[str]) -> List[str]:
 
 
 def _variant_block(
-    data_type: str, ancestry: bool, transcripts: bool
+    data_type: str, ancestry: bool, transcripts: bool, many: bool = False
 ) -> Dict[str, List[str]]:
     """
     Render the code and steps for one data type of the variant lookup.
@@ -483,6 +662,7 @@ def _variant_block(
     :param data_type: "exomes", "genomes", or "joint".
     :param ancestry: Whether to add frequencies by genetic ancestry group.
     :param transcripts: Whether to add per-transcript VEP and LOFTEE annotations.
+    :param many: Whether to read a list of variants (get_variants) instead of one.
     :return: Dict with 'code' lines and 'steps'.
     """
     version = release_version(data_type)
@@ -502,8 +682,12 @@ def _variant_block(
         f"# {label[data_type]} (gnomAD v{version}).",
         *_call(
             "ht",
-            "get_single_variant",
-            ["variant", f'data_type="{data_type}"', f'version="{version}"'],
+            "get_variants" if many else "get_single_variant",
+            [
+                "variants" if many else "variant",
+                f'data_type="{data_type}"',
+                f'version="{version}"',
+            ],
         ),
         f'adj = {freq}[{index}["adj"]]',
         f'xy = {freq}[{index}["XY_adj"]]',
@@ -557,9 +741,16 @@ def _variant_block(
         else f"gnomAD v{version} joint (exome + genome) sites table"
     )
     steps = [
-        f"get_single_variant(variant, data_type={data_type!r}, version={version!r}) "
-        f"reads the {where} from the public bucket and keeps the one row whose locus "
-        "and alleles match the variant.",
+        (
+            f"get_variants(variants, data_type={data_type!r}, version={version!r}) "
+            f"reads the {where} from the public bucket and keeps the rows whose locus "
+            "and alleles match a listed variant; listed variants not in the table "
+            "have no row."
+            if many
+            else f"get_single_variant(variant, data_type={data_type!r}, "
+            f"version={version!r}) reads the {where} from the public bucket and keeps "
+            "the one row whose locus and alleles match the variant."
+        ),
     ]
     if data_type == "joint":
         steps += [
@@ -698,6 +889,49 @@ def lookup_variant(
     )
 
 
+def _loftee_part(
+    gene_arg: str,
+    shown: str,
+    transcript: str,
+    genes: str,
+    mane_select_only: bool,
+    version: str,
+) -> _Part:
+    """
+    Render the LOFTEE high-confidence filter of a gene's or a gene list's variants.
+
+    :param gene_arg: The gene_symbol argument in the code, e.g. '"PCSK9"' or "genes".
+    :param shown: The argument in the step text, e.g. "'PCSK9'" or "genes".
+    :param transcript: Which transcripts, e.g. "an Ensembl PCSK9 transcript".
+    :param genes: The gene(s) in the filter text, e.g. "the gene".
+    :param mane_select_only: Require HC in the MANE Select transcript.
+    :param version: Release version.
+    :return: Part.
+    """
+    extra = ", mane_select_only=True" if mane_select_only else ""
+    return _Part(
+        code=_call(
+            "ht",
+            "filter_to_high_confidence_loftee",
+            [f"gene_symbol={gene_arg}"]
+            + (["mane_select_only=True"] if mane_select_only else [])
+            + [f'version="{version}"', "ht=ht"],
+        ),
+        steps=[
+            f"filter_to_high_confidence_loftee(gene_symbol={shown}{extra}) keeps "
+            f"variants that LOFTEE calls high-confidence pLoF in {transcript}"
+            + (" that is MANE Select" if mane_select_only else "")
+            + ", and trims vep.transcript_consequences to those transcripts."
+        ],
+        applied=[
+            f"LOFTEE: HC in an Ensembl transcript of {genes}"
+            + (" (MANE Select)." if mane_select_only else ".")
+        ],
+        not_applied=["LOFTEE flags (e.g. SINGLE_EXON) do not exclude variants."],
+        functions=["filter_to_high_confidence_loftee"],
+    )
+
+
 def gene_variants(
     gene: str,
     plof: bool = False,
@@ -751,31 +985,18 @@ def gene_variants(
         "variants",
         f"reads the gnomAD v{version} {data_type} sites table and ",
     )
-    loftee = _Part()
-    if lof_hc:
-        extra = ", mane_select_only=True" if mane_select_only else ""
-        loftee = _Part(
-            code=_call(
-                "ht",
-                "filter_to_high_confidence_loftee",
-                [f'gene_symbol="{gene}"']
-                + (["mane_select_only=True"] if mane_select_only else [])
-                + [f'version="{version}"', "ht=ht"],
-            ),
-            steps=[
-                f"filter_to_high_confidence_loftee(gene_symbol={gene!r}{extra}) keeps "
-                f"variants that LOFTEE calls high-confidence pLoF in an Ensembl {gene} "
-                "transcript"
-                + (" that is MANE Select" if mane_select_only else "")
-                + ", and trims vep.transcript_consequences to those transcripts."
-            ],
-            applied=[
-                "LOFTEE: HC in an Ensembl transcript of the gene"
-                + (" (MANE Select)." if mane_select_only else ".")
-            ],
-            not_applied=["LOFTEE flags (e.g. SINGLE_EXON) do not exclude variants."],
-            functions=["filter_to_high_confidence_loftee"],
+    loftee = (
+        _loftee_part(
+            f'"{gene}"',
+            repr(gene),
+            f"an Ensembl {gene} transcript",
+            "the gene",
+            mane_select_only,
+            version,
         )
+        if lof_hc
+        else _Part()
+    )
     body = _join(
         [
             locate,
@@ -948,6 +1169,383 @@ def gene_constraint(gene: str, columns: Optional[Sequence[str]] = None) -> Recip
             "Do not interpret constraint for transcripts with constraint_flags.",
             "0 rows: the symbol is not a GENCODE v39 gene symbol in the table (check "
             "aliases and case).",
+        ],
+    )
+
+
+def lookup_variants(
+    variants: Sequence[str],
+    data_types: Sequence[str] = DATA_TYPES,
+    ancestry: bool = False,
+    transcripts: bool = False,
+) -> Recipe:
+    """
+    Build the toolbox code that looks up a list of variants.
+
+    :param variants: GRCh38 variant IDs, e.g. ["1-55051215-G-GA", "1-55039870-G-A"].
+    :param data_types: Any of "exomes", "genomes", "joint". Default is all three.
+    :param ancestry: Whether to add frequencies by genetic ancestry group.
+    :param transcripts: Whether to add per-transcript VEP and LOFTEE annotations.
+    :return: Recipe.
+    """
+    ids = _check_list(variants, normalize_variant, "variants", MAX_VARIANTS)
+    data_types = [d for d in DATA_TYPES if d in set(data_types)]
+    if not data_types:
+        raise ValueError(f"data_types must include one of {DATA_TYPES}")
+    lines = ["import hail as hl"]
+    if ancestry and data_types != ["joint"]:
+        lines.append(
+            "from gnomad_toolbox.filtering.frequency import get_ancestry_callstats"
+        )
+    lines += [
+        "from gnomad_toolbox.filtering.variant import get_variants",
+        "",
+        *_list_lines("variants", ids),
+        "",
+    ]
+    vep_from = next((d for d in data_types if d != "joint"), None)
+    steps = []
+    outputs = []
+    for dt in data_types:
+        block = _variant_block(dt, ancestry, transcripts and dt == vep_from, many=True)
+        lines += block["code"] + [""]
+        steps += block["steps"]
+        outputs.append(dt)
+        if ancestry:
+            outputs.append(f"{dt}_by_ancestry")
+    if len(outputs) == 1:
+        lines.append(f'result = {{"{outputs[0]}": {outputs[0]}}}')
+    else:
+        lines += ["result = {", *[f'    "{o}": {o},' for o in outputs], "}"]
+    return Recipe(
+        name="lookup_variants",
+        query={
+            "variants": ids,
+            "data_types": data_types,
+            "ancestry": ancestry,
+            "transcripts": transcripts,
+        },
+        code="\n".join(lines) + "\n",
+        steps=steps,
+        filters_applied=[
+            f"Variants: locus and alleles equal one of the {len(ids):,} listed.",
+            ADJ,
+        ],
+        filters_not_applied=[
+            "No PASS filter: listed variants are returned even if they fail QC; "
+            "their filters are shown (empty = PASS).",
+            "Raw (all-genotype) counts are not shown.",
+        ],
+        caveats=[
+            "Joint frequencies are gnomAD v4.1; exome and genome frequencies are "
+            "v4.1.1.",
+            "A listed variant with no row in a table is not in that table: not "
+            "observed, not called there, a different build (v4 is GRCh38), or an "
+            "unnormalized ID. Check AN for coverage.",
+            "Use faf95_grpmax, not AF, for ACMG BA1/BS1-style frequency filtering.",
+        ],
+    )
+
+
+def gene_list_variants(
+    genes: Sequence[str],
+    plof: bool = False,
+    missense: bool = False,
+    synonymous: bool = False,
+    other: bool = False,
+    lof_hc: bool = False,
+    mane_select_only: bool = False,
+    max_af: Optional[float] = None,
+    pass_only: bool = True,
+    data_type: str = "exomes",
+    columns: Optional[Sequence[str]] = None,
+    group_by: Optional[str] = None,
+) -> Recipe:
+    """
+    Build the toolbox code that lists the variants of several genes.
+
+    :param genes: GENCODE gene symbols.
+    :param plof: Keep pLoF variants.
+    :param missense: Keep missense / inframe indel variants.
+    :param synonymous: Keep synonymous variants.
+    :param other: Keep all other consequences.
+    :param lof_hc: Keep only LOFTEE high-confidence pLoF variants in the genes.
+    :param mane_select_only: With lof_hc, require HC in the MANE Select transcript.
+    :param max_af: Keep variants with adj AF <= max_af.
+    :param pass_only: Keep only variants that pass QC. Default is True.
+    :param data_type: "exomes" or "genomes" (the joint table has no VEP).
+    :param columns: Columns to show, by ID (see columns.describe_columns), besides
+        gene_symbols. Default: adj AC, AN, AF, homozygote count, filters, and most
+        severe consequence.
+    :param group_by: Column ID to group the variants by and count them, or
+        "gene_symbols" for counts per gene; not with columns.
+    :return: Recipe.
+    """
+    genes = _check_list(genes, check_gene, "genes", MAX_GENES)
+    data_type = _check_data_type(data_type, ("exomes", "genomes"))
+    if mane_select_only and not lof_hc:
+        raise ValueError("mane_select_only applies to lof_hc")
+    max_af = _check_max_af(max_af)
+    version = release_version(data_type)
+    categories = {
+        "plof": plof,
+        "missense": missense,
+        "synonymous": synonymous,
+        "other": other,
+    }
+    chosen = [c for c, on in categories.items() if on]
+    locate = _Part(
+        code=_call(
+            "ht",
+            "filter_by_gene_symbols",
+            ["genes", f'data_type="{data_type}"', f'version="{version}"'],
+        ),
+        steps=[
+            f"filter_by_gene_symbols(genes) reads the gnomAD v{version} {data_type} "
+            "sites table and keeps, for each listed gene, the variants in its GENCODE "
+            "interval that lie in or within 75 bp of its coding exons (else UTR, else "
+            "exons), as the browser gene pages do; gene_symbols names the listed "
+            "genes each variant is in."
+        ],
+        applied=[
+            f"Genes: in or within 75 bp of the CDS (else UTR, else exons) of one of "
+            f"the {len(genes):,} listed genes."
+        ],
+        functions=["filter_by_gene_symbols"],
+    )
+    loftee = (
+        _loftee_part(
+            "genes",
+            "genes",
+            "an Ensembl transcript of a listed gene",
+            "a listed gene",
+            mane_select_only,
+            version,
+        )
+        if lof_hc
+        else _Part()
+    )
+    body = _join(
+        [
+            locate,
+            _consequence_filter(chosen, pass_only, data_type),
+            loftee,
+            _max_af_filter(max_af, data_type),
+        ]
+    )
+    out, out_caveats = _output(
+        data_type,
+        columns,
+        group_by,
+        "The result has one row per variant with gene_symbols (the listed genes it "
+        "is in), its adj AC, AN, AF, homozygote count, filters, and most severe "
+        "consequence; n_rows is the count.",
+        loftee_trimmed=lof_hc,
+        listed="gene_symbols",
+    )
+    lines = _imports(body.functions, hail=True) + [
+        "",
+        *_list_lines("genes", genes),
+        "",
+        *body.code,
+        *out.code,
+    ]
+    return Recipe(
+        name="gene_list_variants",
+        query={
+            "genes": genes,
+            "categories": chosen,
+            "lof_hc": lof_hc,
+            "mane_select_only": mane_select_only,
+            "max_af": max_af,
+            "pass_only": pass_only,
+            "data_type": data_type,
+            "columns": check_columns(data_type, columns) if columns else None,
+            "group_by": group_by.strip() if group_by else None,
+        },
+        code="\n".join(lines) + "\n",
+        steps=body.steps + out.steps,
+        filters_applied=body.applied + [ADJ],
+        filters_not_applied=body.not_applied,
+        caveats=[
+            f"Only {data_type} (v{version}); the other data type is not checked. A "
+            "variant can PASS in one data type and fail in the other.",
+            "Gene symbols are matched in upper case, so GENCODE symbols with "
+            "lower-case letters (e.g. C1orf112) are not found; a listed gene with no "
+            "rows is either not found or has no variants passing the filters.",
+            "A variant in two listed genes is one row, with both in gene_symbols.",
+            *out_caveats,
+        ],
+    )
+
+
+def region_list_variants(
+    regions: Sequence[str],
+    plof: bool = False,
+    missense: bool = False,
+    synonymous: bool = False,
+    other: bool = False,
+    max_af: Optional[float] = None,
+    pass_only: bool = True,
+    data_type: str = "exomes",
+    columns: Optional[Sequence[str]] = None,
+    group_by: Optional[str] = None,
+) -> Recipe:
+    """
+    Build the toolbox code that lists the variants in several regions.
+
+    :param regions: GRCh38 regions, both ends included, e.g. ["1-55039447-55064852"].
+    :param plof: Keep pLoF variants.
+    :param missense: Keep missense / inframe indel variants.
+    :param synonymous: Keep synonymous variants.
+    :param other: Keep all other consequences.
+    :param max_af: Keep variants with adj AF <= max_af.
+    :param pass_only: Keep only variants that pass QC. Default is True.
+    :param data_type: "exomes" or "genomes" (the joint table has no VEP).
+    :param columns: Columns to show, by ID (see columns.describe_columns).
+    :param group_by: Column ID to group the variants by and count them, or
+        "regions" for counts per listed region; not with columns.
+    :return: Recipe.
+    """
+    spans = _check_list(regions, normalize_region, "regions", MAX_REGIONS)
+    total = sum(end - start + 1 for _, start, end in spans)
+    if total > MAX_REGIONS_BP:
+        raise ValueError(
+            f"The regions span {total:,} bp; lists of regions are limited to "
+            f"{MAX_REGIONS_BP:,} bp here"
+        )
+    data_type = _check_data_type(data_type, ("exomes", "genomes"))
+    max_af = _check_max_af(max_af)
+    version = release_version(data_type)
+    categories = {
+        "plof": plof,
+        "missense": missense,
+        "synonymous": synonymous,
+        "other": other,
+    }
+    chosen = [c for c, on in categories.items() if on]
+    listed = [f"{contig}:{start}-{end}" for contig, start, end in spans]
+    locate = _Part(
+        code=_call(
+            "ht",
+            "filter_by_regions",
+            ["regions", f'data_type="{data_type}"', f'version="{version}"'],
+        ),
+        steps=[
+            f"filter_by_regions(regions) reads the gnomAD v{version} {data_type} "
+            f"sites table and keeps variants in any of the {len(spans):,} regions "
+            "(both ends included); regions names the listed regions each variant is "
+            "in."
+        ],
+        applied=[
+            f"Regions: {len(spans):,} listed (GRCh38, both ends included; "
+            f"{total:,} bp in all)."
+        ],
+        functions=["filter_by_regions"],
+    )
+    body = _join(
+        [
+            locate,
+            _consequence_filter(chosen, pass_only, data_type),
+            _max_af_filter(max_af, data_type),
+        ]
+    )
+    out, out_caveats = _output(
+        data_type,
+        columns,
+        group_by,
+        "The result has one row per variant with regions (the listed regions it is "
+        "in), its adj AC, AN, AF, homozygote count, filters, and most severe "
+        "consequence; n_rows is the count.",
+        listed="regions",
+    )
+    lines = _imports(body.functions, hail=True) + [
+        "",
+        *_list_lines("regions", listed),
+        "",
+        *body.code,
+        *out.code,
+    ]
+    return Recipe(
+        name="region_list_variants",
+        query={
+            "regions": listed,
+            "categories": chosen,
+            "max_af": max_af,
+            "pass_only": pass_only,
+            "data_type": data_type,
+            "columns": check_columns(data_type, columns) if columns else None,
+            "group_by": group_by.strip() if group_by else None,
+        },
+        code="\n".join(lines) + "\n",
+        steps=body.steps + out.steps,
+        filters_applied=body.applied + [ADJ],
+        filters_not_applied=body.not_applied,
+        caveats=[
+            f"Only {data_type} (v{version}); the other data type is not checked. A "
+            "variant can PASS in one data type and fail in the other.",
+            "A variant in overlapping regions is one row, with both in regions.",
+            "Exome calls are sparse outside the capture targets; check AN (or the "
+            "Coverage questions) before reading a missing variant as absent.",
+            *out_caveats,
+        ],
+    )
+
+
+def gene_list_constraint(
+    genes: Sequence[str], columns: Optional[Sequence[str]] = None
+) -> Recipe:
+    """
+    Build the toolbox code for the constraint metrics of several genes.
+
+    :param genes: GENCODE gene symbols.
+    :param columns: Columns of the constraint table to show, by ID (see
+        columns.describe_columns). Default: as gene_constraint.
+    :return: Recipe.
+    """
+    genes = _check_list(genes, check_gene, "genes", MAX_CONSTRAINT_GENES)
+    version = release_version("exomes")
+    constraint = VARIANT_DATA[version]["dataset_versions"]["constraint"]
+    out, _ = _output("constraint", columns, None, None)
+    code = "\n".join(
+        [
+            "from gnomad_toolbox.filtering.constraint import get_gene_constraint",
+            "",
+            *_list_lines("genes", genes),
+            "",
+            *_call("ht", "get_gene_constraint", ["genes", f'version="{version}"']),
+            *out.code,
+        ]
+    )
+    return Recipe(
+        name="gene_list_constraint",
+        query={
+            "genes": genes,
+            "columns": check_columns("constraint", columns) if columns else None,
+        },
+        code=code + "\n",
+        steps=[
+            f"get_gene_constraint(genes, version={version!r}) reads the gnomAD "
+            f"v{constraint} constraint table (the constraint release paired with "
+            f"v{version}) and keeps each listed gene's Ensembl MANE Select and "
+            "canonical transcript rows (usually one row per gene, with both flags).",
+            "LOEUF is lof.oe_ci.upper (lower = more constrained; < 0.45 if a cutoff "
+            "is needed), pLI is lof.pLI, missense Z is mis.z_score, and obs/exp/oe "
+            "are the observed and expected counts and their ratio.",
+            *out.steps,
+        ],
+        filters_applied=[
+            f"Gene symbol equals one of the {len(genes):,} listed (exact, "
+            "case-sensitive).",
+            "Ensembl MANE Select or canonical transcripts only.",
+        ],
+        filters_not_applied=["Other transcripts of the genes are not shown."],
+        caveats=[
+            "Constraint observed counts are rare (AF < 0.1%) PASS exome SNVs in the "
+            "transcript (pLoF: LOFTEE HC); they do not match gene variant lists.",
+            "Do not interpret constraint for transcripts with constraint_flags.",
+            "A listed gene with no row is not a GENCODE v39 gene symbol in the table "
+            "(check aliases and case).",
         ],
     )
 
@@ -1473,6 +2071,10 @@ RECIPES = {
     "region_pext": region_pext,
     "region_coverage": region_coverage,
     "region_allele_number": region_allele_number,
+    "lookup_variants": lookup_variants,
+    "gene_list_variants": gene_list_variants,
+    "region_list_variants": region_list_variants,
+    "gene_list_constraint": gene_list_constraint,
 }
 
 
@@ -1543,7 +2145,13 @@ def _rows(table: Any) -> List[Dict[str, Any]]:
 
 
 def _where(query: Dict[str, Any]) -> str:
-    """Return the gene or region a recipe is about."""
+    """Return the gene, region, or list a recipe is about."""
+    if query.get("genes"):
+        n = len(query["genes"])
+        return f"{n:,} listed gene{'' if n == 1 else 's'}"
+    if query.get("regions"):
+        n = len(query["regions"])
+        return f"{n:,} listed region{'' if n == 1 else 's'}"
     return query.get("gene") or query.get("region") or ""
 
 
@@ -1672,6 +2280,95 @@ def _summary_lookup_variant(recipe: Recipe, result: Any) -> Dict[str, Any]:
     }
 
 
+def _row_id(row: Dict[str, Any]) -> str:
+    """Return the variant ID of a result row, e.g. "chr1-55051215-G-GA"."""
+    return "-".join([*str(row["locus"]).split(":"), *row["alleles"]])
+
+
+def _names(items: Sequence[str], limit: int = 5) -> str:
+    """Name a few items, e.g. "A, B, C and 2 more"."""
+    shown = list(items[:limit])
+    more = len(items) - len(shown)
+    return ", ".join(shown) + (f" and {more} more" if more else "")
+
+
+def _summary_lookup_variants(recipe: Recipe, result: Any) -> Dict[str, Any]:
+    """Summarize a variant list lookup: how many were found, where, and QC."""
+    q = recipe.query
+    listed = q["variants"]
+    found_any: set = set()
+    parts, qc = [], []
+    complete = True
+    for dt in q["data_types"]:
+        table = result[dt]
+        rows = table["rows"]
+        complete = complete and not table.get("truncated")
+        found_any.update(_row_id(r) for r in rows)
+        if dt == "joint":
+            failing = sum(
+                1 for r in rows if r.get("exomes_filters") or r.get("genomes_filters")
+            )
+        else:
+            failing = sum(1 for r in rows if r.get("filters"))
+        n = table["n_rows"]
+        passing = n - failing
+        parts.append(f"{format_number(n)} in {_label(dt)}")
+        qc.append(
+            {
+                "data_type": _label(dt),
+                "filters": (
+                    f"{format_number(n)} found · {format_number(passing)} PASS"
+                    + (f" · {format_number(failing)} fail QC" if failing else "")
+                ),
+                "status": "",
+            }
+        )
+    missing = [v for v in listed if v not in found_any] if complete else []
+    text = (
+        f"Found {format_number(len(found_any))} of {format_number(len(listed))} "
+        f"listed variants: {_and(parts)}."
+    )
+    if missing:
+        text += f" Not in any table read: {_names(missing)}."
+    return {
+        "text": text,
+        "label": "Found",
+        "value": f"{format_number(len(found_any))} of {format_number(len(listed))}",
+        "detail": "PASS counts use each table's own filters (joint: exome or genome).",
+        "data": ", ".join(_label(dt) for dt in q["data_types"]),
+        "qc": qc,
+        **_missing("Listed variants not in any table read", missing),
+    }
+
+
+def _missing(label: str, items: List[str]) -> Dict[str, Any]:
+    """Return the summary entry naming the listed items an answer did not find."""
+    return {"missing": {"label": label, "items": items}} if items else {}
+
+
+def _missing_listed(
+    q: Dict[str, Any], listed: str, rows: List[Dict[str, Any]]
+) -> List[str]:
+    """
+    List the listed genes or regions with no variants.
+
+    :param q: Recipe query, with 'genes' or 'regions'.
+    :param listed: "gene_symbols" or "regions" (see LIST_COLUMNS).
+    :param rows: Variant rows (with the list column) or counts per gene or region.
+    :return: Listed genes or regions with no row (genes compared in upper case, as
+        filter_by_gene_symbols matches them).
+    """
+    one = LIST_COLUMNS[listed]
+    seen = set()
+    for r in rows:
+        if one in r and "n_variants" in r:
+            seen.add(str(r[one]).upper())
+        for v in r.get(listed) or []:
+            seen.add(str(v).upper())
+    key = "genes" if listed == "gene_symbols" else "regions"
+    return [v for v in q[key] if v.upper() not in seen]
+
+
 def _summary_variant_list(recipe: Recipe, result: Any) -> Dict[str, Any]:
     """Summarize a gene's or region's variant list: the count and its filters."""
     q = recipe.query
@@ -1687,17 +2384,33 @@ def _summary_variant_list(recipe: Recipe, result: Any) -> Dict[str, Any]:
         bits.append(f"adj AF ≤ {q['max_af']}")
     data = _label(q["data_type"])
     qc = _list_qc(q["data_type"], q["pass_only"])
+    missing = []
+    listed = "gene_symbols" if q.get("genes") else "regions" if q.get("regions") else ""
+    # Rows name their listed genes or regions unless grouped by another column; a
+    # truncated answer may leave some out.
+    if listed and q.get("group_by") in (None, listed) and not result.get("truncated"):
+        missing = _missing_listed(q, listed, result["rows"])
+    no_variants = (
+        _missing(f"Listed {LIST_COLUMNS[listed]}s with no variants", missing)
+        if listed
+        else {}
+    )
     if q.get("group_by"):
-        return _summary_grouped(q, result, bits, data, qc)
+        out = _summary_grouped(q, result, bits, data, qc)
+        if missing:
+            out["text"] += f" No variants for {_names(missing)}."
+        return {**out, **no_variants}
     noun = "variant" if n == 1 else "variants"
     return {
         "text": (
             f"{format_number(n)} {noun} in {_where(q)} ({data}): {'; '.join(bits)}."
+            + (f" No variants for {_names(missing)}." if missing else "")
         ),
         "label": noun.capitalize(),
         "value": format_number(n),
         "data": data,
         "qc": qc,
+        **no_variants,
     }
 
 
@@ -1734,6 +2447,7 @@ def _summary_grouped(
     total = sum(r["n_variants"] for r in rows)
     noun = "variant" if total == 1 else "variants"
     where = f"{_where(q)} ({data}): {'; '.join(bits)}"
+    by = LIST_COLUMNS.get(q["group_by"], q["group_by"])
     if not rows:
         text = f"No variants in {where}."
     else:
@@ -1744,20 +2458,27 @@ def _summary_grouped(
         )
         if result.get("truncated"):
             text = (
-                f"{where}. By {q['group_by']}: {format_number(groups)} values; the "
+                f"{where}. By {by}: {format_number(groups)} values; the "
                 f"{len(rows)} largest hold {format_number(total)} variants, {largest}."
+            )
+        elif q["group_by"] in LIST_COLUMNS:
+            # A variant in two listed genes or regions counts for each.
+            n_listed = len(q["genes"] if by == "gene" else q["regions"])
+            text = (
+                f"{where}. {groups} of {n_listed} listed {by}s have variants; "
+                f"the most, {_group_value(value)}, has {format_number(top['n_variants'])}."
             )
         else:
             values = "value" if groups == 1 else "values"
             text = (
-                f"{format_number(total)} {noun} in {where}. By {q['group_by']}: "
+                f"{format_number(total)} {noun} in {where}. By {by}: "
                 f"{groups} {values}, {largest}."
             )
     return {
         "text": text,
         "label": "Variants",
         "value": ("≥ " if result.get("truncated") else "") + format_number(total),
-        "detail": f"{format_number(groups)} groups by {q['group_by']}",
+        "detail": f"{format_number(groups)} groups by {by}",
         "data": data,
         "qc": qc,
     }
@@ -1810,6 +2531,44 @@ def _summary_gene_constraint(recipe: Recipe, result: Any) -> Dict[str, Any]:
             f"{format_number(row.get('lof_exp'))} expected"
         ),
         "data": f"{data}, {row.get('transcript')} ({which})",
+    }
+
+
+def _summary_gene_list_constraint(recipe: Recipe, result: Any) -> Dict[str, Any]:
+    """Summarize constraint for a gene list: genes found and the lowest LOEUF."""
+    listed = recipe.query["genes"]
+    version = release_version("exomes")
+    data = f"constraint v{VARIANT_DATA[version]['dataset_versions']['constraint']}"
+    rows = _rows(result)
+    # One row per gene: MANE Select if there is one, else the canonical row.
+    by_gene: Dict[str, Dict[str, Any]] = {}
+    for r in rows:
+        if r.get("gene") not in by_gene or r.get("mane_select"):
+            by_gene[r.get("gene")] = r
+    missing = [g for g in listed if g not in by_gene]
+    if result.get("truncated"):
+        missing = []
+    text = (
+        f"Constraint for {format_number(len(by_gene))} of "
+        f"{format_number(len(listed))} listed genes ({data}, MANE Select or "
+        "canonical)."
+    )
+    scored = [r for r in by_gene.values() if r.get("loeuf") is not None]
+    if scored:
+        low = min(scored, key=lambda r: r["loeuf"])
+        text += f" Lowest LOEUF: {low['gene']} {_fixed(low['loeuf'])}."
+    flagged = [g for g, r in by_gene.items() if r.get("constraint_flags")]
+    if flagged:
+        text += f" Flagged, do not interpret: {_names(flagged)}."
+    if missing:
+        text += f" No row for {_names(missing)} (check aliases and case)."
+    return {
+        "text": text,
+        "label": "Genes found",
+        "value": f"{format_number(len(by_gene))} of {format_number(len(listed))}",
+        "detail": f"{format_number(len(rows))} transcript rows",
+        "data": data,
+        **_missing("Listed genes with no constraint row", missing),
     }
 
 
@@ -2099,7 +2858,26 @@ SUMMARIES = {
     "region_pext": _summary_region_pext,
     "region_coverage": _summary_region_coverage,
     "region_allele_number": _summary_region_allele_number,
+    "lookup_variants": _summary_lookup_variants,
+    "gene_list_variants": _summary_variant_list,
+    "region_list_variants": _summary_variant_list,
+    "gene_list_constraint": _summary_gene_list_constraint,
 }
+
+
+def min_rows(recipe: Recipe) -> int:
+    """
+    Return the rows a recipe's answer needs to cover its list, so none are cut off.
+
+    :param recipe: Recipe.
+    :return: Rows per Table: one per listed variant, two per listed gene for
+        constraint (MANE Select and canonical can be separate rows), else 0.
+    """
+    if recipe.name == "lookup_variants":
+        return len(recipe.query["variants"])
+    if recipe.name == "gene_list_constraint":
+        return 2 * len(recipe.query["genes"])
+    return 0
 
 
 def summarize(recipe: Recipe, result: Any) -> Optional[Dict[str, Any]]:
@@ -2125,12 +2903,13 @@ def answer(recipe: Recipe, limit: int = 50, use_cache: bool = True) -> Dict[str,
     Run a recipe's code and combine its result with the explanation.
 
     :param recipe: Recipe to run.
-    :param limit: Maximum rows returned per Table.
+    :param limit: Maximum rows returned per Table; raised to cover a list (see
+        min_rows).
     :param use_cache: Whether to reuse cached outputs of identical runs.
     :return: Dict with 'answer' (the result), 'summary' (see summarize), 'code',
         'steps', 'filters_applied', 'filters_not_applied', 'caveats', and 'source'.
     """
-    run = run_code(recipe.code, limit=limit, use_cache=use_cache)
+    run = run_code(recipe.code, limit=max(limit, min_rows(recipe)), use_cache=use_cache)
     out = asdict(recipe)
     out["ok"] = run["ok"]
     if run["ok"]:

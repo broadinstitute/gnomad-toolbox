@@ -1,6 +1,6 @@
 """Functions to filter gnomAD sites HT by VEP annotations."""
 
-from typing import List, Optional
+from typing import List, Optional, Union
 
 import hail as hl
 from gnomad.utils.filtering import filter_gencode_ht
@@ -104,14 +104,14 @@ def filter_by_consequence_category(
 
 
 def get_gene_intervals(
-    gene_symbol: str,
+    gene_symbol: Union[str, List[str]],
     gencode_version: Optional[str] = None,
     use_latest: bool = False,
 ) -> List[hl.utils.Interval]:
     """
     Get the GENCODE genomic intervals for a given gene symbol.
 
-    :param gene_symbol: Gene symbol.
+    :param gene_symbol: Gene symbol, or a list of gene symbols.
     :param gencode_version: Optional GENCODE version. If not provided, uses the gencode
         version associated with the gnomAD session.
     :param use_latest: If True, use the latest GENCODE version when multiple versions
@@ -121,7 +121,10 @@ def get_gene_intervals(
     """
     # Load the Hail Table if not provided.
     ht = _get_dataset(dataset="gencode", version=gencode_version, use_latest=use_latest)
-    gene_symbol = gene_symbol.upper()
+    if isinstance(gene_symbol, str):
+        gene_symbol = gene_symbol.upper()
+    else:
+        gene_symbol = [g.upper() for g in gene_symbol]
 
     intervals = filter_gencode_ht(gencode_ht=ht, feature="gene", genes=gene_symbol)
     intervals = intervals.interval.collect()
@@ -133,7 +136,7 @@ def get_gene_intervals(
 
 
 def filter_to_high_confidence_loftee(
-    gene_symbol: Optional[str] = None,
+    gene_symbol: Optional[Union[str, List[str]]] = None,
     no_lof_flags: bool = False,
     mane_select_only: bool = False,
     canonical_only: bool = False,
@@ -144,7 +147,7 @@ def filter_to_high_confidence_loftee(
     """
     Filter gnomAD variants to high-confidence LOFTEE variants for a gene.
 
-    :param gene_symbol: Optional gene symbol to filter by.
+    :param gene_symbol: Optional gene symbol, or list of gene symbols, to filter by.
     :param no_lof_flags: Whether to exclude variants with LOFTEE flags. Default is
         False.
     :param mane_select_only: Whether to include only MANE Select transcripts. Default
@@ -160,14 +163,16 @@ def filter_to_high_confidence_loftee(
     """
     # Load the Hail Table if not provided.
     ht = _get_dataset(dataset="variant", version=version, **kwargs)
-    gene_symbol = gene_symbol.upper() if gene_symbol else None
+    if isinstance(gene_symbol, str):
+        gene_symbol = [gene_symbol]
+    genes = [g.upper() for g in gene_symbol] if gene_symbol else None
 
-    if gene_symbol:
+    if genes:
         gencode_version = get_compatible_dataset_versions(
             "gencode", version, use_latest=use_latest
         )
         ht = hl.filter_intervals(
-            ht, get_gene_intervals(gene_symbol, gencode_version=gencode_version)
+            ht, get_gene_intervals(genes, gencode_version=gencode_version)
         )
 
     return filter_vep_transcript_csqs(
@@ -175,7 +180,7 @@ def filter_to_high_confidence_loftee(
         synonymous=False,
         canonical=canonical_only,
         mane_select=mane_select_only,
-        genes=[gene_symbol] if gene_symbol else None,
+        genes=genes,
         match_by_gene_symbol=True,
         loftee_labels=["HC"],
         no_lof_flags=no_lof_flags,

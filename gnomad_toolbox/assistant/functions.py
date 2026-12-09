@@ -54,15 +54,42 @@ FUNCTION_NOTES: Dict[str, Dict[str, Any]] = {
         "applies": ["Locus and alleles equal the requested variant."],
         "does_not_apply": [NO_PASS, NO_AF],
     },
+    "get_variants": {
+        "does": "Filters the variant Table to a list of variants.",
+        "applies": [
+            "Locus and alleles equal one of the requested variants; variants not in "
+            "the Table are absent from the result.",
+        ],
+        "does_not_apply": [NO_PASS, NO_AF],
+    },
     "filter_by_intervals": {
         "does": "Filters the variant Table to genomic intervals (plus padding_bp).",
         "applies": ["Variants inside the intervals, padded by padding_bp."],
         "does_not_apply": [NO_PASS, NO_AF],
     },
+    "filter_by_regions": {
+        "does": (
+            "Filters the variant Table to several regions (both ends included), and "
+            "adds regions (the requested regions each variant is in)."
+        ),
+        "applies": ["Variants inside any of the regions, both ends included."],
+        "does_not_apply": [NO_PASS, NO_AF, "No consequence filter."],
+    },
     "filter_by_gene_symbol": {
         "does": "Keeps the variants the gnomAD browser lists for a gene.",
         "applies": [
             "Variants in the gene's GENCODE interval and in or within "
+            "exon_padding_bp (default 75 bp) of its CDS, else UTR, else exons.",
+        ],
+        "does_not_apply": [NO_PASS, NO_AF, "No consequence filter."],
+    },
+    "filter_by_gene_symbols": {
+        "does": (
+            "Keeps the variants the gnomAD browser lists for each of several genes, "
+            "and adds gene_symbols (the requested genes each variant is in)."
+        ),
+        "applies": [
+            "For each gene: variants in its GENCODE interval and in or within "
             "exon_padding_bp (default 75 bp) of its CDS, else UTR, else exons.",
         ],
         "does_not_apply": [NO_PASS, NO_AF, "No consequence filter."],
@@ -114,7 +141,8 @@ FUNCTION_NOTES: Dict[str, Dict[str, Any]] = {
     "filter_to_high_confidence_loftee": {
         "does": "Keeps variants that are LOFTEE high-confidence pLoF.",
         "applies": [
-            "LOFTEE HC in an Ensembl transcript (of gene_symbol, if given); "
+            "LOFTEE HC in an Ensembl transcript (of gene_symbol, or any of a list of "
+            "genes, if given); "
             "vep.transcript_consequences is rewritten to those transcripts and rows "
             "left with none are dropped.",
             "Optionally only transcripts without LOFTEE flags (no_lof_flags), MANE "
@@ -145,10 +173,10 @@ FUNCTION_NOTES: Dict[str, Dict[str, Any]] = {
     "get_gene_constraint": {
         "does": (
             "Returns the gene constraint metrics (pLI, LOEUF, missense Z, "
-            "obs/exp) for one gene."
+            "obs/exp) for one gene or a list of genes."
         ),
         "applies": [
-            "Rows for the gene symbol (exact match); Ensembl MANE Select or "
+            "Rows for the gene symbol(s) (exact match); Ensembl MANE Select or "
             "canonical transcripts unless a transcript is given (RefSeq rows "
             "dropped unless ensembl_only=False).",
         ],

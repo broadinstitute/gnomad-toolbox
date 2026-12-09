@@ -1,6 +1,6 @@
 """Functions to filter gnomAD sites HT by constraint metrics."""
 
-from typing import Optional
+from typing import List, Optional, Union
 
 import hail as hl
 
@@ -142,7 +142,7 @@ def annotate_an_percent(ht: hl.Table) -> hl.Table:
 
 
 def get_gene_constraint(
-    gene_symbol: str,
+    gene_symbol: Union[str, List[str]],
     transcript: Optional[str] = None,
     mane_select_or_canonical_only: bool = True,
     ensembl_only: bool = True,
@@ -150,7 +150,7 @@ def get_gene_constraint(
     constraint_ht: Optional[hl.Table] = None,
 ) -> hl.Table:
     """
-    Get the gene constraint metrics (pLI, LOEUF, missense Z, obs/exp) for one gene.
+    Get the gene constraint metrics (pLI, LOEUF, missense Z, obs/exp) for gene(s).
 
     The constraint Table has one row per gene and transcript, for both Ensembl and
     RefSeq transcripts. By default this keeps the Ensembl MANE Select and canonical
@@ -165,9 +165,10 @@ def get_gene_constraint(
         - Observed / expected: `{lof,mis,syn}.obs`, `.exp`, `.oe`
         - Flags: `constraint_flags` (do not interpret flagged transcripts)
 
-    :param gene_symbol: GENCODE gene symbol, matched exactly (e.g. "PCSK9").
+    :param gene_symbol: GENCODE gene symbol, matched exactly (e.g. "PCSK9"), or a
+        list of them.
     :param transcript: Optional Ensembl transcript ID (without version) to keep
-        instead of the MANE Select and canonical transcripts.
+        instead of the MANE Select and canonical transcripts; one gene only.
     :param mane_select_or_canonical_only: Whether to keep only the MANE Select and
         canonical transcripts when `transcript` is not given. Default is True.
     :param ensembl_only: Whether to keep only Ensembl (ENST) transcripts, dropping the
@@ -176,13 +177,18 @@ def get_gene_constraint(
         session version. The constraint version compatible with it is loaded.
     :param constraint_ht: Optional constraint Hail Table. If not provided, the
         constraint Table compatible with `version` is loaded.
-    :return: Constraint Table filtered to the gene.
+    :return: Constraint Table filtered to the gene(s).
     """
+    if not isinstance(gene_symbol, str) and transcript:
+        raise ValueError("`transcript` applies to one gene, not a list.")
     constraint_version = get_compatible_dataset_versions("constraint", version)
     ht = _get_dataset(
         dataset="constraint", ht=constraint_ht, version=constraint_version
     )
-    ht = ht.filter(ht.gene == gene_symbol)
+    if isinstance(gene_symbol, str):
+        ht = ht.filter(ht.gene == gene_symbol)
+    else:
+        ht = ht.filter(hl.literal(set(gene_symbol)).contains(ht.gene))
     if transcript:
         ht = ht.filter(ht.transcript == transcript.split(".")[0])
     elif mane_select_or_canonical_only:

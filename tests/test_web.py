@@ -14,6 +14,12 @@ from pathlib import Path
 import pytest
 
 from gnomad_toolbox.assistant import examples, web
+from gnomad_toolbox.assistant.recipes import (
+    MAX_CONSTRAINT_GENES,
+    MAX_GENES,
+    MAX_REGIONS,
+    MAX_VARIANTS,
+)
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TOKEN = "test-token"
@@ -45,6 +51,16 @@ def no_hail(monkeypatch):
         ("/api/pext_region", {"where": "1-55039447-55064852", "code_only": True}),
         ("/api/coverage", {"where": "PCSK9", "code_only": True}),
         ("/api/allele_number", {"where": "PCSK9", "code_only": True}),
+        (
+            "/api/variant_list",
+            {"variants": ["1-55051215-G-GA", "X-31241164-C-T"], "code_only": True},
+        ),
+        ("/api/gene_list", {"genes": "PCSK9\nLDLR", "plof": True, "code_only": True}),
+        (
+            "/api/region_list",
+            {"regions": ["1-55039447-55064852"], "code_only": True},
+        ),
+        ("/api/constraint_list", {"genes": ["PCSK9", "LDLR"], "code_only": True}),
     ],
 )
 def test_code_only_does_not_run(no_hail, path, payload) -> None:
@@ -109,6 +125,18 @@ def test_recipe_browser_pages(no_hail) -> None:
         ("/api/columns", {"table": "nope"}, "table must be one of"),
         ("/api/run", {"code": "  "}, "result"),
         ("/api/run", {"code": 1}, "result"),
+        ("/api/variant_list", {"variants": [1, 2]}, "list of strings"),
+        ("/api/variant_list", {"variants": "rs1\n1-1-A-T"}, "1 of 2 entries"),
+        ("/api/gene_list", {"genes": ""}, "The list has no genes"),
+        (
+            "/api/gene_list",
+            {"genes": ["PCSK9"], "group_by": "regions"},
+            "or gene_symbols",
+        ),
+        ("/api/region_list", {"regions": {"a": 1}}, "list of strings"),
+        ("/api/constraint_list", {}, "list of strings"),
+        ("/api/read_list", {"text": 1, "kind": "gene"}, "must be strings"),
+        ("/api/read_list", {"text": "PCSK9", "kind": "nope"}, "kind must be"),
     ],
 )
 def test_bad_input_is_400(no_hail, path, payload, message) -> None:
@@ -138,6 +166,38 @@ def test_columns_catalog_and_choices(no_hail) -> None:
         "/api/gene", {"gene": "PCSK9", "group_by": "", "code_only": True}
     )
     assert status == 200 and "group_by" not in data["code"]
+
+
+def test_list_endpoints(no_hail) -> None:
+    """Lists come as JSON lists or text, link each entry, and files are read."""
+    status, data = web.handle_api(
+        "/api/region_list",
+        {"regions": "region\n1-100-200\n2-5-5", "group_by": "regions",
+         "code_only": True},
+    )
+    assert status == 200
+    assert data["query"]["regions"] == ["chr1:100-200", "chr2:5-5"]
+    assert [p["path"] for p in data["browser_pages"]] == [
+        "region/1-100-200", "region/2-5-5",
+    ]
+    status, data = web.handle_api(
+        "/api/read_list",
+        {"text": "gene\nPCSK9\nLDLR", "kind": "gene", "filename": "genes.txt"},
+    )
+    assert (status, data) == (200, {"items": ["PCSK9", "LDLR"], "skipped": 1})
+
+
+def test_list_limits_match_the_recipes() -> None:
+    """The page counts list entries against the limits the recipes enforce."""
+    html = Path(web.PAGE_PATH).read_text()
+    form = r'<form id="form-(\w+)"(?:(?!</form>).)*?data-max="(\d+)"'
+    limits = dict(re.findall(form, html, re.S))
+    assert limits == {
+        "variant_list": str(MAX_VARIANTS),
+        "gene_list": str(MAX_GENES),
+        "region_list": str(MAX_REGIONS),
+        "constraint_list": str(MAX_CONSTRAINT_GENES),
+    }
 
 
 def test_unknown_path_and_non_object(no_hail) -> None:
@@ -184,6 +244,13 @@ def test_run_and_recipe_options(monkeypatch) -> None:
             ["region/X-100-199", "region/11-5-5"],
         ),
         ("get_gene_constraint('CHRNA7')", ["gene/CHRNA7"]),
+        (
+            # Listed variants, genes, and regions (which include their end).
+            "variants = ['1-55051215-G-GA', 'bad']\nget_variants(variants)\n"
+            "filter_by_gene_symbols(['PCSK9', 'ldlr'])\n"
+            "filter_by_regions(['chr1:100-200'])",
+            ["variant/1-55051215-G-GA", "gene/PCSK9", "gene/LDLR", "region/1-100-200"],
+        ),
         # Not literals, not toolbox calls, a symbol that is not a gene, or no code.
         ("v = input()\nget_single_variant(v)", []),
         ("print('chr1-55051215-G-GA')", []),

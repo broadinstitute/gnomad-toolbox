@@ -28,8 +28,14 @@ from gnomad_toolbox.assistant.recipes import (
     Recipe,
     answer,
     gene_constraint,
+    gene_list_constraint,
+    gene_list_variants,
     gene_variants,
     lookup_variant,
+    lookup_variants,
+    read_list,
+    region_list_variants,
+    region_variants,
 )
 from gnomad_toolbox.assistant.runner import run_code
 from gnomad_toolbox.assistant.web import serve
@@ -47,13 +53,18 @@ Examples:
   gnomad-toolbox doctor
   gnomad-toolbox variant 1-55051215-G-GA
   gnomad-toolbox variant X-31241164-C-T --data-type exomes --ancestry
+  gnomad-toolbox variant --file candidates.vcf --data-type joint
   gnomad-toolbox gene PCSK9 --plof --lof-hc --max-af 0.001
   gnomad-toolbox gene PCSK9 --plof --group-by vep.most_severe_consequence
+  gnomad-toolbox gene PCSK9 LDLR APOB --plof --lof-hc --group-by gene_symbols
+  gnomad-toolbox region 1-55039447-55064852 --plof
+  gnomad-toolbox region --file panel.bed --group-by regions
   gnomad-toolbox columns exomes cadd
   gnomad-toolbox gene PCSK9 --missense --column 'freq[nfe_adj]' \\
       --column in_silico_predictors.cadd.phred
   gnomad-toolbox constraint PCSK9
   gnomad-toolbox constraint PCSK9 --code-only
+  gnomad-toolbox constraint --file genes.txt --json
   gnomad-toolbox run my_query.py
   gnomad-toolbox explain faf95
   gnomad-toolbox datasets
@@ -78,6 +89,44 @@ limit_option = click.option(
 no_cache_option = click.option(
     "--no-cache", is_flag=True, help="Rerun even if an identical run is cached."
 )
+
+
+def file_option(what: str) -> Callable[[Callable], Callable]:
+    """
+    Option reading a list of variants, genes, or regions from a file.
+
+    :param what: What the file lists, e.g. "variants (a VCF, or one per line)".
+    :return: Click option.
+    """
+    return click.option(
+        "--file",
+        "list_file",
+        type=click.File("r", encoding="utf-8"),
+        default=None,
+        help=(
+            f"Read {what} from a file ('-' for stdin): one per line, or the first "
+            "column of a TSV or CSV; lines starting with # and a header line are "
+            "skipped. Combined with any given as arguments."
+        ),
+    )
+
+
+def listed(items: tuple, list_file: Any, kind: str) -> List[str]:
+    """
+    Combine the entries given as arguments with those read from --file.
+
+    :param items: Arguments.
+    :param list_file: Open file, or None.
+    :param kind: "variant", "gene", or "region" (see recipes.read_list).
+    :return: Entries, arguments first.
+    :raises click.UsageError: If there are none.
+    """
+    out = list(items)
+    if list_file is not None:
+        out += read_list(list_file.read(), kind, list_file.name)["items"]
+    if not out:
+        raise click.UsageError(f"Give a {kind}, or --file with a list of them.")
+    return out
 
 
 def column_option(table: str, default: str) -> Callable[[Callable], Callable]:
@@ -197,7 +246,8 @@ def main() -> None:
 
 
 @main.command()
-@click.argument("variant")
+@click.argument("variants", nargs=-1)
+@file_option("variants (a VCF gives one per ALT allele)")
 @click.option(
     "--data-type",
     "data_types",
@@ -214,7 +264,8 @@ def main() -> None:
 @limit_option
 @no_cache_option
 def variant(
-    variant: str,
+    variants: tuple,
+    list_file: Any,
     data_types: tuple,
     ancestry: bool,
     transcripts: bool,
@@ -223,10 +274,11 @@ def variant(
     limit: int,
     no_cache: bool,
 ) -> None:
-    """Look up one GRCh38 variant, e.g. 1-55051215-G-GA."""
+    """Look up GRCh38 variants, e.g. 1-55051215-G-GA (several, or --file, at once)."""
+    items = listed(variants, list_file, "variant")
     recipe = build(
-        lookup_variant,
-        variant,
+        lookup_variant if len(items) == 1 and list_file is None else lookup_variants,
+        items[0] if len(items) == 1 and list_file is None else items,
         data_types=data_types or DATA_TYPES,
         ancestry=ancestry,
         transcripts=transcripts,
@@ -235,7 +287,8 @@ def variant(
 
 
 @main.command()
-@click.argument("gene")
+@click.argument("genes", nargs=-1)
+@file_option("gene symbols")
 @click.option("--plof", is_flag=True, help="Keep pLoF variants.")
 @click.option("--missense", is_flag=True, help="Keep missense/inframe indel variants.")
 @click.option("--synonymous", is_flag=True, help="Keep synonymous variants.")
@@ -262,14 +315,16 @@ def variant(
     "--group-by",
     default=None,
     help="Count the variants per value of this column (e.g. "
-    "vep.most_severe_consequence) instead of listing them.",
+    "vep.most_severe_consequence) instead of listing them; for several genes, "
+    "gene_symbols counts each gene's variants.",
 )
 @code_only_option
 @json_option
 @limit_option
 @no_cache_option
 def gene(
-    gene: str,
+    genes: tuple,
+    list_file: Any,
     plof: bool,
     missense: bool,
     synonymous: bool,
@@ -287,9 +342,11 @@ def gene(
     no_cache: bool,
 ) -> None:
     """List a gene's variants (as the browser gene page does), with filters."""
+    items = listed(genes, list_file, "gene")
+    one = len(items) == 1 and list_file is None
     recipe = build(
-        gene_variants,
-        gene,
+        gene_variants if one else gene_list_variants,
+        items[0] if one else items,
         plof=plof,
         missense=missense,
         synonymous=synonymous,
@@ -306,7 +363,8 @@ def gene(
 
 
 @main.command()
-@click.argument("gene")
+@click.argument("genes", nargs=-1)
+@file_option("gene symbols")
 @column_option(
     "constraint", "LOEUF, pLI, pLoF and missense obs/exp/oe, Z scores, flags"
 )
@@ -314,11 +372,89 @@ def gene(
 @json_option
 @no_cache_option
 def constraint(
-    gene: str, columns: tuple, code_only: bool, as_json: bool, no_cache: bool
+    genes: tuple,
+    list_file: Any,
+    columns: tuple,
+    code_only: bool,
+    as_json: bool,
+    no_cache: bool,
 ) -> None:
     """Show LOEUF, pLI, missense Z, and obs/exp for the MANE Select/canonical row."""
-    recipe = build(gene_constraint, gene, columns=list(columns) or None)
+    items = listed(genes, list_file, "gene")
+    one = len(items) == 1 and list_file is None
+    recipe = build(
+        gene_constraint if one else gene_list_constraint,
+        items[0] if one else items,
+        columns=list(columns) or None,
+    )
     emit(recipe, code_only, as_json, 50, no_cache)
+
+
+@main.command()
+@click.argument("regions", nargs=-1)
+@file_option("regions (a BED file gives one per line)")
+@click.option("--plof", is_flag=True, help="Keep pLoF variants.")
+@click.option("--missense", is_flag=True, help="Keep missense/inframe indel variants.")
+@click.option("--synonymous", is_flag=True, help="Keep synonymous variants.")
+@click.option("--other", is_flag=True, help="Keep all other consequences.")
+@click.option("--max-af", type=float, default=None, help="Keep adj AF <= this.")
+@click.option(
+    "--include-failing", is_flag=True, help="Keep variants that fail QC filters."
+)
+@click.option(
+    "--data-type",
+    default="exomes",
+    show_default=True,
+    type=click.Choice(["exomes", "genomes"]),
+    help="Release table to read.",
+)
+@column_option(
+    "exomes", "adj AC, AN, AF, homozygote count, filters, most severe consequence"
+)
+@click.option(
+    "--group-by",
+    default=None,
+    help="Count the variants per value of this column instead of listing them; for "
+    "several regions, regions counts each region's variants.",
+)
+@code_only_option
+@json_option
+@limit_option
+@no_cache_option
+def region(
+    regions: tuple,
+    list_file: Any,
+    plof: bool,
+    missense: bool,
+    synonymous: bool,
+    other: bool,
+    max_af: Optional[float],
+    include_failing: bool,
+    data_type: str,
+    columns: tuple,
+    group_by: Optional[str],
+    code_only: bool,
+    as_json: bool,
+    limit: int,
+    no_cache: bool,
+) -> None:
+    """List the variants in GRCh38 regions, e.g. 1-55039447-55064852 (ends included)."""
+    items = listed(regions, list_file, "region")
+    one = len(items) == 1 and list_file is None
+    recipe = build(
+        region_variants if one else region_list_variants,
+        items[0] if one else items,
+        plof=plof,
+        missense=missense,
+        synonymous=synonymous,
+        other=other,
+        max_af=max_af,
+        pass_only=not include_failing,
+        data_type=data_type,
+        columns=list(columns) or None,
+        group_by=group_by,
+    )
+    emit(recipe, code_only, as_json, limit, no_cache)
 
 
 def format_columns(d: Dict[str, Any]) -> str:

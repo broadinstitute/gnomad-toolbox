@@ -14,10 +14,14 @@ from gnomad_toolbox.assistant.recipes import (
     constraint_plofs,
     freq_bin_counts,
     gene_constraint,
+    gene_list_constraint,
+    gene_list_variants,
     gene_variants,
     lookup_variant,
+    lookup_variants,
     region_allele_number,
     region_coverage,
+    region_list_variants,
     region_pext,
     region_variants,
     variant_pext,
@@ -158,3 +162,35 @@ def test_coverage_allele_number_and_bins_live() -> None:
         "doubletons - 0.01%": 1322,
         "singletons": 2819,
     }
+
+
+def test_list_recipes_live() -> None:
+    """List answers agree with the single-item answers and name what is missing."""
+    absent = "1-55051215-G-GACGTACGT"
+    out = answer(
+        lookup_variants(["1-55051215-G-GA", absent], data_types=["exomes"]),
+        use_cache=False,
+    )
+    assert out["ok"], out.get("error")
+    (row,) = out["answer"]["exomes"]["rows"]
+    assert (row["AC"], row["AN"]) == (192, 303936)
+    assert out["summary"]["missing"]["items"] == [f"chr{absent}"]
+    recipe = gene_list_variants(
+        ["PCSK9", "LDLR"], plof=True, lof_hc=True, max_af=0.001, group_by="gene_symbols"
+    )
+    out = answer(recipe, use_cache=False)
+    assert out["ok"], out.get("error")
+    counts = {r["gene"]: r["n_variants"] for r in out["answer"]["rows"]}
+    assert counts["PCSK9"] == 127 and counts["LDLR"] > 0
+    recipe = region_list_variants(
+        ["1-55039447-55064852", "19-11089462-11133820"], plof=True, group_by="regions"
+    )
+    out = answer(recipe, use_cache=False)
+    assert out["ok"], out.get("error")
+    counts = {r["region"]: r["n_variants"] for r in out["answer"]["rows"]}
+    assert counts["chr1:55039447-55064852"] == 153
+    out = answer(gene_list_constraint(["PCSK9", "NOTAGENE"]), use_cache=False)
+    assert out["ok"], out.get("error")
+    (row,) = [r for r in out["answer"]["rows"] if r["mane_select"]]
+    assert row["loeuf"] == pytest.approx(1.1441346736692857)
+    assert out["summary"]["missing"]["items"] == ["NOTAGENE"]

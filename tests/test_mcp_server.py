@@ -167,3 +167,20 @@ def test_reference_tools() -> None:
         mcp_server.list_toolbox_functions("nope")
     assert mcp_server.explain_field("LOEUF")["found"]
     assert "4.1.1" in mcp_server.describe_datasets()["toolbox_versions"]["variant"]
+
+
+def test_tools_take_lists() -> None:
+    """A list of variants or genes uses the list recipes."""
+    out = mcp_server.lookup_variant(
+        ["1-55051215-G-GA", "X-31241164-C-T"], code_only=True
+    )
+    assert "ht = get_variants(variants, " in out["code"]
+    out = mcp_server.gene_variants(
+        ["PCSK9", "LDLR"], categories=["plof"], group_by="gene_symbols", code_only=True
+    )
+    assert "ht = filter_by_gene_symbols(genes, " in out["code"]
+    assert 'by_gene = ht.explode(ht.gene_symbols, name="gene")' in out["code"]
+    out = mcp_server.gene_constraint(["PCSK9", "LDLR"], code_only=True)
+    assert 'ht = get_gene_constraint(genes, version="4.1.1")' in out["code"]
+    with pytest.raises(ToolError, match="1 of 2 entries are not valid"):
+        mcp_server.gene_constraint(["PCSK9", "PCSK9; import os"], code_only=True)

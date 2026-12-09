@@ -372,6 +372,12 @@ gnomad-toolbox gene PCSK9 --missense --column 'freq[nfe_adj]' \
     --column in_silico_predictors.cadd.phred           # choose the columns
 gnomad-toolbox gene PCSK9 --plof --group-by vep.most_severe_consequence
 gnomad-toolbox constraint PCSK9 --code-only           # print the code, no Java needed
+gnomad-toolbox region 1-55039447-55064852 --plof      # both ends included
+gnomad-toolbox variant 1-55051215-G-GA X-31241164-C-T # several at once
+gnomad-toolbox variant --file my_variants.vcf         # or a list from a file
+gnomad-toolbox gene --file genes.txt --plof --group-by gene_symbols
+gnomad-toolbox region --file regions.bed --group-by regions
+gnomad-toolbox constraint PCSK9 LDLR APOB
 gnomad-toolbox run my_query.py                        # your own toolbox code
 gnomad-toolbox datasets                               # versions, groups, setup, limits
 ```
@@ -389,6 +395,25 @@ true/false column (for example `filters` or `vep.most_severe_consequence`). The 
 stays explicit: the chosen columns become an `ht.select(...)`, and grouping becomes
 `group_by(...).aggregate(n_variants=hl.agg.count())`.
 
+Several variants, genes, or regions, or `--file` (`-` for stdin), answer for the whole
+list in one run with the toolbox's list functions: `get_variants`,
+`filter_by_gene_symbols`, `filter_by_regions`, and `get_gene_constraint` with a list.
+A file has one entry per line or in the first column of a TSV or CSV; a VCF gives one
+variant per ALT allele and a BED file one region per line. Lines starting with `#` and
+a header line are skipped. Each variant row of a gene or region list names the listed
+genes (`gene_symbols`) or regions (`regions`) it is in, `--group-by gene_symbols` or
+`--group-by regions` counts the variants of each, and the summary names the listed
+variants, genes, or regions with no rows.
+
+| List | Limit | Time on a laptop |
+|------|-------|------------------|
+| Variants | 1,000 | about 15 s per 100 variants spread over the genome, per table |
+| Genes (variants) | 100 | about 1-2 minutes for a few genes, cold |
+| Regions (variants) | 100, 1 Mb each, 10 Mb in all | seconds per region |
+| Genes (constraint) | 1,000 | about 10 s |
+
+Larger lists can be split, or run as your own code (`gnomad-toolbox run`).
+
 With the image, use `podman run --rm -v gnomad-toolbox-cache:/cache gnomad-toolbox` in
 place of `gnomad-toolbox`.
 
@@ -401,9 +426,9 @@ applied, then the full table, the filters applied and not applied, and the code.
 
 | Menu | Questions |
 |------|-----------|
-| Variants | Single variant; variants in a gene; variants in a region (up to 1 Mb) |
+| Variants | Single variant; variants in a gene; variants in a region (up to 1 Mb); a list of variants, or the variants in a list of genes or regions |
 | Frequency | Variant counts by frequency bin in a gene or region; carrier ages of a variant |
-| Constraint | Gene metrics (LOEUF, pLI, missense Z); the pLoF variants constraint counts |
+| Constraint | Gene metrics (LOEUF, pLI, missense Z) for one gene or a list; the pLoF variants constraint counts |
 | pext | Annotation-level pext of a variant; base-level pext across a gene or region |
 | Coverage | Read depth, or allele number and percent of possible alleles, across a gene or region |
 
@@ -426,6 +451,10 @@ docker/open-ui.sh          # image: starts it in Podman and opens the page
 - Variants in a gene or region, and gene metrics, have a "Columns and grouping"
   section: search the table's columns by name or description, tick the ones to show,
   or pick a column to count the variants by. The chosen columns go into the code.
+- The list questions take pasted entries or an uploaded file (text, TSV, CSV, VCF,
+  or BED; read as for `--file`), count the entries against the limit as you type, and
+  name the ones the answer did not find. "Download .tsv" saves the rows shown, and a
+  variant or constraint list shows a row for every entry.
 - Each question keeps its last answer. "Show code only" prints the code without
   running it, and "Edit in Your code" copies a recipe's code to Your code to change it.
   Changing the question marks the answer shown as out of date, and a running question

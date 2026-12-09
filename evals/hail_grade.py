@@ -354,7 +354,9 @@ def _stand_in_hail(table: str, read_paths: List[str]) -> Iterator[None]:
         raise FileNotFoundError(f"the grader has no stand-in table for {path}")
 
     def eval_globals(expr, *args, **kwargs):
-        return evaluate(expr._ir, {"global": release_globals(table)})
+        return _to_hail(
+            evaluate(expr._ir, {"global": release_globals(table)}), expr.dtype
+        )
 
     saved = {name: getattr(hl, name) for name in ("read_table", "init", "eval")}
     hl.read_table, hl.init, hl.eval = read_table, lambda *a, **k: None, eval_globals
@@ -430,6 +432,32 @@ def _py(value: Any) -> Any:
         return tuple(_py(v) for v in value)
     if isinstance(value, dict):
         return {_py(k): _py(v) for k, v in value.items()}
+    return value
+
+
+def _to_hail(value: Any, dtype: hl.HailType) -> Any:
+    """
+    Convert an interpreter value to what hl.eval returns (structs as hl.Struct).
+
+    :param value: Interpreter value.
+    :param dtype: Its Hail type.
+    :return: Python value as hl.eval gives it.
+    """
+    if value is None:
+        return None
+    if isinstance(dtype, hl.tstruct):
+        return hl.Struct(**{k: _to_hail(value[k], t) for k, t in dtype.items()})
+    if isinstance(dtype, hl.ttuple):
+        return tuple(_to_hail(v, t) for v, t in zip(value, dtype.types))
+    if isinstance(dtype, hl.tarray):
+        return [_to_hail(v, dtype.element_type) for v in value]
+    if isinstance(dtype, hl.tset):
+        return {_to_hail(v, dtype.element_type) for v in value}
+    if isinstance(dtype, hl.tdict):
+        return {
+            _to_hail(k, dtype.key_type): _to_hail(v, dtype.value_type)
+            for k, v in value.items()
+        }
     return value
 
 
@@ -762,6 +790,18 @@ def _locus_interval(rtype: hl.tinterval, *args) -> Optional[hl.Interval]:
         raise
 
 
+def _locus_alleles(rtype: hl.tstruct, s: Optional[str]) -> Optional[Dict[str, Any]]:
+    """Hail's ``LocusAlleles``: ``hl.parse_variant``, e.g. 'chr1:100:A:T,G'."""
+    if s is None:
+        return None
+    parts = s.split(":")
+    if len(parts) < 4 or not parts[-3].isdigit():
+        raise HailRuntimeError(f"invalid variant {s!r}")
+    contig, position, ref, alts = ":".join(parts[:-3]), parts[-3], *parts[-2:]
+    locus = _check_locus(contig, int(position), rtype["locus"].reference_genome)
+    return {"locus": locus, "alleles": [ref, *alts.split(",")]}
+
+
 def _interval(rtype: hl.tinterval, *args) -> Optional[hl.Interval]:
     """Hail's ``Interval`` function: ``hl.interval(start, end, ...)``."""
     if any(a is None for a in args):
@@ -868,6 +908,7 @@ _BINARY = {
 _TYPED_FUNCTIONS: Dict[str, Callable] = {
     "Locus": _locus,
     "LocusInterval": _locus_interval,
+    "LocusAlleles": _locus_alleles,
     "Interval": _interval,
 }
 

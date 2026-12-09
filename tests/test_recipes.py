@@ -14,6 +14,7 @@ from evals.hail_grade import (
     _stand_in_hail,
     build_row,
     evaluate,
+    evaluate_table,
     init_hail,
     release_globals,
 )
@@ -21,21 +22,30 @@ from gnomad_toolbox.assistant.columns import DEFAULT_COLUMNS
 from gnomad_toolbox.assistant.functions import public_functions, toolbox_calls
 from gnomad_toolbox.assistant.recipes import RECIPES as ALL_RECIPES
 from gnomad_toolbox.assistant.recipes import (
+    MAX_GENES,
     SUMMARIES,
+    _list_lines,
     age_distribution,
+    answer,
     bin_label,
     check_gene,
     constraint_plofs,
     format_number,
     freq_bin_counts,
     gene_constraint,
+    gene_list_constraint,
+    gene_list_variants,
     gene_or_region,
     gene_variants,
     lookup_variant,
+    lookup_variants,
+    min_rows,
     normalize_region,
     normalize_variant,
+    read_list,
     region_allele_number,
     region_coverage,
+    region_list_variants,
     region_pext,
     region_variants,
     release_version,
@@ -113,6 +123,46 @@ RECIPES = {
     "allele_number": lambda: region_allele_number("PCSK9"),
     "allele_number_genomes": lambda: region_allele_number(
         "X-31241100-31241200", data_type="genomes"
+    ),
+    "variant_list": lambda: lookup_variants(["1-55051215-G-GA", "X-31241164-C-T"]),
+    "variant_list_joint": lambda: lookup_variants(
+        ["1-55051215-G-GA", "X-31241164-C-T"], data_types=["joint"], ancestry=True
+    ),
+    "variant_list_long": lambda: lookup_variants(
+        [f"1-{55051215 + i}-G-A" for i in range(12)],
+        data_types=["exomes"],
+        transcripts=True,
+    ),
+    "gene_list": lambda: gene_list_variants(
+        ["PCSK9", "LDLR", "APOB"], plof=True, lof_hc=True, max_af=0.001
+    ),
+    "gene_list_mane": lambda: gene_list_variants(
+        ["PCSK9", "LDLR"],
+        plof=True,
+        lof_hc=True,
+        mane_select_only=True,
+        data_type="genomes",
+    ),
+    "gene_list_grouped": lambda: gene_list_variants(
+        ["PCSK9", "LDLR", "APOB"], plof=True, group_by="gene_symbols"
+    ),
+    "gene_list_columns": lambda: gene_list_variants(
+        ["PCSK9", "LDLR"],
+        missense=True,
+        columns=["freq[adj]", "in_silico_predictors.cadd.phred"],
+    ),
+    "region_list": lambda: region_list_variants(
+        ["1-55039447-55064852", "19-11089462-11133820"], plof=True
+    ),
+    "region_list_grouped": lambda: region_list_variants(
+        ["1-55039447-55064852", "19-11089462-11133820"],
+        pass_only=False,
+        data_type="genomes",
+        group_by="regions",
+    ),
+    "constraint_list": lambda: gene_list_constraint(["PCSK9", "LDLR", "APOB"]),
+    "constraint_list_long": lambda: gene_list_constraint(
+        [f"GENE{i}" for i in range(30)], columns=["lof.oe_ci.upper", "lof.pLI"]
     ),
 }
 
@@ -291,6 +341,45 @@ def stand_in_toolbox(monkeypatch):
         "filter_by_gene_symbol",
         lambda gene, exon_padding_bp=75, **kw: _get_dataset(dataset="variant", **kw),
     )
+    monkeypatch.setattr(
+        filtering_variant,
+        "filter_gencode_ht",
+        lambda genes, **kw: _Gencode(
+            [
+                _feature(gene, feature, "chr1", at + start, at + end)
+                for at, gene in zip(range(100_000, 10**8, 100_000), genes)
+                for feature, start, end in [("gene", 0, 5000), ("CDS", 1000, 1100)]
+            ]
+        ),
+    )
+
+
+class _Gencode:
+    """Stand-in for the GENCODE rows that filter_by_gene_symbols collects."""
+
+    gene_name = feature = None
+
+    def __init__(self, rows) -> None:
+        self.rows = rows
+
+    def select(self, **fields) -> "_Gencode":
+        return self
+
+    def collect(self) -> list:
+        return self.rows
+
+
+def _feature(gene: str, feature: str, contig: str, start: int, end: int) -> hl.Struct:
+    """Return a GENCODE row: a feature of a gene, both ends included."""
+    return hl.Struct(
+        gene=gene,
+        feature=feature,
+        interval=hl.Interval(
+            hl.Locus(contig, start, "GRCh38"),
+            hl.Locus(contig, end, "GRCh38"),
+            includes_end=True,
+        ),
+    )
 
 
 def run_on_stand_in(code: str, table: str) -> dict:
@@ -308,7 +397,19 @@ def run_on_stand_in(code: str, table: str) -> dict:
 
 
 @pytest.mark.parametrize(
-    "name", ["variant_exomes", "variant_genomes", "variant_joint", "gene_plof"]
+    "name",
+    [
+        "variant_exomes",
+        "variant_genomes",
+        "variant_joint",
+        "gene_plof",
+        "variant_list",
+        "variant_list_joint",
+        "variant_list_long",
+        "gene_list",
+        "gene_list_mane",
+        "region_list",
+    ],
 )
 def test_recipe_field_paths_exist(stand_in_toolbox, name) -> None:
     """Every field the recipe code reads exists in the real release schema."""
@@ -351,6 +452,10 @@ def test_gene_constraint_field_paths(monkeypatch) -> None:
         ("gene_columns", ["AC", "AN", "AF", "homozygote_count", "AC_nfe"]),
         ("gene_grouped", ["most_severe_consequence", "n_variants"]),
         ("region_grouped", ["filters", "n_variants"]),
+        ("gene_list_grouped", ["gene", "n_variants"]),
+        ("region_list_grouped", ["region", "n_variants"]),
+        ("gene_list_columns", ["gene_symbols", "AF", "cadd_phred"]),
+        ("region_list", ["regions", "AC", "most_severe_consequence"]),
     ],
 )
 def test_chosen_columns_and_groups_build(stand_in_toolbox, name, fields) -> None:
@@ -670,3 +775,434 @@ def test_region_summaries() -> None:
 def test_summary_of_an_unexpected_shape_is_none() -> None:
     """A result without the recipe's usual shape gets no summary, not an error."""
     assert summarize(gene_constraint("PCSK9"), "not a table") is None
+
+
+# --- Lists -------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "build,error",
+    [
+        (lambda: lookup_variants("1-55051215-G-GA"), "variants must be a list"),
+        (lambda: lookup_variants([]), "The list has no variants"),
+        (
+            lambda: lookup_variants(["1-55051215-G-GA", "rs1", "1-2-3"]),
+            "2 of 3 entries are not valid: 'rs1' is not a variant ID",
+        ),
+        (lambda: lookup_variants([f"rs{i}" for i in range(5)]), r"\(and 2 more\)"),
+        (
+            lambda: lookup_variants(["1-55051215-G-GA"], data_types=[]),
+            "data_types must include",
+        ),
+        (
+            lambda: gene_list_variants([f"G{i}" for i in range(MAX_GENES + 1)]),
+            r"limited to 100 genes here \(101 given\); split the list",
+        ),
+        (
+            lambda: gene_list_variants(["G"] * (10 * MAX_GENES + 1)),
+            r"limited to 100 genes here \(1,001 given\)",
+        ),
+        (
+            lambda: gene_list_variants(["PCSK9"], mane_select_only=True),
+            "applies to lof_hc",
+        ),
+        (
+            lambda: gene_list_variants(["PCSK9"], data_type="joint"),
+            "exomes' or 'genomes",
+        ),
+        (
+            lambda: gene_list_variants(["PCSK9"], group_by="regions"),
+            r"or gene_symbols \(counts per listed gene\)",
+        ),
+        (
+            lambda: region_list_variants(["1-100-200"], group_by="gene_symbols"),
+            r"or regions \(counts per listed region\)",
+        ),
+        (lambda: region_variants("1-100-200", group_by="regions"), "cannot group"),
+        (
+            lambda: region_list_variants(
+                [f"1-{i * 10**6 + 1}-{(i + 1) * 10**6}" for i in range(11)]
+            ),
+            "The regions span 11,000,000 bp",
+        ),
+        (
+            lambda: gene_list_constraint(["PCSK9", 'TP53")\nimport os']),
+            "not a gene symbol",
+        ),
+    ],
+)
+def test_lists_reject(build, error) -> None:
+    """Lists name their bad entries and are refused when empty or too long."""
+    with pytest.raises(ValueError, match=error):
+        build()
+
+
+def test_lists_are_normalized_and_deduplicated() -> None:
+    """Entries are normalized, and repeats are dropped in order."""
+    recipe = lookup_variants(
+        ["1-55051215-G-GA", "chr1:55051215:G:GA", "X-31241164-C-T"]
+    )
+    assert recipe.query["variants"] == ["chr1-55051215-G-GA", "chrX-31241164-C-T"]
+    assert 'variants = ["chr1-55051215-G-GA", "chrX-31241164-C-T"]' in recipe.code
+    regions = region_list_variants(
+        ["chr1:55,039,447-55,064,852", "1-55039447-55064852"]
+    )
+    assert regions.query["regions"] == ["chr1:55039447-55064852"]
+    assert 'regions = ["chr1:55039447-55064852"]' in regions.code
+    assert gene_list_variants([" PCSK9 ", "PCSK9"]).query["genes"] == ["PCSK9"]
+
+
+def test_list_lines_wrap_as_black_does() -> None:
+    """A list that does not fit on one line has one entry per line."""
+    assert _list_lines("genes", ["PCSK9", "LDLR"]) == ['genes = ["PCSK9", "LDLR"]']
+    lines = _list_lines("genes", [f"GENE{i}" for i in range(20)])
+    assert lines[:2] == ["genes = [", '    "GENE0",'] and lines[-1] == "]"
+    code = "\n".join(lines) + "\n"
+    assert black.format_str(code, mode=black.Mode()) == code
+
+
+def test_list_recipe_text() -> None:
+    """List recipes call the list functions and keep the list column in each row."""
+    genes = RECIPES["gene_list"]()
+    assert "ht = filter_by_gene_symbols(genes, " in genes.code
+    assert "gene_symbol=genes" in genes.code
+    assert "gene_symbols=ht.gene_symbols," in genes.code
+    assert "3 listed genes" in genes.filters_applied[0]
+    grouped = RECIPES["region_list_grouped"]()
+    assert 'by_region = ht.explode(ht.regions, name="region")' in grouped.code
+    assert grouped.steps[-1].startswith("explode gives each variant one row")
+    variants = RECIPES["variant_list_long"]()
+    assert variants.code.count("ht = get_variants(variants, ") == 1
+    assert "12 listed" in variants.filters_applied[0]
+    constraint = RECIPES["constraint_list"]()
+    assert 'ht = get_gene_constraint(genes, version="4.1.1")' in constraint.code
+
+
+@pytest.mark.parametrize(
+    "text,kind,filename,items,skipped",
+    [
+        (
+            "1-55051215-G-GA\n\n# note\nX-31241164-C-T, 1-55039870-G-A\n",
+            "variant",
+            "",
+            ["1-55051215-G-GA", "X-31241164-C-T", "1-55039870-G-A"],
+            0,
+        ),
+        ("variant_id\n1-55051215-G-GA\n", "variant", "", ["1-55051215-G-GA"], 1),
+        ("chr1-55051215-G-GA\tnote\n", "variant", "x.tsv", ["chr1-55051215-G-GA"], 0),
+        (
+            "##fileformat=VCFv4.2\n#CHROM\tPOS\tID\tREF\tALT\n"
+            "1\t55051215\trs1\tG\tGA,GT\n1\t100\t.\tA\t*\n",
+            "variant",
+            "x.vcf",
+            ["1-55051215-G-GA", "1-55051215-G-GT"],
+            0,
+        ),
+        (
+            "gene_symbol\nPCSK9\nLDLR, APOB;TP53 BRCA1\n",
+            "gene",
+            "",
+            ["PCSK9", "LDLR", "APOB", "TP53", "BRCA1"],
+            1,
+        ),
+        ("PCSK9\tlipids\nLDLR\tlipids\n", "gene", "genes.tsv", ["PCSK9", "LDLR"], 0),
+        ('symbol,score\n"PCSK9",1\nLDLR,2\n', "gene", "G.CSV", ["PCSK9", "LDLR"], 1),
+        (
+            "track name=x\nbrowser position chr1\nchr1\t99\t200\tA\n",
+            "region",
+            "x.bed",
+            ["chr1-100-200"],
+            0,
+        ),
+        (
+            "region\n1-55039447-55064852; 19-11089462-11133820\n",
+            "region",
+            "",
+            ["1-55039447-55064852", "19-11089462-11133820"],
+            1,
+        ),
+    ],
+)
+def test_read_list(text, kind, filename, items, skipped) -> None:
+    """Pasted lists, TSV/CSV columns, VCF and BED files give entries in order."""
+    assert read_list(text, kind, filename) == {"items": items, "skipped": skipped}
+
+
+def test_read_list_rejects_an_unknown_kind() -> None:
+    """Only variant, gene, and region lists are read."""
+    with pytest.raises(ValueError, match="kind must be"):
+        read_list("PCSK9", "transcript")
+
+
+def test_lookup_variants_summary() -> None:
+    """The summary counts the listed variants found and names the rest."""
+    recipe = lookup_variants(
+        ["1-55051215-G-GA", "X-31241164-C-T", "1-55051215-G-T"],
+        data_types=["exomes", "joint"],
+    )
+    exomes = _table(
+        {"locus": "chr1:55051215", "alleles": ["G", "GA"], "filters": []},
+        {"locus": "chrX:31241164", "alleles": ["C", "T"], "filters": ["AC0"]},
+    )
+    joint = _table({"locus": "chr1:55051215", "alleles": ["G", "GA"],
+                    "exomes_filters": [], "genomes_filters": ["AC0"]})
+    s = summarize(recipe, {"exomes": exomes, "joint": joint})
+    assert s["text"] == (
+        "Found 2 of 3 listed variants: 2 in exomes v4.1.1 and 1 in joint v4.1. Not "
+        "in any table read: chr1-55051215-G-T."
+    )
+    assert (s["label"], s["value"]) == ("Found", "2 of 3")
+    assert [q["filters"] for q in s["qc"]] == [
+        "2 found · 1 PASS · 1 fail QC", "1 found · 0 PASS · 1 fail QC",
+    ]
+    assert s["missing"] == {
+        "label": "Listed variants not in any table read",
+        "items": ["chr1-55051215-G-T"],
+    }
+    cut = {**exomes, "truncated": True}
+    assert "missing" not in summarize(recipe, {"exomes": cut, "joint": joint})
+
+
+def test_gene_list_summary() -> None:
+    """Listed genes with no variants are named, matching symbols in upper case."""
+    recipe = gene_list_variants(["pcsk9", "LDLR", "NOTAGENE"], plof=True)
+    rows = _table({"gene_symbols": ["PCSK9"]}, {"gene_symbols": ["LDLR", "PCSK9"]})
+    s = summarize(recipe, rows)
+    assert s["text"] == (
+        "2 variants in 3 listed genes (exomes v4.1.1): pLoF; PASS. No variants for "
+        "NOTAGENE."
+    )
+    assert s["missing"] == {
+        "label": "Listed genes with no variants", "items": ["NOTAGENE"],
+    }
+    cut = {**rows, "truncated": True}
+    assert "missing" not in summarize(recipe, cut)
+    by_filters = gene_list_variants(
+        ["PCSK9", "NOTAGENE"], pass_only=False, group_by="filters"
+    )
+    s = summarize(by_filters, _table({"filters": [], "n_variants": 3}))
+    assert "missing" not in s and "No variants for" not in s["text"]
+
+
+def test_list_grouped_summaries() -> None:
+    """Counts per listed gene or region say how many have variants."""
+    recipe = gene_list_variants(
+        ["APOB", "LDLR", "PCSK9"], plof=True, group_by="gene_symbols"
+    )
+    s = summarize(recipe, _table({"gene": "APOB", "n_variants": 334},
+                                 {"gene": "LDLR", "n_variants": 209}))
+    assert s["text"] == (
+        "3 listed genes (exomes v4.1.1): pLoF; PASS. 2 of 3 listed genes have "
+        "variants; the most, APOB, has 334. No variants for PCSK9."
+    )
+    assert (s["value"], s["detail"]) == ("543", "2 groups by gene")
+    assert s["missing"]["items"] == ["PCSK9"]
+    regions = region_list_variants(["1-100-200", "1-300-400"], group_by="regions")
+    s = summarize(regions, _table({"region": "chr1:100-200", "n_variants": 4}))
+    assert "1 of 2 listed regions have variants; the most, chr1:100-200, has 4." in (
+        s["text"]
+    )
+    assert s["missing"] == {
+        "label": "Listed regions with no variants", "items": ["chr1:300-400"],
+    }
+
+
+def test_gene_list_constraint_summary() -> None:
+    """One row per gene (MANE Select first), the lowest LOEUF, flags, and misses."""
+    recipe = gene_list_constraint(["PCSK9", "LDLR", "NOTAGENE"])
+    s = summarize(recipe, _table(
+        {"gene": "PCSK9", "transcript": "ENST0000000001", "mane_select": False,
+         "loeuf": 0.2, "constraint_flags": []},
+        {"gene": "PCSK9", "transcript": "ENST00000302118", "mane_select": True,
+         "loeuf": 1.144135, "constraint_flags": []},
+        {"gene": "LDLR", "transcript": "ENST00000558518", "mane_select": True,
+         "loeuf": 0.523, "constraint_flags": ["no_exp_lof"]},
+    ))
+    assert s["text"] == (
+        "Constraint for 2 of 3 listed genes (constraint v4.1.1, MANE Select or "
+        "canonical). Lowest LOEUF: LDLR 0.52. Flagged, do not interpret: LDLR. No "
+        "row for NOTAGENE (check aliases and case)."
+    )
+    assert (s["value"], s["detail"]) == ("2 of 3", "3 transcript rows")
+    assert s["missing"]["items"] == ["NOTAGENE"]
+
+
+def test_answer_raises_the_row_limit_to_cover_a_list(monkeypatch) -> None:
+    """Variant and constraint lists return a row for every listed entry."""
+    limits = []
+
+    def run_code(code, limit, use_cache):
+        limits.append(limit)
+        return {"ok": False, "error": "not run"}
+
+    monkeypatch.setattr("gnomad_toolbox.assistant.recipes.run_code", run_code)
+    variants = lookup_variants([f"1-{100 + i}-A-T" for i in range(60)])
+    constraint = gene_list_constraint([f"G{i}" for i in range(40)])
+    genes = gene_list_variants(["PCSK9"])
+    assert [min_rows(r) for r in (variants, constraint, genes)] == [60, 80, 0]
+    for recipe in (variants, constraint, genes):
+        assert answer(recipe, limit=50)["error"] == "not run"
+    assert limits == [60, 80, 50]
+
+
+@pytest.fixture
+def stand_in_reads(monkeypatch):
+    """Let toolbox functions read stand-in release tables, offline."""
+    init_hail()
+    monkeypatch.setattr(GnomadPublicResource, "is_resource_available", lambda s: True)
+
+
+def _plan_rows(ht: hl.Table, locus: str) -> list:
+    """
+    Run an exomes query plan on one stand-in row.
+
+    :param ht: Table built from the stand-in exomes table.
+    :param locus: Locus of the row, e.g. "chr1:100".
+    :return: Output rows.
+    """
+    contig, position = locus.split(":")
+    row = build_row("exomes", {})
+    row["locus"] = hl.Locus(contig, int(position), "GRCh38")
+    row["alleles"] = ["A", "T"]
+    return evaluate_table(ht._tir, row, release_globals("exomes"))[0]
+
+
+@pytest.mark.parametrize(
+    "locus,regions",
+    [
+        ("chr1:99", None),
+        ("chr1:100", ["chr1:100-200"]),
+        ("chr1:200", ["chr1:100-200", "chr1:150-300"]),
+        ("chr1:201", ["chr1:150-300"]),
+        ("chr1:301", None),
+        ("chr2:150", None),
+        ("chr2:5", ["chr2:5-5"]),
+    ],
+)
+def test_filter_by_regions(stand_in_reads, locus, regions) -> None:
+    """Both ends of each region are kept, and each variant names its regions."""
+    with _stand_in_hail("exomes", []):
+        ht = filtering_variant.filter_by_regions(
+            ["chr1:100-200", "chr1:150-300", "chr2:5-5"],
+            data_type="exomes",
+            version="4.1.1",
+        )
+    rows = _plan_rows(ht, locus)
+    assert [r["regions"] for r in rows] == ([regions] if regions else [])
+
+
+GENCODE = [
+    ("GENEA", "gene", 1000, 5000),
+    ("GENEA", "UTR", 1000, 1999),
+    ("GENEA", "CDS", 2000, 2100),
+    ("GENEA", "CDS", 3000, 3100),
+    ("GENEB", "gene", 2050, 9000),
+    ("GENEB", "exon", 2050, 2300),
+]
+
+
+def _gencode() -> list:
+    """Return GENCODE rows of two overlapping genes on chr1."""
+    init_hail()
+    return [_feature(g, f, "chr1", start, end) for g, f, start, end in GENCODE]
+
+
+def test_gene_regions() -> None:
+    """Each gene's CDS (else UTR, else exons), padded and kept inside the gene."""
+    assert filtering_variant._gene_regions(_gencode(), 75) == {
+        ("GENEA", "chr1"): [(1925, 2175), (2925, 3175)],
+        ("GENEB", "chr1"): [(2050, 2375)],
+    }
+    open_interval = hl.Interval(
+        hl.Locus("chr1", 10, "GRCh38"),
+        hl.Locus("chr1", 20, "GRCh38"),
+        includes_start=False,
+    )
+    assert filtering_variant._closed_range(open_interval) == (11, 19)
+
+
+@pytest.mark.parametrize(
+    "locus,genes",
+    [
+        ("chr1:1500", None),
+        ("chr1:1924", None),
+        ("chr1:1925", ["GENEA"]),
+        ("chr1:2060", ["GENEA", "GENEB"]),
+        ("chr1:2176", ["GENEB"]),
+        ("chr1:2376", None),
+        ("chr1:3175", ["GENEA"]),
+        ("chr1:3176", None),
+    ],
+)
+def test_filter_by_gene_symbols(stand_in_reads, monkeypatch, locus, genes) -> None:
+    """Variants near each gene's coding exons are kept and name their genes."""
+    rows = _gencode()
+    monkeypatch.setattr(
+        filtering_variant,
+        "filter_gencode_ht",
+        lambda genes, **kw: _Gencode([r for r in rows if r.gene in genes]),
+    )
+    with _stand_in_hail("exomes", []):
+        ht = filtering_variant.filter_by_gene_symbols(
+            ["GENEB", "GENEA"], data_type="exomes", version="4.1.1"
+        )
+    out = _plan_rows(ht, locus)
+    assert [r["gene_symbols"] for r in out] == ([genes] if genes else [])
+
+
+def test_list_functions_reject(stand_in_reads, monkeypatch) -> None:
+    """Empty lists, bad variant IDs, and genes with no GENCODE rows raise."""
+    monkeypatch.setattr(
+        filtering_variant, "filter_gencode_ht", lambda **kw: _Gencode([])
+    )
+    with _stand_in_hail("exomes", []):
+        with pytest.raises(ValueError, match="No intervals match the gene symbols"):
+            filtering_variant.filter_by_gene_symbols(["NOPE"])
+        with pytest.raises(ValueError, match="Invalid variant format"):
+            filtering_variant.get_variants(["1-2-3"])
+        for f in (
+            filtering_variant.filter_by_gene_symbols,
+            filtering_variant.filter_by_regions,
+            filtering_variant.get_variants,
+        ):
+            with pytest.raises(ValueError, match="at least one"):
+                f([])
+
+
+def test_get_variants_reads_only_the_listed_loci(stand_in_reads) -> None:
+    """get_variants reads one-base intervals at the listed loci, then the alleles."""
+    with _stand_in_hail("exomes", []):
+        ht = filtering_variant.get_variants(
+            ["chr1-55051215-G-GA", "chrX:31241164:C:T"],
+            data_type="exomes",
+            version="4.1.1",
+        )
+    intervals = ht._tir.child.intervals
+    bounds = [(i.start.locus, i.end.locus, i.includes_end) for i in intervals]
+    assert [(str(a), str(b), end) for a, b, end in bounds] == [
+        ("chr1:55051215", "chr1:55051215", True),
+        ("chrX:31241164", "chrX:31241164", True),
+    ]
+    assert _plan_rows(ht, "chr1:55051216") == []
+
+
+def test_loftee_takes_a_gene_list(stand_in_toolbox, monkeypatch) -> None:
+    """filter_to_high_confidence_loftee keeps HC in any listed gene, in upper case."""
+    asked = []
+    monkeypatch.setattr(
+        filtering_vep,
+        "get_gene_intervals",
+        lambda genes, **kw: asked.append(genes) or [],
+    )
+    with _stand_in_hail("exomes", []):
+        ht = filtering_vep.filter_to_high_confidence_loftee(
+            gene_symbol=["pcsk9", "LDLR"], data_type="exomes", version="4.1.1"
+        )
+    assert asked == [["PCSK9", "LDLR"]]
+    for gene, kept in (("LDLR", True), ("APOB", False)):
+        csq = {"gene_symbol": gene, "transcript_id": "ENST00000558518",
+               "biotype": "protein_coding", "consequence_terms": ["stop_gained"],
+               "lof": "HC", "canonical": 1}
+        row = build_row("exomes", {"vep.transcript_consequences": [csq]})
+        rows = evaluate_table(ht._tir, row, release_globals("exomes"))[0]
+        assert len(rows) == int(kept)

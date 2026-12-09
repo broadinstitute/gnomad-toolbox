@@ -90,6 +90,10 @@
   .menulist button[aria-current="true"] svg { visibility: visible; }
   .menulist button:hover { background: var(--tint); }
   .menulist button:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; background: var(--tint); }
+  .menusep {
+    margin: 6px 4px 2px; padding: 8px 6px 0; border-top: 1px solid var(--rule);
+    font-size: var(--t-xs); color: var(--ink-2);
+  }
   .gbopen {
     margin: 0 0 8px auto; font: inherit; font-size: var(--t-s); color: var(--head-text);
     background: transparent; border: 1px solid var(--head-line); border-radius: 4px;
@@ -181,6 +185,17 @@
   .buttons .runopts { margin: 0 0 0 auto; }
   .runopts input[type=number] { width: 80px; padding: 4px 8px; }
   #status:empty { display: none; }
+
+  /* Lists: pasted or uploaded variants, genes, or regions. */
+  .listin { margin: 12px 0; max-width: 760px; }
+  .listin textarea { min-height: 150px; resize: vertical; }
+  .listbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin-top: 8px; }
+  .upload { position: relative; display: inline-flex; align-items: center; gap: 6px; }
+  .upload svg { width: 13px; height: 13px; }
+  .upload:focus-within { outline: 2px solid var(--focus); outline-offset: 2px; }
+  .listcount { font-size: var(--t-s); color: var(--ink-2); }
+  .listcount.over { color: var(--fail); }
+  .listin .hint { margin: 6px 0 0; }
 
   /* Column picker: a table's columns to show, or one to group the variants by. */
   .colpick { margin: 16px 0 0; border: 1px solid var(--rule); border-radius: 4px; background: var(--raised); }
@@ -330,6 +345,11 @@
   details.more { margin-top: 12px; }
   details.more > summary { cursor: pointer; font-size: var(--t-s); color: var(--link); }
   .count { font-size: var(--t-s); color: var(--ink-2); margin: 16px 0 0; }
+  .tablehead { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px 16px; margin: 16px 0 0; }
+  .tablehead .count { margin: 0; }
+  .missing-list { margin: 12px 0 0; font-size: var(--t-s); }
+  .missing-list summary { cursor: pointer; color: var(--link); }
+  .missing-list p { margin: 6px 0 0; font: var(--t-xs)/1.6 var(--mono); overflow-wrap: anywhere; max-height: 160px; overflow: auto; }
   pre.code {
     background: var(--code-bg); color: var(--code-text); border: 1px solid var(--code-line);
     padding: 14px 16px; overflow: auto; font: var(--t-code)/1.55 var(--mono); margin: 0; max-height: 480px;
@@ -459,6 +479,13 @@
               <span>Filter by consequence, LOFTEE, QC, and allele frequency</span><svg viewBox="0 0 14 14" aria-hidden="true"><path d="M2.5 7.5l3 3 6-7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
             <button type="button" data-tab="region"><strong>In a region</strong>
               <span>Filter by consequence, QC, and allele frequency</span><svg viewBox="0 0 14 14" aria-hidden="true"><path d="M2.5 7.5l3 3 6-7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+            <p class="menusep">From a list</p>
+            <button type="button" data-tab="variant_list"><strong>List of variants</strong>
+              <span>Paste variant IDs or upload a VCF or text file</span><svg viewBox="0 0 14 14" aria-hidden="true"><path d="M2.5 7.5l3 3 6-7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+            <button type="button" data-tab="gene_list"><strong>In a list of genes</strong>
+              <span>Each gene's variants with the same filters, or counts per gene</span><svg viewBox="0 0 14 14" aria-hidden="true"><path d="M2.5 7.5l3 3 6-7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+            <button type="button" data-tab="region_list"><strong>In a list of regions</strong>
+              <span>Paste regions or upload a BED file</span><svg viewBox="0 0 14 14" aria-hidden="true"><path d="M2.5 7.5l3 3 6-7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
           </div>
         </div>
         <div class="menu">
@@ -475,6 +502,8 @@
           <div class="menulist" hidden>
             <button type="button" data-tab="constraint"><strong>Gene metrics</strong>
               <span>LOEUF, pLI, missense Z, observed/expected</span><svg viewBox="0 0 14 14" aria-hidden="true"><path d="M2.5 7.5l3 3 6-7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+            <button type="button" data-tab="constraint_list"><strong>For a list of genes</strong>
+              <span>The same metrics for each gene; paste or upload a gene list</span><svg viewBox="0 0 14 14" aria-hidden="true"><path d="M2.5 7.5l3 3 6-7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
             <button type="button" data-tab="constraint_plofs"><strong>pLoFs counted in constraint</strong>
               <span>The observed pLoF variants behind LOEUF</span><svg viewBox="0 0 14 14" aria-hidden="true"><path d="M2.5 7.5l3 3 6-7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
           </div>
@@ -593,6 +622,125 @@
       </div>
     </form>
 
+    <form id="form-variant_list" data-kind="variant_list" hidden>
+      <div class="listin">
+        <label class="field"><span>Variants (GRCh38 chrom-pos-ref-alt), one per line; up to 1,000</span>
+          <textarea name="variants" data-items="variant" data-max="1000" rows="6" spellcheck="false" required>1-55051215-G-GA
+1-55039870-G-A
+X-31241164-C-T</textarea></label>
+        <div class="listbar">
+          <label class="small upload"><svg viewBox="0 0 14 14" aria-hidden="true"><path d="M7 10V2.5M3.8 5.7 7 2.5l3.2 3.2M2.5 11.5h9" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>Upload a file<input type="file" class="sr-only" accept=".txt,.tsv,.csv,.vcf,.list,text/plain,text/csv,text/tab-separated-values" data-upload></label>
+          <span class="listcount" aria-live="polite"></span>
+        </div>
+        <p class="hint">A text, CSV, or TSV file with one variant per line in its first column, or a VCF (each ALT allele is one variant). Lines starting with # and a header line are skipped.</p>
+      </div>
+      <div class="row">
+        <fieldset class="field"><legend>Tables</legend>
+          <div class="checks">
+            <label><input type="checkbox" name="data_types" value="exomes" data-list checked> exomes v4.1.1</label>
+            <label><input type="checkbox" name="data_types" value="genomes" data-list checked> genomes v4.1.1</label>
+            <label><input type="checkbox" name="data_types" value="joint" data-list checked> joint v4.1</label>
+          </div></fieldset>
+      </div>
+      <div class="row">
+        <span class="hint">Also show:</span>
+        <label><input type="checkbox" name="ancestry"> frequencies by genetic ancestry group</label>
+        <label><input type="checkbox" name="transcripts"> per-transcript VEP and LOFTEE</label>
+      </div>
+      <p class="hint">One row per variant found, in each table; the answer names the
+        variants not found. Variants spread across the genome take about 15 s per 100
+        for each table.</p>
+      <div class="buttons">
+        <button class="primary" type="submit" value="run">Look up variants</button>
+        <button class="secondary" type="submit" value="code">Show code only</button>
+      </div>
+    </form>
+
+    <form id="form-gene_list" data-kind="gene_list" hidden>
+      <div class="listin">
+        <label class="field"><span>Gene symbols, one per line or separated by commas or spaces; up to 100</span>
+          <textarea name="genes" data-items="gene" data-max="100" rows="6" spellcheck="false" required>PCSK9
+LDLR
+APOB</textarea></label>
+        <div class="listbar">
+          <label class="small upload"><svg viewBox="0 0 14 14" aria-hidden="true"><path d="M7 10V2.5M3.8 5.7 7 2.5l3.2 3.2M2.5 11.5h9" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>Upload a file<input type="file" class="sr-only" accept=".txt,.tsv,.csv,.list,text/plain,text/csv,text/tab-separated-values" data-upload></label>
+          <span class="listcount" aria-live="polite"></span>
+        </div>
+        <p class="hint">A text, CSV, or TSV file with one gene symbol per line in its first column. Lines starting with # and a header line (e.g. gene_symbol) are skipped.</p>
+      </div>
+      <div class="row">
+        <label class="field"><span>Table</span>
+          <select name="data_type"><option value="exomes">exomes v4.1.1</option>
+            <option value="genomes">genomes v4.1.1</option></select></label>
+        <label class="field"><span>Max allele frequency (adj)</span>
+          <input type="number" name="max_af" step="any" min="0" max="1" placeholder="e.g. 0.001" value="0.001"></label>
+      </div>
+      <div class="row">
+        <span class="hint">Consequences (none checked = all):</span>
+        <label><input type="checkbox" name="plof" checked> pLoF</label>
+        <label><input type="checkbox" name="missense"> missense / inframe</label>
+        <label><input type="checkbox" name="synonymous"> synonymous</label>
+        <label><input type="checkbox" name="other"> other</label>
+      </div>
+      <div class="row">
+        <label><input type="checkbox" name="lof_hc" checked> LOFTEE high-confidence pLoF in a listed gene</label>
+        <label><input type="checkbox" name="mane_select_only"> ... in its MANE Select transcript</label>
+        <label><input type="checkbox" name="include_failing"> include variants that fail QC</label>
+      </div>
+      <details class="colpick" data-table-from="data_type" data-group-list="gene_symbols">
+        <summary><svg class="icon" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 4.5 6 8l3.5-3.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Columns and grouping</span> <span class="colstatus">default columns</span></summary>
+        <div class="colbody"></div>
+      </details>
+      <p class="hint">Each gene's variants as on its browser gene page, with a
+        gene_symbols column naming the listed genes each variant is in. Group by listed
+        gene to count each gene's variants.</p>
+      <div class="buttons">
+        <button class="primary" type="submit" value="run">List variants</button>
+        <button class="secondary" type="submit" value="code">Show code only</button>
+      </div>
+    </form>
+
+    <form id="form-region_list" data-kind="region_list" hidden>
+      <div class="listin">
+        <label class="field"><span>Regions (GRCh38 chrom-start-end, both ends included), one per line; up to 100, 1 Mb each, 10 Mb in all</span>
+          <textarea name="regions" data-items="region" data-max="100" rows="6" spellcheck="false" required>1-55039447-55064852
+19-11089462-11133820</textarea></label>
+        <div class="listbar">
+          <label class="small upload"><svg viewBox="0 0 14 14" aria-hidden="true"><path d="M7 10V2.5M3.8 5.7 7 2.5l3.2 3.2M2.5 11.5h9" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>Upload a file<input type="file" class="sr-only" accept=".txt,.tsv,.csv,.bed,.list,text/plain,text/csv,text/tab-separated-values" data-upload></label>
+          <span class="listcount" aria-live="polite"></span>
+        </div>
+        <p class="hint">A text, CSV, or TSV file with one region per line in its first column, or a BED file (chrom, start, end; BED starts count from 0, so 1 is added). Lines starting with # and track or header lines are skipped.</p>
+      </div>
+      <div class="row">
+        <label class="field"><span>Table</span>
+          <select name="data_type"><option value="exomes">exomes v4.1.1</option>
+            <option value="genomes">genomes v4.1.1</option></select></label>
+        <label class="field"><span>Max allele frequency (adj)</span>
+          <input type="number" name="max_af" step="any" min="0" max="1" placeholder="e.g. 0.001"></label>
+      </div>
+      <div class="row">
+        <span class="hint">Consequences (none checked = all):</span>
+        <label><input type="checkbox" name="plof" checked> pLoF</label>
+        <label><input type="checkbox" name="missense"> missense / inframe</label>
+        <label><input type="checkbox" name="synonymous"> synonymous</label>
+        <label><input type="checkbox" name="other"> other</label>
+      </div>
+      <div class="row">
+        <label><input type="checkbox" name="include_failing"> include variants that fail QC</label>
+      </div>
+      <details class="colpick" data-table-from="data_type" data-group-list="regions">
+        <summary><svg class="icon" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 4.5 6 8l3.5-3.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Columns and grouping</span> <span class="colstatus">default columns</span></summary>
+        <div class="colbody"></div>
+      </details>
+      <p class="hint">The variants in each region, with a regions column naming the listed
+        regions each variant is in. Group by listed region to count each region's
+        variants.</p>
+      <div class="buttons">
+        <button class="primary" type="submit" value="run">List variants</button>
+        <button class="secondary" type="submit" value="code">Show code only</button>
+      </div>
+    </form>
+
     <form id="form-freq_bins" data-kind="freq_bins" hidden>
       <div class="row">
         <label class="field"><span>Gene symbol or region (GRCh38 chrom-start-end, up to 1 Mb)</span>
@@ -641,6 +789,31 @@
       </div>
       <p class="hint">LOEUF, pLI, missense Z, and observed/expected counts for the MANE
         Select transcript (else the canonical one), from constraint v4.1.1.</p>
+      <details class="colpick" data-table="constraint">
+        <summary><svg class="icon" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 4.5 6 8l3.5-3.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Columns</span> <span class="colstatus">default columns</span></summary>
+        <div class="colbody"></div>
+      </details>
+      <div class="buttons">
+        <button class="primary" type="submit" value="run">Get constraint</button>
+        <button class="secondary" type="submit" value="code">Show code only</button>
+      </div>
+    </form>
+
+    <form id="form-constraint_list" data-kind="constraint_list" hidden>
+      <div class="listin">
+        <label class="field"><span>Gene symbols, one per line or separated by commas or spaces; up to 1,000</span>
+          <textarea name="genes" data-items="gene" data-max="1000" rows="6" spellcheck="false" required>PCSK9
+LDLR
+APOB</textarea></label>
+        <div class="listbar">
+          <label class="small upload"><svg viewBox="0 0 14 14" aria-hidden="true"><path d="M7 10V2.5M3.8 5.7 7 2.5l3.2 3.2M2.5 11.5h9" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>Upload a file<input type="file" class="sr-only" accept=".txt,.tsv,.csv,.list,text/plain,text/csv,text/tab-separated-values" data-upload></label>
+          <span class="listcount" aria-live="polite"></span>
+        </div>
+        <p class="hint">A text, CSV, or TSV file with one gene symbol per line in its first column. Lines starting with # and a header line (e.g. gene_symbol) are skipped.</p>
+      </div>
+      <p class="hint">LOEUF, pLI, missense Z, and observed/expected counts for each
+        gene's MANE Select and canonical transcripts, from constraint v4.1.1. Symbols
+        match exactly, so check the case of any the answer does not find.</p>
       <details class="colpick" data-table="constraint">
         <summary><svg class="icon" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 4.5 6 8l3.5-3.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Columns</span> <span class="colstatus">default columns</span></summary>
         <div class="colbody"></div>
@@ -914,7 +1087,8 @@ document.addEventListener("keydown", (event) => {
 });
 
 // The request for a form: checkboxes are true/false (or lists, with data-list),
-// number boxes numbers (empty = null), data-numbers boxes lists of numbers, and
+// number boxes numbers (empty = null), data-numbers boxes lists of numbers, list
+// boxes their text (the server reads it as it reads an uploaded file), and
 // "include variants that fail QC" is sent as pass_only.
 function payloadFor(form, codeOnly) {
   const common = {
@@ -923,6 +1097,7 @@ function payloadFor(form, codeOnly) {
   };
   if (form.dataset.kind === "run") return { ...common, code: form.elements.code.value };
   const p = { ...common, code_only: codeOnly };
+  for (const box of form.querySelectorAll("textarea[data-items]")) p[box.name] = box.value;
   for (const input of form.querySelectorAll("input[name], select[name]")) {
     const name = input.name;
     if ("list" in input.dataset) {
@@ -945,12 +1120,89 @@ function payloadFor(form, codeOnly) {
   return { ...p, ...pickerPayload(form.dataset.kind) };
 }
 
+// List boxes. The server reads the text (POST /api/read_list) as it will read the
+// question, so the count matches: VCF and BED lines, first columns, and header lines.
+const LIST_NOUNS = { variant: ["variant", "variants"], gene: ["gene", "genes"], region: ["region", "regions"] };
+function listNoun(kind, n) {
+  return LIST_NOUNS[kind][n === 1 ? 0 : 1];
+}
+async function readList(kind, text, filename = "") {
+  const res = await fetch("/api/read_list", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "X-Toolbox-Token": TOKEN },
+    body: JSON.stringify({ kind, text, filename }),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+  return data;
+}
+function showCount(box, text, over) {
+  const line = box.closest(".listin").querySelector(".listcount");
+  line.textContent = text;
+  line.classList.toggle("over", Boolean(over));
+}
+const countTimers = new WeakMap();
+function countList(box, note = "") {
+  clearTimeout(countTimers.get(box));
+  countTimers.set(box, setTimeout(async () => {
+    const kind = box.dataset.items;
+    let data;
+    try {
+      data = await readList(kind, box.value);
+    } catch (err) {
+      showCount(box, note);
+      return;
+    }
+    const n = data.items.length;
+    const max = Number(box.dataset.max);
+    const bits = [`${n.toLocaleString("en-US")} ${listNoun(kind, n)}`];
+    if (data.skipped) bits.push(`${data.skipped} header line skipped`);
+    if (n > max) bits.push(`over the limit of ${max.toLocaleString("en-US")}`);
+    showCount(box, [note, bits.join(", ")].filter(Boolean).join(" "), n > max);
+  }, 250));
+}
+// An uploaded file fills the box, one entry per line. Only the first five columns of
+// each line are sent (enough for a VCF), so files with genotypes stay small.
+async function uploadList(input) {
+  const file = input.files && input.files[0];
+  input.value = "";
+  if (!file) return;
+  const box = input.closest(".listin").querySelector("textarea[data-items]");
+  const kind = box.dataset.items;
+  if (/\.(gz|bgz|zip)$/i.test(file.name)) {
+    showCount(box, `${file.name} is compressed; upload the uncompressed file.`, true);
+    return;
+  }
+  try {
+    const lines = (await file.text()).split(/\r?\n/).filter(l => !l.startsWith("##"))
+      .map(l => l.split("\t", 5).join("\t").slice(0, 1000));
+    const text = lines.join("\n");
+    if (text.length > 900000) throw new Error("the file has too many lines for one question");
+    const data = await readList(kind, text, file.name);
+    box.value = data.items.join("\n");
+    box.dispatchEvent(new Event("input", { bubbles: true }));
+    countList(box, `Read from ${file.name}${data.skipped ? " (header line skipped)" : ""}:`);
+  } catch (err) {
+    showCount(box, `Could not read ${file.name}: ${err.message || err}`, true);
+  }
+}
+for (const box of document.querySelectorAll("textarea[data-items]")) {
+  box.addEventListener("input", () => countList(box));
+  box.closest(".listin").querySelector("[data-upload]").addEventListener("change", (event) => uploadList(event.target));
+  countList(box);
+}
+
 // Put a saved question back in its form, so it can be changed and asked again.
 function fillForm(kind, p) {
   const form = document.getElementById(`form-${kind}`);
   if (kind === "run") {
     form.elements.code.value = p.code;
   } else {
+    for (const box of form.querySelectorAll("textarea[data-items]")) {
+      const v = p[box.name];
+      box.value = Array.isArray(v) ? v.join("\n") : String(v || "");
+      countList(box);
+    }
     for (const input of form.querySelectorAll("input[name], select[name]")) {
       const v = input.name === "include_failing" ? p.pass_only === false : p[input.name];
       if ("list" in input.dataset) input.checked = Array.isArray(v) && v.includes(input.value);
@@ -1023,9 +1275,16 @@ function pickerPayload(kind) {
 }
 function pickerStatus(state) {
   const status = state.box.querySelector(".colstatus");
-  if (state.groupBy) status.textContent = `grouped by ${state.groupBy}`;
+  if (listGroup(state)) status.textContent = `counts per listed ${listGroup(state)}`;
+  else if (state.groupBy) status.textContent = `grouped by ${state.groupBy}`;
   else if (!state.chosen) status.textContent = "default columns";
   else status.textContent = `${state.chosen.length} column${state.chosen.length === 1 ? "" : "s"}`;
+}
+// Gene and region lists can also count the variants of each listed gene or region.
+const LIST_GROUPS = { gene_symbols: "gene", regions: "region" };
+function listGroup(state) {
+  const column = state.box.dataset.groupList;
+  return column && state.groupBy === column ? LIST_GROUPS[column] : null;
 }
 // The question changed: stamp the answer out of date.
 function pickerChanged(state) {
@@ -1053,7 +1312,7 @@ async function syncPicker(state) {
       if (dropped.length) notes.push(`Not in ${table}, so left out: ${dropped.join(", ")}.`);
       setChosen(state, state.chosen.filter(i => ids.has(i)));
     }
-    if (state.groupBy && !catalog.columns.some(c => c.id === state.groupBy && c.groupable)) {
+    if (state.groupBy && !listGroup(state) && !catalog.columns.some(c => c.id === state.groupBy && c.groupable)) {
       notes.push(`${state.groupBy} is not in ${table}, so the variants are not grouped.`);
       state.groupBy = "";
     }
@@ -1109,8 +1368,9 @@ function buildPicker(state) {
     }));
     chips.hidden = Boolean(state.groupBy);
     fields.disabled = Boolean(state.groupBy);
+    const per = listGroup(state) ? `listed ${listGroup(state)}` : `value of ${state.groupBy}`;
     note.textContent = state.groupBy
-      ? `One row per value of ${state.groupBy}, with the number of variants (n_variants), largest first. ` +
+      ? `One row per ${per}, with the number of variants (n_variants), largest first. ` +
         "The columns apply when the variants are not grouped."
       : state.note;
   };
@@ -1162,6 +1422,8 @@ function buildPicker(state) {
   const groupable = catalog.columns.filter(c => c.groupable);
   if (groupable.length) {
     const select = el("select", {}, el("option", { value: "" }, "Nothing: one row per variant"),
+      state.box.dataset.groupList ? el("option", { value: state.box.dataset.groupList },
+        `Listed ${LIST_GROUPS[state.box.dataset.groupList]} (counts per ${LIST_GROUPS[state.box.dataset.groupList]})`) : null,
       catalog.categories.map(name => {
         const opts = groupable.filter(c => c.category === name);
         return opts.length ? el("optgroup", { label: name }, opts.map(c => el("option", { value: c.id }, c.id))) : null;
@@ -1249,8 +1511,11 @@ async function ask(kind, payload, codeOnly) {
       el("div", { class: "reading", "aria-hidden": "true" }, el("i"), el("i"), el("i"), el("i"), el("i")),
       el("div", {}, waitTitle,
         el("p", {}, "The first question after starting also starts Hail (10-30 s). After that, " +
-          "a variant takes 10-20 s per table and a gene or region up to a minute; the same " +
-          "question again is instant, from the cache."),
+          (kind.endsWith("_list")
+            ? "100 variants spread across the genome take about 15 s per table, and a list of " +
+              "genes or regions a few seconds for each; "
+            : "a variant takes 10-20 s per table and a gene or region up to a minute; ") +
+          "the same question again is instant, from the cache."),
         cancel));
     results[kind] = wait;
     if (kind === current) {
@@ -1317,11 +1582,31 @@ function loadHistory() {
     return [];
   }
 }
+// Saved answers keep their first rows only, so one long list cannot fill the storage.
+const SAVED_ROWS = 200;
+function trimRows(x) {
+  if (isTable(x)) {
+    return x.rows.length > SAVED_ROWS
+      ? { ...x, rows: x.rows.slice(0, SAVED_ROWS), truncated: true, saved_rows: SAVED_ROWS } : x;
+  }
+  if (x && typeof x === "object" && !Array.isArray(x)) {
+    return Object.fromEntries(Object.entries(x).map(([k, v]) => [k, trimRows(v)]));
+  }
+  return x;
+}
+function forStorage(e) {
+  if (!e.data) return e;
+  const data = { ...e.data };
+  if ("answer" in data) data.answer = trimRows(data.answer);
+  if ("result" in data) data.result = trimRows(data.result);
+  return { ...e, data };
+}
 function saveHistory() {
   entries = entries.slice(0, MAX_HISTORY);
-  for (let n = entries.length; n >= 0; n--) {
+  const stored = entries.map(forStorage);
+  for (let n = stored.length; n >= 0; n--) {
     try {
-      localStorage.setItem(HISTORY_KEY, JSON.stringify(entries.slice(0, n)));
+      localStorage.setItem(HISTORY_KEY, JSON.stringify(stored.slice(0, n)));
       break;
     } catch (err) {
       // Storage is full: keep fewer of the oldest entries.
@@ -1368,10 +1653,32 @@ function describe(e) {
       return { title: p.gene, detail: detail(shape) };
     case "constraint_plofs":
       return { title: p.gene, detail: "" };
+    case "variant_list":
+      return { title: listTitle(e, "variants"), detail: detail((p.data_types || []).join(", "),
+        p.ancestry && "by ancestry", p.transcripts && "transcripts") };
+    case "gene_list":
+      return { title: listTitle(e, "genes"), detail: detail(p.data_type, consequences,
+        p.lof_hc && (p.mane_select_only ? "LOFTEE HC (MANE)" : "LOFTEE HC"), af, failing,
+        p.group_by === "gene_symbols" ? "per gene" : shape) };
+    case "region_list":
+      return { title: listTitle(e, "regions"), detail: detail(p.data_type, consequences, af, failing,
+        p.group_by === "regions" ? "per region" : shape) };
+    case "constraint_list":
+      return { title: listTitle(e, "genes"), detail: detail(shape) };
   }
   const ex = EXAMPLE_BY_CODE.get(String(p.code).trimEnd());
   if (ex) return { kind: "Example", title: ex.title, detail: `${ex.notebookTitle} · ${ex.section}` };
   return { title: firstCodeLine(p.code), detail: "" };
+}
+// A list question's title: how many, and the first two, e.g. "3 genes: PCSK9, LDLR, …".
+// The answer's query has the list as read; a failed question has only the text sent.
+function listTitle(e, key) {
+  const query = e.data && e.data.query;
+  const items = query && Array.isArray(query[key]) ? query[key] :
+    String(e.payload[key] || "").split(/\r?\n/).map(s => s.trim()).filter(s => s && !s.startsWith("#"));
+  const noun = items.length === 1 ? key.slice(0, -1) : key;
+  const first = items.slice(0, 2).join(", ");
+  return `${items.length.toLocaleString("en-US")} ${noun}: ${first}${items.length > 2 ? ", …" : ""}`;
 }
 // The same question: same form, same inputs (cached or not), same mode.
 function questionKey(e) {
@@ -1458,14 +1765,16 @@ document.getElementById("copy-all").addEventListener("click", async (event) => {
   await navigator.clipboard.writeText(allCode());
   flash(button, "Copied");
 });
-document.getElementById("download").addEventListener("click", () => {
-  const url = URL.createObjectURL(new Blob([allCode()], { type: "text/x-python" }));
-  const link = el("a", { href: url, download: "gnomad-toolbox-code.py" });
+function saveFile(text, name, type) {
+  const url = URL.createObjectURL(new Blob([text], { type }));
+  const link = el("a", { href: url, download: name });
   document.body.append(link);
   link.click();
   link.remove();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
-});
+}
+document.getElementById("download").addEventListener("click", () =>
+  saveFile(allCode(), "gnomad-toolbox-code.py", "text/x-python"));
 document.getElementById("clear").addEventListener("click", () => {
   if (!confirm("Remove every saved question and its code from this browser?")) return;
   entries = [];
@@ -1521,9 +1830,22 @@ function browserPages(kind, p, data) {
   }
   return [];
 }
+// A listed variant or gene the answer found nowhere gets no link: the browser has no page
+// for it either. (A listed gene or region with no variants after the filters keeps its link.)
+function pageId(id) {
+  return String(id).replace(/^chr/i, "").replace(/:/g, "-").toUpperCase();
+}
+function unfound(kind, data, page) {
+  if (kind !== "variant_list" && kind !== "constraint_list") return false;
+  const items = ((data.summary || {}).missing || {}).items || [];
+  const id = pageId(decodeURIComponent(page.path.split("/").slice(1).join("/")));
+  return items.some(item => pageId(item) === id);
+}
+const MAX_LINKS = 6;
 function browserLinks(pages) {
   if (!pages.length) return null;
-  const links = pages.flatMap((pg, i) => [i ? ", " : "", browserLink(pg.path, pg.label)]);
+  const links = pages.slice(0, MAX_LINKS).flatMap((pg, i) => [i ? ", " : "", browserLink(pg.path, pg.label)]);
+  if (pages.length > MAX_LINKS) links.push(` and ${(pages.length - MAX_LINKS).toLocaleString("en-US")} more`);
   return el("p", { class: "links" }, "Open in the gnomAD browser: ", ...links,
     el("span", { class: "hint" }, " (the browser shows its latest v4 release, so its numbers can differ " +
       "from the tables read here)"));
@@ -1576,8 +1898,47 @@ function emptyNote() {
     "check the filters, the build, the variant ID, and whether the site is covered.");
 }
 function truncNote(t) {
-  return t.truncated ? el("p", { class: "hint" },
-    `Showing ${t.rows.length} of ${t.n_rows.toLocaleString()} rows; raise "Rows shown per table" to see more.`) : null;
+  if (!t.truncated) return null;
+  if (t.saved_rows) {
+    return el("p", { class: "hint" }, `Saved with the first ${t.rows.length} of ` +
+      `${t.n_rows.toLocaleString()} rows; run it again to see them all.`);
+  }
+  return el("p", { class: "hint" }, `Showing ${t.rows.length} of ${t.n_rows.toLocaleString()} rows; ` +
+    `raise "Rows shown per table" to see more. The .tsv has the rows shown.`);
+}
+// TSV of a table's rows, nested fields as dotted columns. Variant rows start with
+// their ID (e.g. chr1-55051215-G-GA), as a variant list writes it.
+function tsvValue(v, key) {
+  if (v === null || v === undefined) return "";
+  if (Array.isArray(v)) {
+    if (!v.length && /filters$/.test(key)) return "PASS";
+    if (v.every(x => x === null || typeof x !== "object")) return v.join(",");
+  }
+  return (typeof v === "object" ? JSON.stringify(v) : String(v)).replace(/[\t\r\n]+/g, " ");
+}
+function tsvText(rows) {
+  const flat = rows.map(r => flatten(r));
+  const keys = keysOf(flat);
+  const ids = flat.every(r => typeof r.locus === "string" && Array.isArray(r.alleles));
+  const head = ids ? ["variant", ...keys] : keys;
+  const lines = flat.map(r => {
+    const values = keys.map(k => tsvValue(r[k], k));
+    return (ids ? [[r.locus.replace(":", "-"), ...r.alleles].join("-"), ...values] : values).join("\t");
+  });
+  return [head.join("\t"), ...lines].join("\n") + "\n";
+}
+function tsvButton(t, name) {
+  const button = el("button", { type: "button", class: "small",
+    title: `The ${t.rows.length.toLocaleString("en-US")} rows shown, as tab-separated text` }, "Download .tsv");
+  button.addEventListener("click", () =>
+    saveFile(tsvText(t.rows), `gnomad-${name}.tsv`, "text/tab-separated-values"));
+  return button;
+}
+function tableHead(t, ctx) {
+  const name = [ctx.kind, ctx.name].filter(Boolean).join("-") || "table";
+  return el("div", { class: "tablehead" },
+    el("p", { class: "count" }, `${t.n_rows.toLocaleString("en-US")} ${t.n_rows === 1 ? "row" : "rows"}`),
+    tsvButton(t, name));
 }
 const FIELD_LABELS = {
   AC: "Allele count", AN: "Allele number", AF: "Allele frequency",
@@ -1591,7 +1952,9 @@ const FIELD_LABELS = {
   mis_obs: "Missense observed", mis_exp: "Missense expected", mis_oe: "Missense obs/exp",
   syn_z: "Synonymous Z", syn_oe: "Synonymous obs/exp", constraint_flags: "Constraint flags",
   mane_select: "MANE Select", canonical: "Canonical", transcript: "Transcript", gene: "Gene",
-  gene_id: "Gene ID", gene_symbol: "Gene", exp_prop_mean: "pext (mean over tissues)",
+  gene_id: "Gene ID", gene_symbol: "Gene", gene_symbols: "Listed genes",
+  regions: "Listed regions", region: "Region",
+  exp_prop_mean: "pext (mean over tissues)",
   lof: "LOFTEE", lof_flags: "LOFTEE flags", exome_coverage: "Exome coverage",
   n_variants: "Variants",
 };
@@ -1602,6 +1965,7 @@ const KEY_FIELDS = {
     "most_severe_consequence", "rsid"],
   pext: ["gene_symbol", "most_severe_consequence", "lof", "lof_flags", "exp_prop_mean"],
 };
+KEY_FIELDS.variant_list = KEY_FIELDS.variant;
 function fieldHead(k) {
   const label = FIELD_LABELS[k];
   return el("th", { scope: "row" }, label || k, label ? el("code", {}, k) : null);
@@ -1645,11 +2009,14 @@ function rowLabel(r, i) {
 }
 function tableView(t, ctx = {}) {
   if (t.n_rows === 0) return emptyNote();
-  if (t.rows.length === 1) return verticalTable(["Value"], [t.rows[0]], "tablebox record", KEY_FIELDS[ctx.kind]);
+  if (t.rows.length === 1) {
+    return el("div", {}, verticalTable(["Value"], [t.rows[0]], "tablebox record", KEY_FIELDS[ctx.kind]),
+      truncNote(t));
+  }
   // A few rows with many fields (e.g. ht.head(5) of a release table) read better as columns.
   const many = keysOf(t.rows.map(r => flatten(r))).length > 24 && t.rows.length <= 10;
   const view = many ? verticalTable(t.rows.map(rowLabel), t.rows, "tablebox") : wideTable(t);
-  return el("div", {}, el("p", { class: "count" }, `${t.n_rows.toLocaleString("en-US")} rows`), view, truncNote(t));
+  return el("div", {}, tableHead(t, ctx), view, truncNote(t));
 }
 function answerView(ans, ctx = {}) {
   if (ctx.summary && Array.isArray(ctx.summary.bins)) return binsView(ctx.summary.bins);
@@ -1662,7 +2029,7 @@ function answerView(ans, ctx = {}) {
         const names = parts.map(([k, v]) => (v.n_rows === 0 ? `${named(k)} (not found)` : named(k)));
         return verticalTable(names, parts.map(([, v]) => v.rows[0]), "tablebox record", KEY_FIELDS[ctx.kind]);
       }
-      return el("div", {}, parts.map(([k, v]) => el("div", {}, el("h3", {}, named(k)), tableView(v, ctx))));
+      return el("div", {}, parts.map(([k, v]) => el("div", {}, el("h3", {}, named(k)), tableView(v, { ...ctx, name: k }))));
     }
     // A mix, e.g. a summary and the rows it summarizes.
     if (parts.some(([, v]) => isTable(v))) {
@@ -1770,6 +2137,18 @@ function qualityView(data) {
   }
   return items.length ? el("ul", { class: "quality", "aria-label": "Data and QC" }, items) : null;
 }
+function missingView(s) {
+  const m = s && s.missing;
+  if (!m || !Array.isArray(m.items) || !m.items.length) return null;
+  const copy = el("button", { type: "button", class: "small" }, "Copy");
+  copy.addEventListener("click", async () => {
+    await navigator.clipboard.writeText(m.items.join("\n"));
+    flash(copy, "Copied");
+  });
+  return el("details", { class: "missing-list" },
+    el("summary", {}, `${m.label} (${m.items.length.toLocaleString("en-US")})`),
+    el("p", {}, m.items.join(", ")), copy);
+}
 function filtersView(data) {
   const notApplied = list("Filters not applied", data.filters_not_applied, "notapplied");
   if (notApplied) notApplied.id = "notapplied";
@@ -1802,7 +2181,7 @@ function renderEntry(e, saved = false) {
     art.append(el("div", { class: "error" }, el("strong", {}, "Failed. "), why));
   }
   if (status !== 200) return art;
-  const pages = data.ok === false ? [] : browserPages(kind, payload, data);
+  const pages = data.ok === false ? [] : browserPages(kind, payload, data).filter(pg => !unfound(kind, data, pg));
   // An open browser panel follows the answer on screen.
   if (kind === current) followBrowser(pages.length ? `${BROWSER}/${pages[0].path}?dataset=gnomad_r4` : null);
   const code = data.code ? codeView(data.code, data.ok === false ? "Code (failed; see the error above)" :
@@ -1812,6 +2191,8 @@ function renderEntry(e, saved = false) {
     const band = el("div", { class: "callband" },
       data.summary ? callView(data.summary) : null, qualityView(data));
     if (band.childElementCount) art.append(band);
+    const missing = missingView(data.summary);
+    if (missing) art.append(missing);
   }
   const links = browserLinks(pages);
   if (links) art.append(links);

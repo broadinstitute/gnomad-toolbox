@@ -21,19 +21,19 @@ Nothing has been pushed or published. The earlier browser-API version is kept on
 
 | Piece | Where | What it does |
 |---|---|---|
-| Recipes | `gnomad_toolbox/assistant/recipes.py` | Render toolbox code, with steps, filters applied/not applied, and caveats, for: a variant lookup; a gene's or region's variants; gene constraint and the pLoFs it counts; carrier ages; variant counts by frequency bin; pext for a variant or across a gene or region; read depth and allele number across a gene or region |
+| Recipes | `gnomad_toolbox/assistant/recipes.py` | Render toolbox code, with steps, filters applied/not applied, and caveats, for: a variant lookup; a gene's or region's variants; lists of variants, genes, or regions (with `read_list` for pasted text, TSV/CSV, VCF, and BED); gene constraint, for one gene or a list, and the pLoFs it counts; carrier ages; variant counts by frequency bin; pext for a variant or across a gene or region; read depth and allele number across a gene or region |
 | Code runner | `gnomad_toolbox/assistant/runner.py` | Runs code exactly as shown and returns the result, tables read, and each toolbox function's default filters; caches outputs on disk |
 | Session | `gnomad_toolbox/assistant/session.py` | One local Hail session reading the public bucket UNAUTHENTICATED |
 | Function catalogue | `gnomad_toolbox/assistant/functions.py` | Signature, docstring, and "applies / does not apply" notes for every public toolbox function |
 | Field docs | `gnomad_toolbox/assistant/fields.py` | `explain_field` and `describe_datasets` (versions taken from `load_data`) |
 | Column catalog | `gnomad_toolbox/assistant/columns.py`, `data/table_schemas.json` | Every column of the exomes, genomes, joint, and constraint tables, read from their row schemas and the release index dicts (1,228 in all, with descriptions). Gene and region variant lists and gene constraint can show chosen columns (an explicit `ht.select`) or count variants per value of one (`group_by`) |
-| CLI | `gnomad-toolbox` | `variant`, `gene`, `constraint`, `columns TABLE [SEARCH]`, `run FILE`, `functions`, `explain`, `datasets` (text, or `--json`), `doctor`, `ui`; `--column`/`--group-by` choose what `gene` and `constraint` show; `--code-only` prints the code without Java |
+| CLI | `gnomad-toolbox` | `variant`, `gene`, `region`, `constraint` (each takes several entries or `--file`), `columns TABLE [SEARCH]`, `run FILE`, `functions`, `explain`, `datasets` (text, or `--json`), `doctor`, `ui`; `--column`/`--group-by` choose what `gene` and `constraint` show; `--code-only` prints the code without Java |
 | Web page | `gnomad_toolbox/assistant/web.py`, `data/ui.html`; `docker/open-ui.sh` | `gnomad-toolbox ui` serves a local page (standard library only) with a form for each recipe (grouped in Variants, Frequency, Constraint, pext, and Coverage menus), a box for your own code, and every notebook example ready to run (`assistant/examples.py`). Each answer shows a table, the code, the steps, the filters applied and not applied, caveats, and the tables read, with links that show the gnomAD browser in a panel docked at the bottom of the page. A History panel keeps each question and its code in the browser (`localStorage`), with "Download .py". Loopback only, a random token in the URL and on every API call, local `Host` only (no DNS rebinding), JSON only, and a per-page script nonce in the CSP. `docker/open-ui.sh` starts it in the image and opens the browser |
 | Setup checks | `gnomad_toolbox/assistant/environment.py`, `doctor.py` | Find the Java Spark will start and its version, and the Java each connector jar needs (from its class files). `init_hail` runs them first, so a missing Java fails with the fix instead of `JAVA_GATEWAY_EXITED`. `gnomad-toolbox doctor` adds the bucket, the cache, `spark-defaults.conf`, and an optional live read |
 | Container image | `Dockerfile`, `docker/` | Java 11, Hail 0.2.135, gcs-connector 3.1.24 (checksum-checked), anonymous reads, non-root user; all 141 Python dependencies pinned to the versions the tests ran with (`docker/lock.py`); `mcp` runs the server, anything else is a CLI command. Builds with Podman, Colima, Apple's `container`, or Docker (no BuildKit-only syntax), for the host CPU. Built here with Podman 6.2.1 (linux/arm64); `doctor --live` passes in the container |
 | MCP server | `gnomad-toolbox-mcp` | 8 tools: `lookup_variant`, `gene_variants`, `gene_constraint`, `run_toolbox_code`, `list_toolbox_functions`, `list_table_columns`, `explain_field`, `describe_datasets`. Its instructions require the code and filters in every answer and list the core Hail pitfalls |
 | Skill | `.claude/skills/gnomad-data/SKILL.md` | Tool choice, required answer format, dataset table, 16 pitfalls, and a cheat-sheet of each function's default filters |
-| New toolbox functions | `filtering/constraint.py`, `filtering/frequency.py` | `get_gene_constraint` (MANE Select/canonical Ensembl rows) and `filter_by_max_af` |
+| New toolbox functions | `filtering/constraint.py`, `filtering/frequency.py`, `filtering/variant.py`, `filtering/vep.py` | `get_gene_constraint` (MANE Select/canonical Ensembl rows; one gene or a list) and `filter_by_max_af`; for lists, `get_variants`, `filter_by_gene_symbols` (adds `gene_symbols`, the listed genes each variant is in), `filter_by_regions` (both ends included; adds `regions`), and a list for `filter_to_high_confidence_loftee` and `get_gene_intervals` |
 | Evals | `evals/` | 15 lookup questions (answers re-derived with the toolbox), 14 Hail code-writing tasks, and 17 held-out Hail tasks |
 
 ## Setup (what this machine needed)
@@ -157,7 +157,28 @@ ht = ht.filter(afr.AF > 0.01)
   is kept because `filter_by_consequence_category` matches any transcript of any gene
   (skill pitfall 9).
 
-**5. In Claude Code.** `.mcp.json` in the checkout starts the server, which inherits
+**5. Lists.** Several entries, or `--file`, answer for a whole list in one run:
+
+```bash
+.venv/bin/gnomad-toolbox gene PCSK9 LDLR APOB NOTAGENE --plof --lof-hc --max-af 0.001 \
+    --group-by gene_symbols
+.venv/bin/gnomad-toolbox region --file regions.bed --plof --group-by regions
+.venv/bin/gnomad-toolbox constraint PCSK9 LDLR APOB NOTAGENE
+```
+
+- Genes (96 s cold): APOB 334, LDLR 209, PCSK9 127 (the same 127 as step 3), and the
+  summary names NOTAGENE as having no variants. The code is one
+  `filter_by_gene_symbols(genes, ...)`, then the same filters as step 3 with
+  `gene_symbol=genes`, then `ht.explode(ht.gene_symbols, name="gene")` and a count per
+  gene.
+- Regions from a BED file (PCSK9 and LDLR, 0-based starts read as +1; 9 s): 238 and
+  153 pLoFs; 153 matches `gnomad-toolbox region 1-55039447-55064852 --plof`.
+- Constraint (11 s): one row per gene, lowest LOEUF APOB 0.56, NOTAGENE "no row (check
+  aliases and case)".
+- A variant list from a VCF looks up each ALT allele in all three tables (5 variants:
+  40 s) and names the ones in no table.
+
+**6. In Claude Code.** `.mcp.json` in the checkout starts the server, which inherits
 `JAVA_HOME` from the shell above, so start `claude` there. Ask:
 
 > What is the allele frequency of 1-55051215-G-GA in gnomAD exomes?
@@ -169,7 +190,7 @@ In the smoke test, Haiku called `lookup_variant` once ($0.003, 17 s). Its reply 
   filters are empty anyway)"), and a caveat to use faf95 grpmax rather than AF for
   BA1/BS1.
 
-**6. In a browser** (for people who do not use a terminal or an assistant):
+**7. In a browser** (for people who do not use a terminal or an assistant):
 
 ```bash
 .venv/bin/gnomad-toolbox ui          # or docker/open-ui.sh with the image
@@ -179,7 +200,7 @@ The page's menus group the questions: Variants (single, in a gene, in a region),
 Frequency (counts by frequency bin, carrier ages), Constraint (gene metrics, the pLoFs
 it counts), pext (a variant, a gene or region), and Coverage (read depth, allele
 number); then Your code and Examples.
-Rerun steps 2-4 there (answers come from the cache). The variant answer leads with
+Rerun steps 2-5 there (answers come from the cache). The variant answer leads with
 its summary sentence and the joint AF on a log scale, then a bar for the data type,
 one for each table's QC status, and a hollow red one naming the filters not applied
 ("No PASS filter"). Below are one table with exomes, genomes, and joint side by side,
@@ -203,6 +224,11 @@ question stamps the answer "Out of date".
   pick "Group the variants by" `vep.most_severe_consequence`: the answer is one row
   per consequence with its count (PCSK9 exomes, pLoF, LOFTEE HC, AF ≤ 0.001: 127
   variants, 67 frameshift).
+- Variants › From a list (List of variants, In a list of genes, In a list of
+  regions) and Constraint › For a list of genes take pasted entries or an uploaded
+  text, TSV, CSV, VCF, or BED file, and count them against the limit as you type.
+  Upload `regions.bed`: the box fills with the regions (header skipped), and the
+  answer has a "Listed regions" column, a missing-entries list, and "Download .tsv".
 - Examples lists all 31 examples from the four notebooks. Run "Exomes
   v4.1.1": it prints the schema (`ht.describe()`, shown under "Printed output") and
   shows 5 variants as columns.
@@ -472,6 +498,12 @@ main and are not fixed here unless noted.
   `run_toolbox_code`, whose answers depend on the model writing correct Hail.
 - **Regions** are capped at 1 Mb on the web page so a question stays quick on a
   laptop; larger ones go through Your code.
+- **Lists** are capped at 1,000 variants, 100 genes or regions (10 Mb in all) for
+  variant lists, and 1,000 genes for constraint. The MCP tools take lists of variants
+  and genes, but not regions (no region tool; `run_toolbox_code` with
+  `filter_by_regions`). Gene and region lists show 50 rows by default; "Download .tsv"
+  and the CLI's `--json` have the rows returned, so raise the row limit for all of
+  them.
 - **The runner's guard is not a sandbox.** It refuses writes, exports, shell-outs,
   non-toolbox imports, and the known routes into the JVM (`spark_context`, `_gateway`,
   `Env`), but it is an AST check, built to catch mistakes. So

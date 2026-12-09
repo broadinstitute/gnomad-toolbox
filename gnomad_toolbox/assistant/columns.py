@@ -944,18 +944,21 @@ def _array_arg(name: str, path: str, subfields: Sequence[str]) -> str:
     return "\n".join([f"{name}={path}.map(", *[b[4:] for b in body], ")"])
 
 
-def select_lines(table: str, ids: Sequence[str]) -> Tuple[List[str], List[str]]:
+def select_lines(
+    table: str, ids: Sequence[str], extra: Sequence[str] = ()
+) -> Tuple[List[str], List[str]]:
     """
     Render the code that keeps the chosen columns as ``result``.
 
     :param table: Table name.
     :param ids: Valid column IDs (see check_columns), in order.
+    :param extra: Arguments to select first, e.g. ["gene_symbols=ht.gene_symbols"].
     :return: Code lines and the answer's field names.
     """
     known = _by_id(table)
     columns = [known[i] for i in ids]
     lines = [line for c in columns if c.key for line in _entry_lines(c)]
-    args: List[str] = []
+    args: List[str] = list(extra)
     arrays: Dict[str, List[str]] = {}
     for c in columns:
         if c.key:

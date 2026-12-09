@@ -233,3 +233,21 @@ def test_get_gene_constraint_on_stand_in(row, kept, kwargs) -> None:
     )
     full = {name: values.get(name) for name in ht.row.dtype}
     assert bool(evaluate_table(t._tir, full, {})[0]) == kept
+
+
+@pytest.mark.parametrize(
+    "gene,kept", [("PCSK9", True), ("LDLR", True), ("DRD2", False), ("ldlr", False)]
+)
+def test_get_gene_constraint_takes_a_list(gene, kept) -> None:
+    """A list keeps each listed gene's rows, matched exactly."""
+    ht = constraint_stand_in()
+    t = get_gene_constraint(["PCSK9", "LDLR"], constraint_ht=ht)
+    values = _from_json(
+        {"gene": gene, "transcript": "ENST00000302118", "canonical": True,
+         "mane_select": True},
+        ht.row.dtype,
+    )
+    full = {name: values.get(name) for name in ht.row.dtype}
+    assert bool(evaluate_table(t._tir, full, {})[0]) == kept
+    with pytest.raises(ValueError, match="one gene, not a list"):
+        get_gene_constraint(["PCSK9"], transcript="ENST00000302118", constraint_ht=ht)

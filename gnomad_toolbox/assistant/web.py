@@ -37,10 +37,15 @@ from gnomad_toolbox.assistant.recipes import (
     constraint_plofs,
     freq_bin_counts,
     gene_constraint,
+    gene_list_constraint,
+    gene_list_variants,
     gene_variants,
     lookup_variant,
+    lookup_variants,
+    read_list,
     region_allele_number,
     region_coverage,
+    region_list_variants,
     region_pext,
     region_variants,
     variant_pext,
@@ -147,6 +152,25 @@ def _group_by(payload: Dict[str, Any]) -> Optional[str]:
     return value
 
 
+def _items(payload: Dict[str, Any], key: str, kind: str) -> List[str]:
+    """
+    Read a list of variants, genes, or regions.
+
+    :param payload: Request JSON.
+    :param key: Field name, e.g. "variants".
+    :param kind: "variant", "gene", or "region".
+    :return: Entries: the list as given, or text read with recipes.read_list (one per
+        line; VCF, BED, TSV, and CSV lines are read as from a file).
+    :raises ValueError: If it is neither a list of strings nor text.
+    """
+    value = payload.get(key)
+    if isinstance(value, str):
+        return read_list(value, kind)["items"]
+    if not isinstance(value, list) or not all(isinstance(v, str) for v in value):
+        raise ValueError(f"{key} must be a list of strings, or text with one per line")
+    return value
+
+
 def _recipe_response(build: Callable[[], Any], payload: Dict[str, Any]):
     """
     Build a recipe and run it, or return only its code and explanation.
@@ -222,6 +246,103 @@ def _constraint(payload: Dict[str, Any]) -> Dict[str, Any]:
         ),
         payload,
     )
+
+
+def _variant_list(payload: Dict[str, Any]) -> Dict[str, Any]:
+    """
+    Handle a lookup of a list of variants.
+
+    :param payload: Request JSON (``variants``: a list or text, see _items).
+    :return: Response.
+    """
+    return _recipe_response(
+        lambda: lookup_variants(
+            _items(payload, "variants", "variant"),
+            data_types=_data_types(payload, DATA_TYPES),
+            ancestry=_flag(payload, "ancestry"),
+            transcripts=_flag(payload, "transcripts"),
+        ),
+        payload,
+    )
+
+
+def _gene_list(payload: Dict[str, Any]) -> Dict[str, Any]:
+    """
+    Handle the variants of a list of genes.
+
+    :param payload: Request JSON (``genes``: a list or text, see _items).
+    :return: Response.
+    """
+    return _recipe_response(
+        lambda: gene_list_variants(
+            _items(payload, "genes", "gene"),
+            plof=_flag(payload, "plof"),
+            missense=_flag(payload, "missense"),
+            synonymous=_flag(payload, "synonymous"),
+            other=_flag(payload, "other"),
+            lof_hc=_flag(payload, "lof_hc"),
+            mane_select_only=_flag(payload, "mane_select_only"),
+            max_af=_max_af(payload),
+            pass_only=_flag(payload, "pass_only", True),
+            data_type=_data_type(payload),
+            columns=_columns(payload),
+            group_by=_group_by(payload),
+        ),
+        payload,
+    )
+
+
+def _region_list(payload: Dict[str, Any]) -> Dict[str, Any]:
+    """
+    Handle the variants in a list of regions.
+
+    :param payload: Request JSON (``regions``: a list or text, see _items).
+    :return: Response.
+    """
+    return _recipe_response(
+        lambda: region_list_variants(
+            _items(payload, "regions", "region"),
+            plof=_flag(payload, "plof"),
+            missense=_flag(payload, "missense"),
+            synonymous=_flag(payload, "synonymous"),
+            other=_flag(payload, "other"),
+            max_af=_max_af(payload),
+            pass_only=_flag(payload, "pass_only", True),
+            data_type=_data_type(payload),
+            columns=_columns(payload),
+            group_by=_group_by(payload),
+        ),
+        payload,
+    )
+
+
+def _constraint_list(payload: Dict[str, Any]) -> Dict[str, Any]:
+    """
+    Handle the constraint metrics of a list of genes.
+
+    :param payload: Request JSON (``genes``: a list or text, see _items).
+    :return: Response.
+    """
+    return _recipe_response(
+        lambda: gene_list_constraint(
+            _items(payload, "genes", "gene"), columns=_columns(payload)
+        ),
+        payload,
+    )
+
+
+def _read_list(payload: Dict[str, Any]) -> Dict[str, Any]:
+    """
+    Read an uploaded file's variants, genes, or regions, for a list form.
+
+    :param payload: Request JSON (``text``, ``kind``, and optional ``filename``).
+    :return: See recipes.read_list.
+    :raises ValueError: If text or filename is not a string.
+    """
+    text, filename = payload.get("text"), payload.get("filename", "")
+    if not isinstance(text, str) or not isinstance(filename, str):
+        raise ValueError("text and filename must be strings")
+    return read_list(text, str(payload.get("kind", "")), filename)
 
 
 def _data_type(payload: Dict[str, Any]) -> str:
@@ -414,9 +535,10 @@ def browser_pages(code: str) -> List[Dict[str, str]]:
     Find gnomAD browser pages for the variants, genes, and regions code asks about.
 
     Reads the arguments of toolbox calls that are literals, or names assigned a
-    literal: a variant ID (``variant``), or ``contig``, ``position``, ``ref``, and
-    ``alt``; a gene symbol (``gene_symbol`` or ``gene``); and ``intervals`` such as
-    "chr11:113409605-113475692", which Hail reads as ending before 113475692.
+    literal: variant IDs (``variant`` or ``variants``), or ``contig``, ``position``,
+    ``ref``, and ``alt``; gene symbols (``gene_symbol``, ``gene``, or ``genes``);
+    ``intervals`` such as "chr11:113409605-113475692", which Hail reads as ending
+    before 113475692; and ``regions`` (filter_by_regions), which include their end.
 
     :param code: Python code.
     :return: Pages, variants first, then genes, then regions, each with a ``path``
@@ -465,21 +587,27 @@ def browser_pages(code: str) -> List[Dict[str, str]]:
             if param.kind == param.VAR_KEYWORD:
                 nodes.update(nodes.pop(param.name, {}))
         args = {k: literal(v) for k, v in nodes.items()}
-        m = VARIANT_RE.fullmatch(str(args.get("variant") or "").strip())
-        if m:
-            variant = m.groups()
-        elif all(args.get(k) is not None for k in ("contig", "position", "ref", "alt")):
-            variant = tuple(args[k] for k in ("contig", "position", "ref", "alt"))
-        else:
-            variant = None
-        if variant:
+        listed = args.get("variants")
+        variants = [
+            m.groups()
+            for v in (listed if isinstance(listed, list) else [args.get("variant")])
+            for m in [VARIANT_RE.fullmatch(str(v or "").strip())]
+            if m
+        ]
+        if not variants and all(
+            args.get(k) is not None for k in ("contig", "position", "ref", "alt")
+        ):
+            variants = [tuple(args[k] for k in ("contig", "position", "ref", "alt"))]
+        for variant in variants:
             contig, position, ref, alt = (str(x) for x in variant)
             found["variant"].append(
                 (_contig(contig), position, ref.upper(), alt.upper())
             )
-        for key in ("gene_symbol", "gene"):
-            if isinstance(args.get(key), str) and GENE_RE.fullmatch(args[key]):
-                found["gene"].append((args[key].upper(),))
+        for key in ("gene_symbol", "gene", "genes"):
+            value = args.get(key)
+            for g in value if isinstance(value, list) else [value]:
+                if isinstance(g, str) and GENE_RE.fullmatch(g):
+                    found["gene"].append((g.upper(),))
         intervals = args.get("intervals")
         for v in intervals if isinstance(intervals, list) else [intervals]:
             m = INTERVAL_RE.fullmatch(str(v or "").strip())
@@ -487,6 +615,12 @@ def browser_pages(code: str) -> List[Dict[str, str]]:
                 # Hail intervals exclude their end; browser regions include it.
                 end = max(int(m[2]), int(m[3]) - 1)
                 found["region"].append((_contig(m[1]), m[2], str(end)))
+        # filter_by_regions' regions include both ends, as browser regions do.
+        regions = args.get("regions")
+        for v in regions if isinstance(regions, list) else []:
+            m = INTERVAL_RE.fullmatch(str(v or "").strip())
+            if m:
+                found["region"].append((_contig(m[1]), m[2], m[3]))
     pages: List[Dict[str, str]] = []
     for kind, items in found.items():
         for item in items:
@@ -527,7 +661,11 @@ ROUTES = {
     "/api/variant": _variant,
     "/api/gene": _gene,
     "/api/region": _region,
+    "/api/variant_list": _variant_list,
+    "/api/gene_list": _gene_list,
+    "/api/region_list": _region_list,
     "/api/constraint": _constraint,
+    "/api/constraint_list": _constraint_list,
     "/api/constraint_plofs": _constraint_plofs,
     "/api/age": _age,
     "/api/freq_bins": _freq_bins,
@@ -537,6 +675,7 @@ ROUTES = {
     "/api/allele_number": _allele_number,
     "/api/run": _run,
     "/api/columns": _table_columns,
+    "/api/read_list": _read_list,
 }
 
 
