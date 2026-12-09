@@ -7,6 +7,101 @@ The Genome Aggregation Database ([gnomAD](https://gnomad.broadinstitute.org/)) i
 > **Disclaimer:** This package is in its early stages of development, and we are actively working on improving it.
 > There may be bugs, and the API is subject to change. Feedback and contributions are highly encouraged.
 
+## Quickstart: the web page in a container (macOS and Linux)
+
+The quickest way to try the toolbox is the prototype on this branch. You run a
+container image that has Java, Hail, and the toolbox set up, and open a local web page
+for variant, gene, and constraint lookups. Every answer shows the toolbox code that
+produced it. You need no Google account: the data is read from gnomAD's public
+bucket. These steps are for macOS and Linux; Windows is not covered yet.
+
+These steps start from a Mac with nothing installed. On Linux, see the note after
+step 3.
+
+1. **Open Terminal.** Press Cmd+Space, type `Terminal`, and press Return. Paste each
+   block of commands below into Terminal and press Return.
+
+2. **Install [Homebrew](https://brew.sh)**, which installs the other tools. It asks
+   for your Mac password, and it may offer to install Apple's Command Line Tools;
+   accept. Your Mac account must be an administrator; if it is not, ask your IT team
+   to install Git and Podman for you, then go on to step 3's `podman machine`
+   commands.
+
+   ```commandline
+   /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
+   ```
+
+   On a Mac with Apple silicon (M1 or later), also run these so Terminal can find
+   `brew`:
+
+   ```commandline
+   echo 'eval "$(/opt/homebrew/bin/brew shellenv)"' >> ~/.zprofile
+   eval "$(/opt/homebrew/bin/brew shellenv)"
+   ```
+
+   `brew --version` should now print a version number.
+
+3. **Install Git and [Podman](https://podman.io)**, then start Podman's virtual
+   machine, which runs the container. The first `init` downloads the machine.
+
+   ```commandline
+   brew install git podman
+   podman machine init --memory 4096
+   podman machine start
+   ```
+
+   > **Linux:** skip steps 2 and 3. Install Git, Podman, and curl with your package
+   > manager, for example `sudo apt install git podman curl` (Ubuntu, Debian) or
+   > `sudo dnf install git podman curl` (Fedora). Podman needs no machine on Linux.
+   > The page opens in your browser by itself only on a Linux desktop; otherwise,
+   > open the address that step 6 prints.
+
+4. **Download this branch** into a `gnomad-toolbox` folder in your home folder:
+
+   ```commandline
+   cd ~
+   git clone -b jg/ai-toolbox-prototype https://github.com/broadinstitute/gnomad-toolbox.git
+   cd gnomad-toolbox
+   ```
+
+5. **Build the image.** The first build downloads and compiles dependencies, so it
+   takes a while. You only need to build again after you get updates.
+
+   ```commandline
+   podman build -t gnomad-toolbox .
+   ```
+
+6. **Open the page.**
+
+   ```commandline
+   docker/open-ui.sh
+   ```
+
+   This starts the container in the background, opens the page in your browser, and
+   prints the page's address (open that address if no browser window appears). The
+   first question starts Hail, which takes 10-30 s; later ones are faster. When you
+   are done, stop it with `podman stop gnomad-toolbox-ui`.
+
+**Next time**, for example after restarting your computer:
+
+```commandline
+podman machine start      # macOS only; "already running" is fine
+cd ~/gnomad-toolbox
+docker/open-ui.sh
+```
+
+**To get updates:**
+
+```commandline
+cd ~/gnomad-toolbox
+git pull
+podman build -t gnomad-toolbox .
+```
+
+For the command line, Claude and other MCP clients, or an install without the
+container, see
+[Ask gnomAD Questions from the Command Line or an AI Assistant](#ask-gnomad-questions-from-the-command-line-or-an-ai-assistant-prototype).
+
 ---
 
 ## Repository Structure
