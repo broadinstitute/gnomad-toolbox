@@ -11,7 +11,9 @@ exporting tables, shelling out), not a security sandbox: only run code you would
 yourself.
 
 One run uses the session at a time. :func:`progress` reports what it is doing and
-how far its Spark job has got, and :func:`cancel` stops it.
+how far its Spark job has got, and :func:`cancel` stops it. A run whose Spark job
+would need more than MAX_MINUTES more is stopped, and returns its code as a script for
+a cluster (:func:`at_scale`).
 """
 
 import ast
@@ -31,6 +33,7 @@ from typing import Any, Dict, List, Optional, Tuple
 import hail as hl
 
 from gnomad_toolbox.assistant.environment import SetupError
+from gnomad_toolbox.assistant.fields import RUNNING_AT_SCALE
 from gnomad_toolbox.assistant.functions import notes_for, toolbox_calls
 from gnomad_toolbox.assistant.session import init_hail, spark_context
 from gnomad_toolbox.load_data import cache_dir
@@ -109,6 +112,51 @@ _RUN_LOCK = threading.Lock()
 CANCELLED = "Cancelled: Spark stopped the Hail job."
 # How often a cancelled run's new Spark jobs are cancelled, in seconds.
 CANCEL_EVERY_S = 0.2
+# A run is stopped when one of its Spark jobs is estimated to need more than this
+# many minutes more: it reads most of a release table, which is work for a cluster.
+# The environment variable changes it; 0 turns the check off.
+MAX_MINUTES = 20.0
+MAX_MINUTES_VAR = "GNOMAD_TOOLBOX_MAX_MINUTES"
+# How long a Spark job runs before its estimate is trusted, and how often it is
+# checked, in seconds.
+ESTIMATE_AFTER_S = 30.0
+CHECK_EVERY_S = 2.0
+CLUSTER_SCRIPT = '''\
+"""
+Run toolbox code on a Hail cluster and write its `result` under --output.
+
+Submit it to a Dataproc cluster with gnomad-toolbox installed (see
+https://hail.is/docs/0.2/cloud/google_cloud.html):
+
+    hailctl dataproc submit CLUSTER_NAME THIS_FILE.py -- --output gs://YOUR_BUCKET/result
+
+or, with Query-on-Batch (https://hail.is/docs/0.2/cloud/query_on_batch.html), run it
+with python.
+"""
+
+import argparse
+
+import hail as hl
+
+from gnomad_toolbox.at_scale.common import save_result
+
+parser = argparse.ArgumentParser()
+parser.add_argument(
+    "--output",
+    required=True,
+    help="Path for the result, without an extension, e.g. gs://YOUR_BUCKET/result.",
+)
+args = parser.parse_args()
+# The cluster's Hail session: Dataproc's, or Query-on-Batch's after
+# `hailctl config set query/backend batch`.
+hl.init()
+
+# The toolbox code, unchanged.
+{code}
+
+# A Table is written as a TSV (OUTPUT.tsv.bgz), anything else as JSON (OUTPUT.json).
+save_result(result, args.output)
+'''
 
 
 class _Runs:
@@ -116,7 +164,8 @@ class _Runs:
     The runs of this process: which one holds the session, and what it is doing.
 
     Each run takes a ticket in order. Cancelling cancels every ticket issued so far:
-    the run holding the session and the runs waiting for it.
+    the run holding the session and the runs waiting for it. A run whose Spark job
+    would take too long is stopped alone.
     """
 
     def __init__(self) -> None:
@@ -130,6 +179,15 @@ class _Runs:
         self.watching = False
         # Each Spark stage seen running: when it was first seen and its tasks done.
         self.stages: Dict[int, Tuple[float, int]] = {}
+        # The run stopped as too long, and the Spark job's progress when it was.
+        self.too_long = 0
+        self.long_job: Dict[str, Any] = {}
+
+    def stopping(self) -> bool:
+        """Tell whether the run holding the session is being stopped (lock held)."""
+        return 0 < self.active and (
+            self.active <= self.cancel_upto or self.active == self.too_long
+        )
 
     def ticket(self) -> int:
         """Take a ticket and wait for the session."""
@@ -161,6 +219,11 @@ class _Runs:
         """Tell whether a run was cancelled."""
         with self.lock:
             return ticket <= self.cancel_upto
+
+    def long_job_of(self, ticket: int) -> Optional[Dict[str, Any]]:
+        """Return the Spark job that stopped a run as too long, if it was."""
+        with self.lock:
+            return dict(self.long_job) if ticket == self.too_long else None
 
 
 _RUNS = _Runs()
@@ -478,7 +541,9 @@ def run_code(code: str, limit: int = 50, use_cache: bool = True) -> Dict[str, An
         Default is True.
     :return: Dict with 'ok', 'code', 'result' or 'error', 'tables_read',
         'toolbox_functions' (with their filter notes), 'runtime_s', and 'cache';
-        'cancelled' is true if :func:`cancel` stopped the run.
+        'cancelled' is true if :func:`cancel` stopped the run, and 'at_scale' (see
+        :func:`at_scale`) is there if the run was stopped because a Spark job of it
+        would take longer than :func:`max_job_s` allows.
     """
     out: Dict[str, Any] = {"code": code}
     try:
@@ -503,6 +568,14 @@ def run_code(code: str, limit: int = 50, use_cache: bool = True) -> Dict[str, An
             return {**out, "ok": False, "cancelled": True, "error": CANCELLED}
         start = time.time()
         try:
+            max_s = max_job_s()
+            if max_s:
+                threading.Thread(
+                    target=_watch_time,
+                    args=(ticket, max_s),
+                    name="watch-run-time",
+                    daemon=True,
+                ).start()
             _RUNS.set_step(
                 "Starting Hail" if spark_context() is None else "Running the code"
             )
@@ -512,15 +585,22 @@ def run_code(code: str, limit: int = 50, use_cache: bool = True) -> Dict[str, An
                 exec(compile(code, "<toolbox code>", "exec"), namespace)  # noqa: S102
                 data = collect(namespace["result"], limit)
         except Exception as e:  # Any failure of the code is reported, not raised.
-            stopped = _RUNS.cancelled(ticket)
-            return {
+            failed = {
                 **out,
                 "ok": False,
-                **({"cancelled": True} if stopped else {}),
-                "error": CANCELLED if stopped else _short_error(e),
                 "tables_read": sorted(set(paths)),
                 "runtime_s": round(time.time() - start, 1),
             }
+            long_job = _RUNS.long_job_of(ticket)
+            if _RUNS.cancelled(ticket):
+                return {**failed, "cancelled": True, "error": CANCELLED}
+            if long_job:
+                return {
+                    **failed,
+                    "error": too_long_error(long_job),
+                    "at_scale": at_scale(code),
+                }
+            return {**failed, "error": _short_error(e)}
         finally:
             _RUNS.finish()
     record = {
@@ -582,17 +662,20 @@ def progress() -> Dict[str, Any]:
     Report what the run holding the session is doing, for a progress bar.
 
     :return: Dict with 'running', 'waiting' (runs waiting for the session),
-        'stopping' (cancelled but not stopped yet), 'step' (e.g. "Starting Hail" or
-        "Table 2 of 3 (genomes): counting the rows"), 'elapsed_s', and 'job' (see
-        _spark_job; None between Spark jobs).
+        'stopping' (cancelled, or stopped as too long, but not stopped yet),
+        'too_long' (stopped because it would take too long here), 'step' (e.g.
+        "Starting Hail" or "Table 2 of 3 (genomes): counting the rows"), 'elapsed_s',
+        and 'job' (see _spark_job; None between Spark jobs).
     """
     with _RUNS.lock:
         active, waiting, step = _RUNS.active, _RUNS.waiting, _RUNS.step
-        started, stopping = _RUNS.started, 0 < _RUNS.active <= _RUNS.cancel_upto
+        started, stopping = _RUNS.started, _RUNS.stopping()
+        too_long_now = bool(active) and active == _RUNS.too_long
     return {
         "running": bool(active),
         "waiting": waiting,
         "stopping": stopping,
+        "too_long": too_long_now,
         "step": step,
         "elapsed_s": round(time.time() - started, 1) if active else None,
         "job": _spark_job() if active else None,
@@ -613,22 +696,26 @@ def cancel() -> Dict[str, Any]:
         if not _RUNS.active and not _RUNS.waiting:
             return {"cancelled": False}
         _RUNS.cancel_upto = _RUNS.issued
-        watch = not _RUNS.watching
-        _RUNS.watching = True
-    if watch:
-        threading.Thread(
-            target=_stop_jobs, name="cancel-hail-jobs", daemon=True
-        ).start()
+    _start_stopping()
     return {"cancelled": True}
 
 
+def _start_stopping() -> None:
+    """Start cancelling the Spark jobs of a stopped run, unless that has started."""
+    with _RUNS.lock:
+        if _RUNS.watching:
+            return
+        _RUNS.watching = True
+    threading.Thread(target=_stop_jobs, name="cancel-hail-jobs", daemon=True).start()
+
+
 def _stop_jobs() -> None:
-    """Cancel Spark jobs until no cancelled run holds the session."""
+    """Cancel Spark jobs until no stopped run holds the session."""
     while True:
-        # Stop watching under the same lock as the check, so a cancel that comes
-        # in meanwhile either is seen here or starts a new watcher.
+        # Stop watching under the same lock as the check, so a stop that comes in
+        # meanwhile either is seen here or starts a new watcher.
         with _RUNS.lock:
-            if not 0 < _RUNS.active <= _RUNS.cancel_upto:
+            if not _RUNS.stopping():
                 _RUNS.watching = False
                 return
         try:
@@ -640,6 +727,116 @@ def _stop_jobs() -> None:
                 _RUNS.watching = False
             return
         time.sleep(CANCEL_EVERY_S)
+
+
+def max_job_s() -> Optional[float]:
+    """
+    Return how much longer a run's Spark job may need before the run is stopped.
+
+    :return: Seconds, from ``$GNOMAD_TOOLBOX_MAX_MINUTES`` (default MAX_MINUTES); None
+        if that is 0 or less, which turns the check off.
+    :raises ValueError: If the variable is not a number.
+    """
+    value = os.environ.get(MAX_MINUTES_VAR, "").strip()
+    try:
+        minutes = float(value) if value else MAX_MINUTES
+    except ValueError as e:
+        raise ValueError(
+            f"{MAX_MINUTES_VAR} must be a number of minutes (0 turns the check off), "
+            f"not {value!r}."
+        ) from e
+    return minutes * 60 if minutes > 0 else None
+
+
+def too_long(job: Optional[Dict[str, Any]], max_s: Optional[float]) -> bool:
+    """
+    Return whether a Spark job is estimated to need more than `max_s` seconds more.
+
+    The estimate is trusted only after the job has run for ESTIMATE_AFTER_S, as its
+    first tasks are slower (the JVM warms up, and table metadata is read).
+
+    :param job: Progress of the running job (see _spark_job); None between jobs.
+    :param max_s: Most time left allowed, in seconds; None for no limit.
+    :return: True if the run should be stopped.
+    """
+    return bool(
+        max_s
+        and job
+        and job["elapsed_s"] >= ESTIMATE_AFTER_S
+        and job["eta_s"] is not None
+        and job["eta_s"] > max_s
+    )
+
+
+def _watch_time(ticket: int, max_s: float) -> None:
+    """
+    Stop a run once a Spark job of it is estimated to need more than `max_s` more.
+
+    Only this run is stopped; runs waiting for the session start after it.
+
+    :param ticket: The run's ticket.
+    :param max_s: Most time left allowed, in seconds.
+    :return: None.
+    """
+    while True:
+        time.sleep(CHECK_EVERY_S)
+        with _RUNS.lock:
+            if _RUNS.active != ticket:
+                return
+        job = _spark_job()
+        if not too_long(job, max_s):
+            continue
+        with _RUNS.lock:
+            # The run may have ended, and the job be the next run's.
+            if _RUNS.active != ticket:
+                return
+            _RUNS.too_long, _RUNS.long_job = ticket, dict(job)
+            _RUNS.step = (
+                f"Stopping: this would take about {job['eta_s'] / 60:,.0f} more "
+                "minutes here; it needs a cluster."
+            )
+        _start_stopping()
+        return
+
+
+def too_long_error(job: Dict[str, Any]) -> str:
+    """
+    Explain why a run was stopped as too long for this machine.
+
+    :param job: Progress of the Spark job when it was stopped (see _spark_job).
+    :return: Error text.
+    """
+    return (
+        f"Stopped: this code would take about {job['eta_s'] / 60:,.0f} more minutes "
+        f"on this machine (its Spark job had done {job['done']:,} of "
+        f"{job['tasks']:,} tasks in {job['elapsed_s']:,.0f} s). Code that reads this "
+        "much of a release table is work for a cluster: run the same code on "
+        "Dataproc or with Hail Query-on-Batch; `at_scale` has the script and the "
+        f"steps. {MAX_MINUTES_VAR}=0 turns this check off."
+    )
+
+
+def cluster_script(code: str) -> str:
+    """
+    Make a script that runs toolbox code on a Hail cluster and writes its result.
+
+    :param code: Toolbox code that assigns ``result``, as run here.
+    :return: Python script that starts the cluster's Hail session, runs the code
+        unchanged, and writes ``result`` with
+        :func:`gnomad_toolbox.at_scale.common.save_result`.
+    """
+    return CLUSTER_SCRIPT.replace("{code}", code.strip())
+
+
+def at_scale(code: str) -> Dict[str, Any]:
+    """
+    Say how to run code on a cluster instead of this machine.
+
+    :param code: Toolbox code that assigns ``result``.
+    :return: Dict with 'script' (see :func:`cluster_script`) and the steps and links
+        of RUNNING_AT_SCALE.
+    """
+    return {"script": cluster_script(code), **RUNNING_AT_SCALE}
 
 
 def _short_error(e: BaseException) -> str:

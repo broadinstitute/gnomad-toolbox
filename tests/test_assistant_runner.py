@@ -1,5 +1,6 @@
 """Offline tests for the assistant's session settings, code runner, and catalogue."""
 
+import ast
 import gzip
 import io
 import json
@@ -227,6 +228,7 @@ IDLE = {
     "running": False,
     "waiting": 0,
     "stopping": False,
+    "too_long": False,
     "step": "",
     "elapsed_s": None,
     "job": None,
@@ -409,6 +411,119 @@ def test_progress_and_cancel(monkeypatch, tmp_path) -> None:
     spark.stopped.clear()
     monkeypatch.setattr(runner, "collect", lambda value, limit, label="": value)
     assert run_code("result = 3", use_cache=False)["result"] == 3
+
+
+@pytest.mark.parametrize(
+    "value,seconds",
+    [(None, 20 * 60), ("", 20 * 60), ("5", 300), ("0.5", 30), ("0", None), ("-1", None)],
+)
+def test_max_job_s(monkeypatch, value, seconds) -> None:
+    """The limit comes from the environment; 0 or less turns the check off."""
+    if value is None:
+        monkeypatch.delenv(runner.MAX_MINUTES_VAR, raising=False)
+    else:
+        monkeypatch.setenv(runner.MAX_MINUTES_VAR, value)
+    assert runner.max_job_s() == seconds
+
+
+def test_max_job_s_rejects_text(monkeypatch) -> None:
+    """A limit that is not a number says what it must be."""
+    monkeypatch.setenv(runner.MAX_MINUTES_VAR, "an hour")
+    with pytest.raises(ValueError, match="must be a number of minutes"):
+        runner.max_job_s()
+
+
+def _job(elapsed_s, eta_s):
+    """Progress of a Spark job, as _spark_job reports it."""
+    return {
+        "stages": 1,
+        "tasks": 9588,
+        "done": 120,
+        "running": 8,
+        "elapsed_s": elapsed_s,
+        "eta_s": eta_s,
+    }
+
+
+@pytest.mark.parametrize(
+    "job,max_s,stop",
+    [
+        (_job(45, 3600), 1200, True),
+        # Too early to trust the rate, or no rate yet.
+        (_job(10, 3600), 1200, False),
+        (_job(45, None), 1200, False),
+        # Quick enough, or no limit, or between jobs.
+        (_job(45, 600), 1200, False),
+        (_job(45, 3600), None, False),
+        (None, 1200, False),
+    ],
+)
+def test_too_long(job, max_s, stop) -> None:
+    """A run is stopped only on a trusted estimate over the limit."""
+    assert runner.too_long(job, max_s) is stop
+
+
+def test_run_too_long_for_this_machine(monkeypatch, tmp_path) -> None:
+    """A run that would take too long stops with a cluster script; the next one runs."""
+    monkeypatch.setenv("GNOMAD_TOOLBOX_CACHE_DIR", str(tmp_path))
+    # A 1 s limit, checked at once: a task every 0.05 s leaves about 3 s.
+    monkeypatch.setenv(runner.MAX_MINUTES_VAR, str(1 / 60))
+    spark = _FakeSpark()
+    monkeypatch.setattr(runner, "spark_context", lambda: spark)
+    monkeypatch.setattr(runner, "init_hail", lambda: None)
+    monkeypatch.setattr(runner, "CANCEL_EVERY_S", 0.01)
+    monkeypatch.setattr(runner, "CHECK_EVERY_S", 0.01)
+    monkeypatch.setattr(runner, "ESTIMATE_AFTER_S", 0.0)
+
+    def slow_collect(value, limit, label=""):
+        if value == "big":
+            while not spark.stopped.wait(0.05):
+                spark.done = min(spark.done + 1, 99)
+            raise RuntimeError("Job 3 cancelled")
+        return value
+
+    monkeypatch.setattr(runner, "collect", slow_collect)
+    outs = {}
+
+    def run(name, code):
+        outs[name] = run_code(code, use_cache=False)
+
+    code = "result = 'big'"
+    first = threading.Thread(target=run, args=("first", code))
+    first.start()
+    _wait_until(lambda: progress()["running"])
+    second = threading.Thread(target=run, args=("second", "result = 'small'"))
+    second.start()
+    first.join(10)
+    second.join(10)
+    out = outs["first"]
+    assert not out["ok"] and "cancelled" not in out
+    assert out["error"].startswith("Stopped: this code would take about")
+    assert "of 100 tasks" in out["error"]
+    assert f"{runner.MAX_MINUTES_VAR}=0 turns this check off" in out["error"]
+    assert out["at_scale"]["script"] == runner.cluster_script(code)
+    assert out["at_scale"]["docs"]["dataproc"].startswith("https://hail.is/docs/")
+    # Only the run that was too long is stopped.
+    assert outs["second"]["ok"] and outs["second"]["result"] == "small"
+    _wait_until(lambda: not runner._RUNS.watching)
+    assert progress() == IDLE
+
+
+def test_cluster_script_runs_the_code_unchanged() -> None:
+    """The cluster script starts the cluster's session, runs the code, and saves."""
+    code = OK_CODE.replace('version="4.1.1")', 'version="4.1.1")  # {code}')
+    script = runner.cluster_script(code)
+    assert code.strip() in script
+    calls = [
+        ast.unparse(n.func)
+        for n in sorted(
+            (n for n in ast.walk(ast.parse(script)) if isinstance(n, ast.Call)),
+            key=lambda n: (n.lineno, n.col_offset),
+        )
+    ]
+    assert calls.index("hl.init") < calls.index("get_single_variant")
+    assert calls[-1] == "save_result"
+    assert "from gnomad_toolbox.at_scale.common import save_result" in script
 
 
 def test_toolbox_calls_in_source_order() -> None:

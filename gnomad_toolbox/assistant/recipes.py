@@ -3195,8 +3195,8 @@ def answer(recipe: Recipe, limit: int = 50, use_cache: bool = True) -> Dict[str,
     :param use_cache: Whether to reuse cached outputs of identical runs.
     :return: Dict with 'answer' (the result), 'summary' (see summarize), 'code',
         'steps', 'filters_applied', 'filters_not_applied', 'caveats', and 'source';
-        'error' instead of the answer if the run failed, and 'cancelled' if it was
-        cancelled.
+        'error' instead of the answer if the run failed, 'cancelled' if it was
+        cancelled, and 'at_scale' if it was stopped as too big for this machine.
     """
     run = run_code(recipe.code, limit=max(limit, min_rows(recipe)), use_cache=use_cache)
     out = asdict(recipe)
@@ -3208,6 +3208,8 @@ def answer(recipe: Recipe, limit: int = 50, use_cache: bool = True) -> Dict[str,
         out["error"] = run["error"]
         if run.get("cancelled"):
             out["cancelled"] = True
+        if run.get("at_scale"):
+            out["at_scale"] = run["at_scale"]
     out["source"] = {
         "tables_read": run.get("tables_read", []),
         "versions": {dt: release_version(dt) for dt in DATA_TYPES},

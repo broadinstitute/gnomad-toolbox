@@ -129,6 +129,8 @@ gnomad_toolbox/
 │   ├── intro_to_filtering_variant_data.ipynb    # Introduction to filtering gnomAD variants.
 │   ├── dive_into_secondary_analyses.ipynb       # Secondary analyses using gnomAD data.
 │
+├── at_scale/            # Scripts for whole-table questions, to run on a Hail cluster.
+│
 ├── assistant/           # Shared by the CLI and the MCP server (prototype).
 │   ├── recipes.py       # Toolbox code for common questions, with steps and filters.
 │   ├── runner.py        # Runs toolbox code in the local Hail session.
@@ -389,6 +391,7 @@ gnomad-toolbox gene --file genes.txt --plof --group-by gene_symbols
 gnomad-toolbox region --file regions.bed --group-by regions
 gnomad-toolbox constraint PCSK9 LDLR APOB
 gnomad-toolbox run my_query.py                        # your own toolbox code
+gnomad-toolbox run my_query.py --cluster-script       # as a script for a Hail cluster
 gnomad-toolbox datasets                               # versions, groups, setup, limits
 ```
 
@@ -542,12 +545,32 @@ The MCP server's tools:
   `columns`). Each takes one entry or a list. (The web page's other questions are
   recipes too, in `assistant/recipes.py`, but are not MCP tools yet; an assistant can
   run the same code with `run_toolbox_code`.)
-- **Your own code:** `run_toolbox_code`.
+- **Your own code:** `run_toolbox_code` (with `for_cluster=True`, the code as a script
+  for a Hail cluster instead of a run).
 - **Reference:** `list_toolbox_functions`, `list_table_columns`, `explain_field`,
   `describe_datasets`.
 
 The agent skill in `.claude/skills/gnomad-data/` tells an assistant which tool to use,
 how to present answers, and the pitfalls to check.
+
+### Questions about every variant: run them on a cluster
+
+A question about a variant, gene, or region reads a few megabytes of the release
+tables. A question about every variant (a genome-wide count, every gene) reads the
+whole exome (257 GB) or genome (703 GB) table, which takes hours on a laptop. The CLI,
+the web page, and the MCP server stop a run whose Spark job would need more than 20
+more minutes (`GNOMAD_TOOLBOX_MAX_MINUTES` changes the limit; `0` turns the check off)
+and answer with the same code as a script for a Hail cluster, the commands to run it
+on [Dataproc](https://hail.is/docs/0.2/cloud/google_cloud.html) or with
+[Query-on-Batch](https://hail.is/docs/0.2/cloud/query_on_batch.html), and Hail's
+[general advice](https://hail.is/docs/0.2/cloud/general_advice.html). To get the
+script without running anything, use `gnomad-toolbox run my_query.py --cluster-script`
+or, from an MCP client, `run_toolbox_code` with `for_cluster=True`.
+
+`gnomad_toolbox/at_scale/` has scripts for common whole-table questions: pLoF variants
+by frequency bin, genes with homozygous high-confidence pLoF variants, and common
+variants that ClinVar calls pathogenic. Each takes `--test` (chr22 only) and `--local`.
+See [Running at scale](docs/running_at_scale.md).
 
 ---
 

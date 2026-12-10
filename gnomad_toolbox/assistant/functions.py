@@ -487,7 +487,8 @@ FUNCTION_NOTES: Dict[str, Dict[str, Any]] = {
         "applies": ["PASS only unless pass_only=False."],
         "does_not_apply": [
             "Scans the whole Table unless a pre-filtered ht= is passed; too slow "
-            "on a laptop for a whole release Table.",
+            "on a laptop for a whole release Table: run that on a cluster (see "
+            "running_at_scale in describe_datasets).",
         ],
     },
 }

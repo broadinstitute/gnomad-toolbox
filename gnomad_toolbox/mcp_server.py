@@ -20,12 +20,19 @@ from mcp.types import ToolAnnotations
 
 from gnomad_toolbox.assistant import fields, functions, recipes
 from gnomad_toolbox.assistant.columns import describe_columns
-from gnomad_toolbox.assistant.runner import run_code
+from gnomad_toolbox.assistant.runner import CodeRejected, at_scale, check_code, run_code
 
 PRESENT = (
     "Show `code` verbatim in a ```python block, then explain each step (`steps`), "
     "list `filters_applied` and `filters_not_applied`, and name the data type and "
     "gnomAD version. Quote numbers only from `answer`/`result`."
+)
+PRESENT_AT_SCALE = (
+    "No result was computed: say the code is work for a Hail cluster and why "
+    "(`at_scale.when`), show `at_scale.script` verbatim in a ```python block, then "
+    "the Dataproc commands (`at_scale.dataproc`) or the Query-on-Batch ones "
+    "(`at_scale.query_on_batch`), the relevant notes, and the links in "
+    "`at_scale.docs`. Give no numbers: none were computed."
 )
 # Printed output returned to the model, from the end; the runner keeps much more.
 MAX_STDOUT = 2000
@@ -76,8 +83,12 @@ How to answer:
 - Versions: exomes and genomes v4.1.1, joint (exome + genome) v4.1, constraint
   v4.1.2, all GRCh38. Frequencies are adj (high-quality genotypes). Empty filters =
   PASS. Use faf95 grpmax, not AF, for frequency-based filtering (ACMG BA1/BS1).
-- Data calls read the public bucket and take seconds to a minute; whole-genome scans
-  are too slow for a laptop (see describe_datasets for local limits).
+- Data calls read the public bucket and take seconds to a minute. Code that reads
+  most of a release table (genome-wide counts, every gene, whole chromosomes) takes
+  hours on a laptop: call run_toolbox_code with for_cluster=True, which returns the
+  code as a script for a Hail cluster (Dataproc or Query-on-Batch) with the commands
+  and Hail's docs, and present that instead of an answer. A run whose Spark job
+  would need more than 20 more minutes is stopped and returns the same `at_scale`.
 
 Pitfalls (check before writing code or answering; the gnomad-data skill has more):
 - Expressions belong to one table. After `ht = ht.filter(...)`, `annotate` or
@@ -419,7 +430,9 @@ def gene_constraint(
 
 
 @tool(RUNS_CODE)
-def run_toolbox_code(code: str, limit: int = 50) -> Dict[str, Any]:
+def run_toolbox_code(
+    code: str, limit: int = 50, for_cluster: bool = False
+) -> Dict[str, Any]:
     """
     Run Python code that uses gnomad-toolbox functions in the local Hail session.
 
@@ -434,18 +447,39 @@ def run_toolbox_code(code: str, limit: int = 50) -> Dict[str, Any]:
     for signatures and explain_field for field paths first. Returns the code, result
     or error, the tables read, and each toolbox function's default filters.
 
+    Code that reads most of a release table (genome-wide counts, every gene) takes
+    hours here: pass for_cluster=True to get it as a script for a Hail cluster
+    instead of running it. A run whose Spark job would need more than 20 more
+    minutes is stopped and returns the same `at_scale`.
+
     :param code: Python code with its imports, e.g. three lines: "from
         gnomad_toolbox.filtering.variant import get_single_variant", "ht =
         get_single_variant('chr1-55051215-G-GA', data_type='exomes',
         version='4.1.1')", and "result = ht.select(ht.filters)".
     :param limit: Maximum rows returned per Table (default 50).
+    :param for_cluster: Return `at_scale` (the code as a script for Dataproc or
+        Query-on-Batch, the commands, and Hail's docs) without running the code.
+        Default is False.
     :return: Dict with ok, code, result or error, toolbox_functions (with applies and
-        does_not_apply), tables_read, runtime_s, and cache.
+        does_not_apply), tables_read, runtime_s, and cache; at_scale with
+        for_cluster, or when the run was stopped as too big for this machine.
     """
+    if for_cluster:
+        try:
+            check_code(code)
+        except CodeRejected as e:
+            return {"code": code, "ok": False, "error": f"rejected: {e}"}
+        return {
+            "code": code,
+            "ok": True,
+            "ran": False,
+            "at_scale": at_scale(code),
+            "present_as": PRESENT_AT_SCALE,
+        }
     out = run_code(code, limit=limit)
     if "stdout" in out:
         out["stdout"] = out["stdout"][-MAX_STDOUT:]
-    return {**out, "present_as": PRESENT}
+    return {**out, "present_as": PRESENT_AT_SCALE if "at_scale" in out else PRESENT}
 
 
 @tool(OFFLINE)
@@ -527,7 +561,8 @@ def describe_datasets() -> Dict[str, Any]:
     Returns the dataset versions from gnomad_toolbox.load_data (variant, VEP,
     GENCODE, constraint, coverage), release-table facts (genetic ancestry groups,
     filtering-model cutoffs, sample counts), consequence categories, Java and GCS
-    connector setup, and what is too slow to run locally. No data is read.
+    connector setup, what is too slow to run locally, and how to run that on a Hail
+    cluster (Dataproc or Query-on-Batch). No data is read.
 
     :return: Dataset description.
     """

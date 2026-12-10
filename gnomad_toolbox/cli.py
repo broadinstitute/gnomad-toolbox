@@ -37,7 +37,7 @@ from gnomad_toolbox.assistant.recipes import (
     region_list_variants,
     region_variants,
 )
-from gnomad_toolbox.assistant.runner import run_code
+from gnomad_toolbox.assistant.runner import CodeRejected, at_scale, check_code, run_code
 from gnomad_toolbox.assistant.web import serve
 
 CLI_HELP = """
@@ -195,6 +195,27 @@ def _bullets(title: str, items: List[str]) -> List[str]:
     return [f"{title}:", *[f"  - {i}" for i in items], ""] if items else []
 
 
+def format_at_scale(a: Dict[str, Any]) -> List[str]:
+    """
+    Format how to run code on a Hail cluster as lines of text.
+
+    :param a: :data:`gnomad_toolbox.assistant.fields.RUNNING_AT_SCALE`, or the
+        'at_scale' of a run stopped as too big for this machine (which adds
+        'script').
+    :return: Lines.
+    """
+    lines = [textwrap.fill(a["when"], 88), "", textwrap.fill(a["how"], 88), ""]
+    if a.get("script"):
+        lines += ["Cluster script:", "", a["script"].rstrip(), ""]
+    lines += ["On Dataproc:", *[f"  {c}" for c in a["dataproc"]], ""]
+    lines += ["Or with Query-on-Batch:", *[f"  {c}" for c in a["query_on_batch"]], ""]
+    lines += [
+        textwrap.fill(n, 88, initial_indent="  - ", subsequent_indent="    ")
+        for n in a["notes"]
+    ]
+    return lines + ["", "Docs:", *[f"  {k}: {v}" for k, v in a["docs"].items()]]
+
+
 def format_answer(out: Dict[str, Any], show_answer: bool = True) -> str:
     """
     Format a recipe answer as text.
@@ -214,6 +235,8 @@ def format_answer(out: Dict[str, Any], show_answer: bool = True) -> str:
             lines += ["Answer:", json.dumps(out["answer"], indent=2), ""]
         else:
             lines += [f"Error: {out.get('error')}", ""]
+            if out.get("at_scale"):
+                lines += [*format_at_scale(out["at_scale"]), ""]
     lines += [
         "Code (runs as-is in any Hail session that can read "
         "gs://gcp-public-data--gnomad):",
@@ -555,10 +578,31 @@ def columns_command(
 @json_option
 @limit_option
 @no_cache_option
-def run_file(path: str, as_json: bool, limit: int, no_cache: bool) -> None:
+@click.option(
+    "--cluster-script",
+    is_flag=True,
+    help=(
+        "Print the code as a script for a Hail cluster (Dataproc or Query-on-Batch) "
+        "instead of running it, with the steps on stderr: for code that reads most "
+        "of a release table."
+    ),
+)
+def run_file(
+    path: str, as_json: bool, limit: int, no_cache: bool, cluster_script: bool
+) -> None:
     """Run toolbox code from a file; the code must assign `result`."""
     with open(path, encoding="utf-8") as f:
-        out = run_code(f.read(), limit=limit, use_cache=not no_cache)
+        code = f.read()
+    if cluster_script:
+        try:
+            check_code(code)
+        except CodeRejected as e:
+            raise click.ClickException(f"rejected: {e}") from e
+        a = at_scale(code)
+        click.echo(a["script"], nl=False)
+        click.echo("\n".join(format_at_scale({**a, "script": None})), err=True)
+        return
+    out = run_code(code, limit=limit, use_cache=not no_cache)
     if as_json:
         click.echo(json.dumps(out, indent=2))
     elif out["ok"]:
@@ -572,6 +616,8 @@ def run_file(path: str, as_json: bool, limit: int, no_cache: bool) -> None:
         click.echo(f"\nread: {', '.join(out['tables_read']) or 'nothing'}")
     else:
         click.echo(f"Error: {out['error']}", err=True)
+        if out.get("at_scale"):
+            click.echo("\n" + "\n".join(format_at_scale(out["at_scale"])), err=True)
     if not out["ok"]:
         raise SystemExit(1)
 
@@ -659,6 +705,10 @@ def format_datasets(d: Dict[str, Any]) -> str:
             for i in items
         ]
     lines += [
+        "",
+        "Running at scale (gnomad-toolbox run FILE --cluster-script):",
+        "",
+        *format_at_scale(d["running_at_scale"]),
         "",
         "Documented fields (gnomad-toolbox explain FIELD):",
         textwrap.fill(

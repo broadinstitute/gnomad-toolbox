@@ -258,7 +258,8 @@ def get_all_gene_constraint(
 
     The first call reads the constraint Table (about 30 seconds) and keeps the rows in
     ``constraint/<version>.genes.ht`` under :func:`gnomad_toolbox.load_data.cache_dir`;
-    later calls read that local copy in about a second.
+    later calls read that local copy in about a second. On a cluster, where Hail's
+    writes do not reach this machine's disk, every call reads the constraint Table.
 
     :param version: Optional gnomAD dataset version. If not provided, uses the gnomAD
         session version. The constraint version compatible with it is loaded.

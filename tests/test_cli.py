@@ -159,6 +159,43 @@ def test_run_rejects_disallowed_code(no_hail, tmp_path) -> None:
     assert out.exit_code == 1 and "rejected: import of 'os'" in out.output
 
 
+def test_run_cluster_script(no_hail, tmp_path) -> None:
+    """--cluster-script prints the code as a cluster script, and the steps on stderr."""
+    path = tmp_path / "q.py"
+    code = (
+        "from gnomad_toolbox.filtering.vep import filter_by_consequence_category\n"
+        "result = filter_by_consequence_category(plof=True)\n"
+    )
+    path.write_text(code)
+    out = CliRunner(mix_stderr=False).invoke(
+        cli.main, ["run", str(path), "--cluster-script"]
+    )
+    assert out.exit_code == 0, out.output
+    assert code.strip() in out.stdout and "hl.init()" in out.stdout
+    assert "On Dataproc:" not in out.stdout
+    assert "On Dataproc:" in out.stderr and "hailctl dataproc start" in out.stderr
+    assert "https://hail.is/docs/0.2/cloud/query_on_batch.html" in out.stderr
+    path.write_text("import os\nresult = os.listdir('.')\n")
+    out = invoke("run", str(path), "--cluster-script")
+    assert out.exit_code == 1 and "rejected: import of 'os'" in out.output
+
+
+def test_run_stopped_as_too_big(monkeypatch, tmp_path) -> None:
+    """A run stopped as too big for this machine prints how to run it on a cluster."""
+    path = tmp_path / "q.py"
+    path.write_text("result = 1\n")
+    stopped = {
+        "ok": False,
+        "error": "Stopped: this code would take about 90 more minutes",
+        "at_scale": cli.at_scale("result = 1\n"),
+    }
+    monkeypatch.setattr(cli, "run_code", lambda *a, **k: stopped)
+    out = invoke("run", str(path))
+    assert out.exit_code == 1
+    assert "Error: Stopped: this code would take about 90 more minutes" in out.output
+    assert "Cluster script:" in out.output and "On Dataproc:" in out.output
+
+
 def test_functions_explain_and_datasets(no_hail) -> None:
     """The reference commands work offline."""
     out = invoke("functions", "get_gene_constraint")
@@ -171,6 +208,8 @@ def test_functions_explain_and_datasets(no_hail) -> None:
     assert out.exit_code == 0 and not out.output.startswith("{")
     assert "  exomes   v4.1.1    730,947 samples" in out.output
     assert "gnomad-toolbox datasets --json" in out.output
+    assert "Running at scale (gnomad-toolbox run FILE --cluster-script):" in out.output
+    assert "Cluster script:" not in out.output
     out = invoke("datasets", "--json")
     assert out.exit_code == 0 and json.loads(out.output)["setup"]["check"]
 

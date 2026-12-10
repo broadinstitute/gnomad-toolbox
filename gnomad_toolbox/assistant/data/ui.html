@@ -342,6 +342,8 @@
     padding: 12px 14px; white-space: pre-wrap; font-size: var(--t-s); margin: 0 0 16px;
   }
   .error strong { color: var(--fail); }
+  .atscale { max-width: 1100px; margin: 0 0 24px; }
+  .atscale p { max-width: 75ch; }
 
   /* Tables: figures in strict columns. */
   .tablebox { overflow: auto; max-height: 560px; margin-top: 8px; border: 1px solid var(--rule); }
@@ -1782,7 +1784,7 @@ async function ask(kind, payload, codeOnly) {
         return;
       }
       if (!poller) return;
-      step.textContent = p.stopping ? "Spark is cancelling the job." : p.step || "";
+      step.textContent = p.stopping && !p.too_long ? "Spark is cancelling the job." : p.step || "";
       if (!p.job || !p.job.tasks) {
         job.hidden = true;
         shown = 0;
@@ -2360,6 +2362,22 @@ function codeView(code, title, kind) {
     el("div", { class: "codehead" }, el("h3", {}, title), el("div", { class: "codebuttons" }, buttons)),
     el("pre", { class: "code" }, el("code", {}, code.trimEnd())));
 }
+// How to run code too big for this machine on a cluster: the code as a script, the
+// commands, and Hail's docs.
+const AT_SCALE_DOCS = { dataproc: "Hail on Google Cloud (Dataproc)", query_on_batch: "Hail Query-on-Batch",
+  general_advice: "Hail's general advice for the cloud" };
+function atScaleView(a) {
+  const docs = Object.entries(a.docs || {}).filter(([k]) => k in AT_SCALE_DOCS)
+    .map(([k, url]) => el("li", {}, el("a", { href: url, target: "_blank", rel: "noopener" }, AT_SCALE_DOCS[k])));
+  return el("section", { class: "atscale", "aria-label": "Run it on a cluster" },
+    el("h3", {}, "Run it on a cluster"),
+    el("p", {}, a.when), el("p", {}, a.how),
+    codeView(a.script, "Cluster script (the code below, unchanged)", "run"),
+    codeView(a.dataproc.join("\n"), "On Dataproc", "run"),
+    codeView(a.query_on_batch.join("\n"), "Or with Query-on-Batch", "run"),
+    list("Notes", a.notes),
+    docs.length ? el("div", {}, el("h3", {}, "Hail's docs"), el("ul", {}, docs)) : null);
+}
 function sourceView(data) {
   const src = data.source || data;
   const tables = src.tables_read || [];
@@ -2467,6 +2485,7 @@ function renderEntry(e, saved = false) {
       "`gnomad-toolbox ui` restarts. Open the address it printed (it has the new token)." :
       data.error || `Request failed (${status}).`;
     art.append(el("div", { class: "error" }, el("strong", {}, "Failed. "), why));
+    if (data.at_scale) art.append(atScaleView(data.at_scale));
   }
   if (status !== 200) return art;
   const pages = data.ok === false ? [] : browserPages(kind, payload, data).filter(pg => !unfound(kind, data, pg));

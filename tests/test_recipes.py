@@ -2271,6 +2271,7 @@ def test_read_cached_table(tmp_path, monkeypatch) -> None:
     """The cache is written once, by renaming, and a failed write returns the Table."""
     monkeypatch.setenv("GNOMAD_TOOLBOX_CACHE_DIR", str(tmp_path))
     monkeypatch.setattr(hl, "read_table", lambda path: ("read", path))
+    monkeypatch.setattr(load_data, "_local_session", lambda: True)
     made = []
 
     class Written:
@@ -2298,6 +2299,29 @@ def test_read_cached_table(tmp_path, monkeypatch) -> None:
     table = Unwritable()
     assert load_data._read_cached_table("constraint/y.ht", lambda: table) is table
     assert os.listdir(tmp_path / "constraint") == ["x.ht"]
+
+    # On a cluster, Hail's writes would not reach this disk, so nothing is cached.
+    monkeypatch.setattr(load_data, "_local_session", lambda: False)
+    table = Written()
+    assert load_data._read_cached_table("constraint/z.ht", lambda: table) is table
+    assert os.listdir(tmp_path / "constraint") == ["x.ht"]
+
+
+@pytest.mark.parametrize(
+    "master,local", [("local[*]", True), ("local[4]", True), ("yarn", False)]
+)
+def test_local_session(monkeypatch, master, local) -> None:
+    """Only a local Spark session is local; other backends are not."""
+    monkeypatch.setattr(
+        hl, "spark_context", lambda: type("Context", (), {"master": master})()
+    )
+    assert load_data._local_session() is local
+
+    def batch():
+        raise NotImplementedError("ServiceBackend doesn't support spark_context")
+
+    monkeypatch.setattr(hl, "spark_context", batch)
+    assert load_data._local_session() is False
 
 
 @pytest.mark.parametrize(

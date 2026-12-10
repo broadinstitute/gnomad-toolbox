@@ -29,8 +29,12 @@ from gnomad_toolbox.assistant.recipes import (
     region_variants,
     variant_pext,
 )
+from gnomad_toolbox.assistant import runner
 from gnomad_toolbox.assistant.runner import CANCELLED, cancel, progress, run_code
 from gnomad_toolbox.assistant.session import init_hail
+from gnomad_toolbox.at_scale.common_clinvar_pathogenic import common_clinvar_pathogenic
+from gnomad_toolbox.at_scale.knockout_genes import knockout_genes
+from gnomad_toolbox.at_scale.plof_frequency_bins import count_plof_by_freq_bin
 from gnomad_toolbox.filtering.constraint import (
     annotate_an_percent,
     filter_by_constraint,
@@ -66,6 +70,7 @@ from gnomad_toolbox.filtering.vep import (
     filter_by_consequence_category,
     filter_to_high_confidence_loftee,
 )
+from gnomad_toolbox.load_data import get_gnomad_release
 
 pytestmark = pytest.mark.live
 
@@ -411,3 +416,40 @@ def test_pext_functions_live() -> None:
     ht = annotate_pext(ht, "PCSK9")
     levels = ht.aggregate(hl.agg.counter(ht.pext_level))
     assert levels == {"annotation_level": 55, "base_level": 83, None: 43}
+
+
+def test_run_stopped_as_too_long_live(monkeypatch) -> None:
+    """A run estimated to need too long here is stopped with a cluster script."""
+    init_hail()
+    monkeypatch.setattr(runner, "ESTIMATE_AFTER_S", 3.0)
+    monkeypatch.setenv(runner.MAX_MINUTES_VAR, "0.05")
+    code = (
+        "ht = hl.utils.range_table(2_000_000_000, n_partitions=400)\n"
+        "result = ht.aggregate(hl.agg.stats(ht.idx * hl.rand_unif(0, 1)))"
+    )
+    start = time.time()
+    out = run_code(code, use_cache=False)
+    assert not out["ok"] and "cancelled" not in out, out
+    assert out["error"].startswith("Stopped: this code would take about")
+    assert code in out["at_scale"]["script"]
+    assert time.time() - start < 30
+    assert not progress()["running"]
+    assert run_code("result = hl.literal(1)", use_cache=False)["result"] == 1
+
+
+def test_at_scale_scripts_live() -> None:
+    """The cluster scripts' toolbox code runs on a small region (HFE and neighbours)."""
+    init_hail()
+    ht = get_gnomad_release(dataset="variant", data_type="exomes")
+    ht = hl.filter_intervals(
+        ht, [hl.parse_locus_interval("chr6:25500000-27000000", "GRCh38")]
+    )
+    bins = count_plof_by_freq_bin(ht)
+    assert bins["singletons"] == 1541 and bins[">1.0%"] == 4
+    assert count_plof_by_freq_bin(ht, lof_hc=True)["singletons"] == 1177
+    genes = {r.gene_symbol: r for r in knockout_genes(ht).collect()}
+    assert len(genes) == 19
+    assert genes["CARMIL1"].variants == ["chr6-25594413-A-G"]
+    (c282y,) = common_clinvar_pathogenic(ht).collect()
+    assert (c282y.locus.position, c282y.alleles) == (26092913, ["G", "A"])
+    assert c282y.fafmax.faf95_max_gen_anc == "nfe" and c282y.clinvar.gold_stars == 2

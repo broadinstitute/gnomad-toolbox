@@ -173,6 +173,32 @@ def test_run_toolbox_code_refuses_without_hail() -> None:
     assert not out["ok"] and out["error"].startswith("rejected: import of 'os'")
 
 
+def test_run_toolbox_code_for_cluster(monkeypatch) -> None:
+    """for_cluster returns the code as a cluster script without running it."""
+
+    def refuse(*args, **kwargs):
+        raise AssertionError("the code ran")
+
+    monkeypatch.setattr(mcp_server, "run_code", refuse)
+    code = (
+        "from gnomad_toolbox.analysis.general import get_variant_count_by_freq_bin\n"
+        "result = get_variant_count_by_freq_bin(data_type='exomes')\n"
+    )
+    out = mcp_server.run_toolbox_code(code, for_cluster=True)
+    assert out["ok"] and not out["ran"] and out["present_as"].startswith("No result")
+    assert code.strip() in out["at_scale"]["script"]
+    assert out["at_scale"]["docs"]["query_on_batch"].startswith("https://hail.is/")
+    out = mcp_server.run_toolbox_code("import os\nresult = 1", for_cluster=True)
+    assert not out["ok"] and out["error"].startswith("rejected: import of 'os'")
+    # A run stopped as too big is presented the same way.
+    monkeypatch.setattr(
+        mcp_server,
+        "run_code",
+        lambda code, limit: {"ok": False, "error": "Stopped", "at_scale": {}},
+    )
+    assert mcp_server.run_toolbox_code(code)["present_as"].startswith("No result")
+
+
 def test_run_toolbox_code_trims_printed_output(monkeypatch) -> None:
     """The model gets only the end of long printed output."""
     printed = "schema line\n" * 1000

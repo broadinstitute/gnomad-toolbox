@@ -937,15 +937,72 @@ SETUP = {
 }
 
 LOCAL_LIMITS = [
-    "Whole-table scans (genome-wide counts, many genes) read hundreds of GB from the "
-    "bucket and are too slow for a laptop; run them on a cluster.",
+    "Whole-table scans (genome-wide counts, every gene) read 70 to 700 GB from the "
+    "bucket and take hours on a laptop; run them on a cluster (see running_at_scale). "
+    "A run whose Spark job would need more than 20 more minutes is stopped "
+    "(GNOMAD_TOOLBOX_MAX_MINUTES changes this; 0 turns it off).",
     "The joint table has no top-level freq, filters, or vep, so the toolbox's "
     "callstats, consequence-category, and frequency-bin functions need the exome "
     "or genome table.",
-    "Structural, copy-number, and mitochondrial variants, coverage at sites without "
-    "variants (get_gnomad_release('coverage') needs an explicit version), and "
-    "regional missense constraint are not wrapped by the recipes.",
+    "Structural, copy-number, and mitochondrial variants and regional missense "
+    "constraint have no toolbox functions.",
 ]
+
+# How to run code that reads most of a release table, which the runner returns (with
+# the code as a cluster script) for a run too big for this machine.
+RUNNING_AT_SCALE = {
+    "when": (
+        "Code that reads most of a release table (genome-wide counts, every gene, "
+        "whole chromosomes) reads tens to hundreds of GB from the bucket (exomes "
+        "257 GB, genomes 703 GB, joint 349 GB) and takes hours on a laptop. Genes, "
+        "regions, variants, constraint, and pext stay quick here."
+    ),
+    "how": (
+        "The same toolbox code runs on a Hail cluster. The script wraps it: it "
+        "starts the cluster's Hail session with hl.init(), runs the code unchanged, "
+        "and writes `result` under --output (a Table as OUTPUT.tsv.bgz, other "
+        "results as OUTPUT.json) with gnomad_toolbox.at_scale.common.save_result. "
+        "Try it on a small region first."
+    ),
+    "dataproc": [
+        "hailctl dataproc start NAME --region REGION --packages gnomad-toolbox "
+        "--max-idle 30m",
+        "hailctl dataproc submit NAME script.py --region REGION -- --output "
+        "gs://YOUR_BUCKET/result",
+        "hailctl dataproc stop NAME --region REGION",
+    ],
+    "query_on_batch": [
+        "hailctl auth login",
+        "hailctl config set batch/billing_project YOUR_BILLING_PROJECT",
+        "hailctl config set batch/remote_tmpdir gs://YOUR_BUCKET/tmp",
+        "hailctl config set query/backend batch",
+        "python script.py --output gs://YOUR_BUCKET/result",
+    ],
+    "notes": [
+        "Dataproc needs a Google Cloud project with billing; hailctl comes with "
+        "Hail. Query-on-Batch is in beta and needs a Hail Batch account (Broad "
+        "Institute); its driver is this machine, so the toolbox installed here is "
+        "the one used.",
+        "--packages gnomad-toolbox installs the release on PyPI. For functions not "
+        "released yet, install from GitHub (--packages "
+        "git+https://github.com/broadinstitute/gnomad-toolbox@BRANCH) or pass a zip "
+        "of a local gnomad_toolbox directory to submit with --pyfiles.",
+        "The public bucket needs no credentials or requester-pays settings; the "
+        "output needs a bucket you can write to.",
+        "Hail's advice: start with a small cluster (2 workers is the default), run "
+        "on chr22 first and scale up its time to estimate the cost, and stop "
+        "clusters (--max-idle stops a forgotten one).",
+        "Scripts for common whole-table questions are in gnomad_toolbox.at_scale: "
+        "plof_frequency_bins, knockout_genes, and common_clinvar_pathogenic (each "
+        "takes --test, which reads only chr22, and --local).",
+    ],
+    "docs": {
+        "guide": "docs/running_at_scale.md in the gnomad-toolbox repository",
+        "dataproc": "https://hail.is/docs/0.2/cloud/google_cloud.html",
+        "query_on_batch": "https://hail.is/docs/0.2/cloud/query_on_batch.html",
+        "general_advice": "https://hail.is/docs/0.2/cloud/general_advice.html",
+    },
+}
 
 
 def describe_datasets() -> Dict[str, Any]:
@@ -953,7 +1010,8 @@ def describe_datasets() -> Dict[str, Any]:
     Describe what the toolbox loads: versions, data types, setup, and local limits.
 
     :return: Dictionary with toolbox versions (from load_data), release-table facts,
-        genetic ancestry groups, consequence categories, setup, and limits.
+        genetic ancestry groups, consequence categories, setup, limits, and how to
+        run whole-table questions on a cluster.
     """
     return {
         "toolbox_versions": {
@@ -974,5 +1032,6 @@ def describe_datasets() -> Dict[str, Any]:
         "consequence_categories": {**CONSEQUENCE_CATEGORIES, "other": "all others"},
         "setup": SETUP,
         "local_limits": LOCAL_LIMITS,
+        "running_at_scale": RUNNING_AT_SCALE,
         "fields_documented": sorted(FIELD_DOCS),
     }

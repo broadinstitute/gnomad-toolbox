@@ -581,6 +581,20 @@ def _write_json(path: str, data: Dict[str, list]) -> None:
         pass
 
 
+def _local_session() -> bool:
+    """
+    Return whether Hail runs Spark on this machine, so its writes reach this disk.
+
+    :return: True for a local Spark session; False on a cluster (e.g. Dataproc, whose
+        paths without a scheme are on HDFS) or another backend (e.g.
+        Query-on-Batch).
+    """
+    try:
+        return hl.spark_context().master.startswith("local")
+    except NotImplementedError:
+        return False
+
+
 def _read_cached_table(name: str, make: Callable[[], hl.Table]) -> hl.Table:
     """
     Read a Table kept in the local cache, writing it there first if it is missing.
@@ -589,13 +603,16 @@ def _read_cached_table(name: str, make: Callable[[], hl.Table]) -> hl.Table:
     call writes the Table from `make` to `name` under :func:`cache_dir`, and later
     calls read that local copy. The Table is written to a temporary path and then
     renamed, so a write that stops partway is never read. If the cache cannot be
-    written, the Table from `make` is returned instead.
+    written, or Hail does not run on this machine (e.g. on a cluster), the Table from
+    `make` is returned instead.
 
     :param name: Path of the Table under the cache directory, e.g.
         "constraint/4.1.2.genes.ht".
     :param make: Function that returns the Table to keep.
     :return: The cached Table.
     """
+    if not _local_session():
+        return make()
     path = os.path.join(cache_dir(), name)
     done = os.path.join(path, "_SUCCESS")
     if not os.path.exists(done):

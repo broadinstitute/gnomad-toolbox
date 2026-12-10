@@ -9,4 +9,5 @@ Contents
    :maxdepth: 3
 
    API Reference <api_reference/index>
+   Running at Scale <running_at_scale>
    Change Log <https://github.com/broadinstitute/gnomad-toolbox/tags>

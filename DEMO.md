@@ -22,7 +22,7 @@ Nothing has been pushed or published. The earlier browser-API version is kept on
 | Piece | Where | What it does |
 |---|---|---|
 | Recipes | `gnomad_toolbox/assistant/recipes.py` | Render toolbox code, with steps, filters applied/not applied, and caveats, for: a variant lookup; a gene's or region's variants; lists of variants, genes, or regions (with `read_list` for pasted text, TSV/CSV, VCF, and BED); gene constraint, for one gene or a list, and the pLoFs it counts; carrier ages; variant counts by frequency bin; pext for a variant or across a gene or region; read depth and allele number across a gene or region |
-| Code runner | `gnomad_toolbox/assistant/runner.py` | Runs code exactly as shown and returns the result, tables read, and each toolbox function's default filters; caches outputs on disk. Reports the step and the running Spark job's partitions and time left, and cancels the run's Spark jobs on request |
+| Code runner | `gnomad_toolbox/assistant/runner.py` | Runs code exactly as shown and returns the result, tables read, and each toolbox function's default filters; caches outputs on disk. Reports the step and the running Spark job's partitions and time left, and cancels the run's Spark jobs on request. Stops a run whose Spark job would need more than 20 more minutes (`GNOMAD_TOOLBOX_MAX_MINUTES`) and returns its code as a script for a Hail cluster (`at_scale`) |
 | Session | `gnomad_toolbox/assistant/session.py` | One local Hail session reading the public bucket UNAUTHENTICATED |
 | Function catalogue | `gnomad_toolbox/assistant/functions.py` | Signature, docstring, and "applies / does not apply" notes for every public toolbox function |
 | Field docs | `gnomad_toolbox/assistant/fields.py` | `explain_field` and `describe_datasets` (versions taken from `load_data`) |
@@ -31,9 +31,10 @@ Nothing has been pushed or published. The earlier browser-API version is kept on
 | Web page | `gnomad_toolbox/assistant/web.py`, `data/ui.html`; `docker/open-ui.sh` | `gnomad-toolbox ui` serves a local page (standard library only) with a form for each recipe (grouped in Variants, Frequency, Constraint, pext, and Coverage menus), a box for your own code, and every notebook example ready to run (`assistant/examples.py`). Each answer shows a table, the code, the steps, the filters applied and not applied, caveats, and the tables read, with links that show the gnomAD browser in a panel docked at the bottom of the page. A History panel keeps each question and its code in the browser (`localStorage`), with "Download .py". Loopback only, a random token in the URL and on every API call, local `Host` only (no DNS rebinding), JSON only, and a per-page script nonce in the CSP. `docker/open-ui.sh` starts it in the image and opens the browser |
 | Setup checks | `gnomad_toolbox/assistant/environment.py`, `doctor.py` | Find the Java Spark will start and its version, and the Java each connector jar needs (from its class files). `init_hail` runs them first, so a missing Java fails with the fix instead of `JAVA_GATEWAY_EXITED`. `gnomad-toolbox doctor` adds the bucket, the cache, `spark-defaults.conf`, and an optional live read |
 | Container image | `Dockerfile`, `docker/` | Java 11, Hail 0.2.135, gcs-connector 3.1.24 (checksum-checked), anonymous reads, non-root user; all 141 Python dependencies pinned to the versions the tests ran with (`docker/lock.py`); `mcp` runs the server, anything else is a CLI command. Builds with Podman, Colima, Apple's `container`, or Docker (no BuildKit-only syntax), for the host CPU. Built here with Podman 6.2.1 (linux/arm64); `doctor --live` passes in the container |
-| MCP server | `gnomad-toolbox-mcp` | 9 tools: `lookup_variant`, `gene_variants`, `region_variants`, `gene_constraint`, `run_toolbox_code`, `list_toolbox_functions`, `list_table_columns`, `explain_field`, `describe_datasets`. Its instructions require the code and filters in every answer and list the core Hail pitfalls |
+| MCP server | `gnomad-toolbox-mcp` | 9 tools: `lookup_variant`, `gene_variants`, `region_variants`, `gene_constraint`, `run_toolbox_code`, `list_toolbox_functions`, `list_table_columns`, `explain_field`, `describe_datasets`. `run_toolbox_code(for_cluster=True)` returns the code as a cluster script without running it. Its instructions require the code and filters in every answer and list the core Hail pitfalls |
 | Skill | `.claude/skills/gnomad-data/SKILL.md` | Tool choice, required answer format, dataset table, 16 pitfalls, and a cheat-sheet of each function's default filters |
 | New toolbox functions | `filtering/constraint.py`, `filtering/frequency.py`, `filtering/variant.py`, `filtering/vep.py` | `get_gene_constraint` (MANE Select/canonical Ensembl rows; one gene or a list) and `filter_by_max_af`; for lists, `get_variants`, `filter_by_gene_symbols` (adds `gene_symbols`, the listed genes each variant is in), `filter_by_regions` (both ends included; adds `regions`), and a list for `filter_to_high_confidence_loftee` and `get_gene_intervals` |
+| Cluster scripts | `gnomad_toolbox/at_scale/`, `docs/running_at_scale.md` | Scripts for whole-table questions (`plof_frequency_bins`, `knockout_genes`, `common_clinvar_pathogenic`) with `--test` (chr22) and `--local`; `common.save_result` writes any `result`. The docs page covers when a question needs a cluster (table sizes), Dataproc with `hailctl`, Query-on-Batch, and Hail's general advice |
 | Evals | `evals/` | 15 lookup questions (answers re-derived with the toolbox), 14 Hail code-writing tasks, and 17 held-out Hail tasks |
 
 ## Setup (what this machine needed)
@@ -660,13 +661,45 @@ main and are not fixed here unless noted.
       flag, so that table gives no gene the browser's `low_max_pext` warning. The
       toolbox therefore does not read it.
 
+20. **Running at scale (step 4).** Whole-table questions now end in a cluster
+    script instead of a run that never finishes.
+    - The runner stops a run once its Spark job, half a minute in, is estimated to
+      need more than 20 more minutes. Counting every exome pLoF by frequency bin was
+      stopped after 36 s: 32 of 9,588 partitions read, about 155 minutes left. The
+      run's answer is the same code in a script that starts the cluster's session
+      (`hl.init()`) and writes `result` with `save_result`, plus the Dataproc and
+      Query-on-Batch commands and Hail's docs. Runs waiting for the session are not
+      stopped. A partition count would have been the wrong test: the pext base-level
+      table also has 4,663 partitions but is 0.4 GB and reads whole in seconds.
+    - `gnomad-toolbox run FILE --cluster-script` and `run_toolbox_code(for_cluster=True)`
+      give the script without running anything; the web page shows it under the
+      error, with the commands and links.
+    - The three scripts in `gnomad_toolbox/at_scale/` were checked locally on
+      chr6:25.5-27 Mb of exomes and genomes: the only common P/LP variant is HFE
+      C282Y (fafmax 7.1% nfe in exomes, ClinVar 2 stars), and 19 genes have a
+      homozygous HC pLoF in exomes. `knockout_genes --test --local` read chr22 of the
+      exome table in 313 s on this 10-core laptop (151 genes), so the whole table
+      would take hours.
+    - `hailctl dataproc start/submit/stop` were checked with `--dry-run` and a no-op
+      `gcloud` only: `--packages gnomad-toolbox` lands in the cluster's pip install
+      list. No cluster was started (no shared GCP), so installing the toolbox on
+      Dataproc and Query-on-Batch is untested.
+    - Fixed: the constraint functions' local cache wrote a Hail table to a path
+      without a scheme, which on Dataproc is HDFS, not the driver's disk. The cache is
+      now used only with a local Spark session.
+    - The docs build (`sphinx -W`, with `docs/requirements.docs.txt` in a scratch
+      directory) passes with the new page, which includes `knockout_genes`' code from
+      the source file.
+
 ## Known limitations
 
 - **Speed.** Each MCP server or CLI process starts its own JVM (about 10 s). A variant
   takes 10-20 s per table, a gene list about 40 s, and constraint about 10 s. Identical
   runs are cached on disk.
 - **Scope.** Whole-table scans (e.g. every PASS variant genome-wide) are too slow on a
-  laptop. The tools say so and give the code to run on a cluster.
+  laptop. The tools stop them about 35 s in and give the code as a cluster script
+  (finding 20); the stop relies on the running Spark job's rate, so code that runs
+  many short jobs in a row is not stopped.
 - **Recipes** cover eleven question types on the web page, but the MCP server
   exposes only four of them as tools (variants, genes, regions, constraint);
   everything else goes through `run_toolbox_code`, whose answers depend on the model
