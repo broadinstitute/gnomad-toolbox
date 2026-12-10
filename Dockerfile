@@ -29,7 +29,8 @@ ENV JAVA_HOME=/opt/java/openjdk \
     PIP_NO_CACHE_DIR=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1 \
     PYTHONDONTWRITEBYTECODE=1 \
-    GNOMAD_TOOLBOX_CACHE_DIR=/cache
+    GNOMAD_TOOLBOX_CACHE_DIR=/cache \
+    MPLCONFIGDIR=/cache/matplotlib
 
 WORKDIR /src
 # The versions the tests ran with (docker/lock.py writes constraints.txt).

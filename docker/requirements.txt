@@ -5,4 +5,5 @@ hail==0.2.135
 pyspark==3.5.10
 gnomad==0.9.1
 click==8.1.7
+matplotlib==3.11.2
 mcp==2.3.0

@@ -223,6 +223,7 @@ def _variant(payload: Dict[str, Any]) -> Dict[str, Any]:
             data_types=_data_types(payload, DATA_TYPES),
             ancestry=_flag(payload, "ancestry"),
             transcripts=_flag(payload, "transcripts"),
+            plot=_flag(payload, "plot"),
         ),
         payload,
     )
@@ -250,6 +251,7 @@ def _gene(payload: Dict[str, Any]) -> Dict[str, Any]:
             columns=_columns(payload),
             group_by=_group_by(payload),
             aggregates=_aggregates(payload),
+            plot=_flag(payload, "plot"),
         ),
         payload,
     )
@@ -264,7 +266,9 @@ def _constraint(payload: Dict[str, Any]) -> Dict[str, Any]:
     """
     return _recipe_response(
         lambda: gene_constraint(
-            str(payload.get("gene", "")), columns=_columns(payload)
+            str(payload.get("gene", "")),
+            columns=_columns(payload),
+            plot=_flag(payload, "plot"),
         ),
         payload,
     )
@@ -523,7 +527,9 @@ def _coverage(payload: Dict[str, Any]) -> Dict[str, Any]:
     """
     return _recipe_response(
         lambda: region_coverage(
-            str(payload.get("where", "")), data_type=_data_type(payload)
+            str(payload.get("where", "")),
+            data_type=_data_type(payload),
+            plot=_flag(payload, "plot"),
         ),
         payload,
     )
@@ -786,7 +792,8 @@ def make_handler(token: str, page: str, bind_host: str = "") -> type:
             self.send_header(
                 "Content-Security-Policy",
                 f"default-src 'none'; script-src 'nonce-{nonce}'; style-src "
-                f"'unsafe-inline'; connect-src 'self'; frame-src {BROWSER_URL}; "
+                f"'unsafe-inline'; connect-src 'self'; img-src data:; "
+                f"frame-src {BROWSER_URL}; "
                 "frame-ancestors 'none'",
             )
             self.end_headers()

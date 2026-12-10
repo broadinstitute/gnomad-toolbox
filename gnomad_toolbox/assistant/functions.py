@@ -19,6 +19,7 @@ import gnomad_toolbox.filtering.pext as filtering_pext
 import gnomad_toolbox.filtering.variant as filtering_variant
 import gnomad_toolbox.filtering.vep as filtering_vep
 import gnomad_toolbox.load_data as load_data
+import gnomad_toolbox.plotting as plotting
 
 MODULES: List[ModuleType] = [
     load_data,
@@ -29,6 +30,7 @@ MODULES: List[ModuleType] = [
     filtering_coverage,
     filtering_pext,
     analysis_general,
+    plotting,
 ]
 
 NO_PASS = "No PASS filter: variants failing QC (non-empty filters) are kept."
@@ -490,6 +492,65 @@ FUNCTION_NOTES: Dict[str, Dict[str, Any]] = {
             "on a laptop for a whole release Table: run that on a cluster (see "
             "running_at_scale in describe_datasets).",
         ],
+    },
+    "plot_frequencies_by_group": {
+        "does": (
+            "Draws a variant's adj AF in each genetic ancestry group (log scale), "
+            "one row per group, from get_frequencies_by_group's Table for one "
+            "variant, or a dict of up to three (e.g. exomes, genomes, joint); "
+            "returns a matplotlib Figure. Assign it to `figure`."
+        ),
+        "applies": ["XX and XY rows (by_sex) are left out."],
+        "does_not_apply": [
+            "Plots the Table as given: no PASS or other filter of its own.",
+        ],
+    },
+    "plot_gene_constraint": {
+        "does": (
+            "Draws each transcript's synonymous, missense, and pLoF o/e with 95% "
+            "CIs and LOEUF, from get_gene_constraint's Table (up to 40 "
+            "transcripts); returns a matplotlib Figure. Assign it to `figure`."
+        ),
+        "applies": [],
+        "does_not_apply": [
+            "Flagged transcripts are drawn too (their flags are named).",
+        ],
+    },
+    "plot_variants": {
+        "does": (
+            "Draws a gene's or region's variants by position and adj AF (log "
+            "scale), coloured by consequence category; with gene=, introns are "
+            "shortened and the exons drawn below. Reads only the position, AF, and "
+            "consequence of each row (up to 100,000); returns a matplotlib Figure. "
+            "Assign it to `figure`."
+        ),
+        "applies": [
+            "Variants with AF 0 are counted in a note, not drawn.",
+            "With gene=, the category is the most severe consequence in the "
+            "gene's transcripts (as on the browser gene page).",
+        ],
+        "does_not_apply": [
+            "Plots the Table as given: no PASS or frequency filter of its own.",
+        ],
+    },
+    "plot_coverage": {
+        "does": (
+            "Draws a coverage metric (default mean depth) along a gene's or "
+            "region's bases from a coverage Table narrowed to them, shading bases "
+            "below a cutoff (default 20); with gene=, introns are shortened and "
+            "the exons drawn below. Returns a matplotlib Figure. Assign it to "
+            "`figure`."
+        ),
+        "applies": ["Bases without a coverage row are gaps, counted in a note."],
+        "does_not_apply": ["No sample or genotype filter (all samples' reads)."],
+    },
+    "figure_bytes": {
+        "does": (
+            "Renders a figure to PNG, SVG, or PDF bytes in memory (the runner "
+            "does this itself for `figure`)."
+        ),
+        "applies": [],
+        "does_not_apply": [],
     },
 }
 

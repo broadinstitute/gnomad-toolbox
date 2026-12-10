@@ -269,6 +269,23 @@ def test_run_and_recipe_options(monkeypatch) -> None:
 
 
 @pytest.mark.parametrize(
+    "path,payload,call",
+    [
+        ("/api/variant", {"variant": "1-55051215-G-GA"}, "plot_frequencies_by_group("),
+        ("/api/gene", {"gene": "PCSK9", "plof": True}, "plot_variants(ht, gene="),
+        ("/api/constraint", {"gene": "PCSK9"}, "plot_gene_constraint(ht)"),
+        ("/api/coverage", {"where": "PCSK9"}, "plot_coverage(ht, gene="),
+    ],
+)
+def test_plot_checkbox_adds_the_figure(no_hail, path, payload, call) -> None:
+    """The plot checkbox adds the plot call to the code; unchecked, there is none."""
+    status, data = web.handle_api(path, {**payload, "plot": True, "code_only": True})
+    assert status == 200 and f"figure = {call}" in data["code"]
+    status, data = web.handle_api(path, {**payload, "code_only": True})
+    assert status == 200 and "figure" not in data["code"]
+
+
+@pytest.mark.parametrize(
     "code,paths",
     [
         (
@@ -369,6 +386,9 @@ def test_page_has_token_and_nonce(server) -> None:
     assert 'id="hist-list"' in html and "localStorage" in html
     assert 'const BROWSER = "https://gnomad.broadinstitute.org";' in html
     assert "frame-ancestors 'none'" in csp
+    # Figures are shown as data: images; nothing else may load images.
+    assert "img-src data:;" in csp
+    assert 'name="plot"' in html and "function figureView(" in html
     assert res.getheader("Cache-Control") == "no-store"
     second = request(server, "GET", f"/?token={TOKEN}")[1]
     assert second.getheader("Content-Security-Policy") != csp

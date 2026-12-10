@@ -6,17 +6,19 @@ GCS connector (``gnomad-toolbox doctor`` checks them), or the container image
 (``podman run -i --rm gnomad-toolbox mcp``). Every data tool runs gnomad-toolbox
 functions on the public gnomAD release Hail Tables in a local Hail session (started
 on the first data call) and returns the answer with the exact code that ran, what
-each step does, the filters applied and not applied, and the tables read. Run with
+each step does, the filters applied and not applied, and the tables read. A tool
+asked for a plot also returns the figure as a PNG image. Run with
 ``gnomad-toolbox-mcp``.
 """
 
 import inspect
+import json
 from dataclasses import asdict
 from typing import Any, Callable, Dict, List, Literal, Optional, Union
 
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
-from mcp.types import ToolAnnotations
+from mcp.types import CallToolResult, ImageContent, TextContent, ToolAnnotations
 
 from gnomad_toolbox.assistant import fields, functions, recipes
 from gnomad_toolbox.assistant.columns import describe_columns
@@ -56,7 +58,9 @@ How to answer:
   fields, or aggregate a field over each group or over all the variants (e.g.
   "sum:freq[adj].AF" for a cumulative AF, "mean:in_silico_predictors.cadd.phred"),
   find the column IDs with list_table_columns and pass them as columns, group_by,
-  or aggregates.
+  or aggregates. lookup_variant, gene_variants, and gene_constraint take plot=True
+  for a figure (AF by genetic ancestry group; the gene's variants along its exons;
+  the o/e ratios with their CIs), returned as an image after the JSON.
 - Otherwise write toolbox code and run it with run_toolbox_code. Call
   list_toolbox_functions for exact signatures and default filters, and explain_field
   for every field the code reads. The code must assign `result`. Toolbox functions
@@ -73,11 +77,15 @@ How to answer:
   cutoffs), and summarize_gene_list_constraint (a gene list's pooled obs/exp and
   LOEUF, and its LOEUF compared with other genes); for expression (pext):
   get_pext_regions (a gene's pext regions, as on the browser), get_pext_for_variants,
-  and annotate_pext (add pext to a variant table).
+  and annotate_pext (add pext to a variant table). For a figure, assign one from
+  gnomad_toolbox.plotting to `figure` (plot_frequencies_by_group,
+  plot_gene_constraint, plot_variants, plot_coverage for read depth along a gene or
+  region); it is returned as an image.
 - Every answer must contain: the answer with its data type (exomes, genomes, or
   joint) and gnomAD version; the exact `code` from the tool result in a ```python
   block, unchanged; what each step does; the filters applied and the filters NOT
-  applied (e.g. no PASS filter); and relevant caveats. {PRESENT}
+  applied (e.g. no PASS filter); and relevant caveats. {PRESENT} Describe a
+  returned figure in words: the user may not see the image.
 - Never quote gnomAD numbers from memory. If a tool fails, show the code and the
   error instead of guessing.
 - Versions: exomes and genomes v4.1.1, joint (exome + genome) v4.1, constraint
@@ -163,6 +171,28 @@ def tool(annotations: ToolAnnotations) -> Callable[[Callable], Callable]:
     return register
 
 
+def with_figure(out: Dict[str, Any]) -> Union[Dict[str, Any], CallToolResult]:
+    """
+    Return a tool's output, with its figure as an image if it drew one.
+
+    :param out: Tool output; 'figure' (format and base64 data) if the code drew one.
+    :return: The output unchanged without a figure. With one, a result whose content
+        is the output as JSON (the figure's data replaced by a note) followed by the
+        PNG image, and whose structured content is that output.
+    """
+    figure = out.pop("figure", None)
+    if not figure:
+        return out
+    out = {**out, "figure": {"format": "png", "shown": "as the image after this JSON"}}
+    return CallToolResult(
+        content=[
+            TextContent(type="text", text=json.dumps(out, indent=2, default=str)),
+            ImageContent(type="image", data=figure["data"], mime_type="image/png"),
+        ],
+        structured_content={"result": out},
+    )
+
+
 def _respond(build: Callable[[], recipes.Recipe], code_only: bool, limit: int):
     """
     Build a recipe and run it, or return only its code and explanation.
@@ -170,14 +200,31 @@ def _respond(build: Callable[[], recipes.Recipe], code_only: bool, limit: int):
     :param build: Function returning the recipe; ValueError means bad input.
     :param code_only: Return the code without running it.
     :param limit: Maximum rows returned per Table.
-    :return: Answer dictionary.
+    :return: Answer dictionary, or a result with it and the figure (see
+        :func:`with_figure`).
     """
     try:
         recipe = build()
     except ValueError as e:
         raise ToolError(str(e)) from e
     out = asdict(recipe) if code_only else recipes.answer(recipe, limit=limit)
-    return {**out, "present_as": PRESENT}
+    return with_figure({**out, "present_as": PRESENT})
+
+
+def _plot(plot: bool, item: Union[str, List[str]]) -> Dict[str, bool]:
+    """
+    Return the plot argument of a single-item recipe.
+
+    :param plot: Whether a figure was asked for.
+    :param item: The variant, gene, or region; a list cannot be plotted.
+    :return: {"plot": True} if a figure was asked for, else {}.
+    :raises ToolError: If a figure was asked for with a list.
+    """
+    if not plot:
+        return {}
+    if not isinstance(item, str):
+        raise ToolError("plot draws one variant or gene; give one, not a list.")
+    return {"plot": True}
 
 
 @tool(READ_ONLY)
@@ -186,6 +233,7 @@ def lookup_variant(
     data_types: Optional[List[DataType]] = None,
     ancestry: bool = False,
     transcripts: bool = False,
+    plot: bool = False,
     code_only: bool = False,
 ) -> Dict[str, Any]:
     """
@@ -208,9 +256,13 @@ def lookup_variant(
         group (afr, ami, amr, asj, eas, fin, mid, nfe, remaining, sas).
     :param transcripts: Also return VEP 105 consequences per transcript with LOFTEE
         (lof, lof_filter, lof_flags), MANE Select, canonical, and HGVS.
+    :param plot: Also draw the adj AF in each genetic ancestry group, one marker per
+        data type (plot_frequencies_by_group), returned as a PNG image. One variant
+        only.
     :param code_only: Return the code and explanation without running it.
     :return: Dict with answer, code, steps, filters_applied, filters_not_applied,
-        caveats, source (tables read, versions), and toolbox_functions.
+        caveats, source (tables read, versions), and toolbox_functions; with plot,
+        followed by the figure.
     """
     return _respond(
         lambda: (
@@ -222,6 +274,7 @@ def lookup_variant(
             data_types=data_types or recipes.DATA_TYPES,
             ancestry=ancestry,
             transcripts=transcripts,
+            **_plot(plot, variant),
         ),
         code_only,
         50,
@@ -241,6 +294,7 @@ def gene_variants(
     group_by: Optional[Union[str, List[str]]] = None,
     aggregates: Optional[List[str]] = None,
     limit: int = 50,
+    plot: bool = False,
     code_only: bool = False,
 ) -> Dict[str, Any]:
     """
@@ -285,9 +339,12 @@ def gene_variants(
         column, e.g. "counts:vep.most_severe_consequence" (each column's "aggregate"
         in list_table_columns). Not with columns.
     :param limit: Maximum rows returned (default 50); n_rows is always the total.
+    :param plot: Also draw every kept variant's adj AF along the gene's exons
+        (introns shortened), coloured by consequence (plot_variants), returned as a
+        PNG image. One gene only.
     :param code_only: Return the code and explanation without running it.
     :return: Dict with answer, code, steps, filters_applied, filters_not_applied,
-        caveats, source, and toolbox_functions.
+        caveats, source, and toolbox_functions; with plot, followed by the figure.
     """
     chosen = set(categories or [])
     return _respond(
@@ -309,6 +366,7 @@ def gene_variants(
             columns=columns,
             group_by=group_by,
             aggregates=aggregates,
+            **_plot(plot, gene),
         ),
         code_only,
         limit,
@@ -399,6 +457,7 @@ def region_variants(
 def gene_constraint(
     gene: Union[str, List[str]],
     columns: Optional[List[str]] = None,
+    plot: bool = False,
     code_only: bool = False,
 ) -> Dict[str, Any]:
     """
@@ -414,16 +473,18 @@ def gene_constraint(
     :param columns: Column IDs to show instead of the defaults, from
         list_table_columns("constraint"), e.g. ["lof.oe_ci.upper",
         "lof_hc_lc.oe_ci.upper", "mis.oe_ci.upper"].
+    :param plot: Also draw the synonymous, missense, and pLoF o/e with their 95% CIs
+        and LOEUF (plot_gene_constraint), returned as a PNG image. One gene only.
     :param code_only: Return the code and explanation without running it.
     :return: Dict with answer, code, steps, filters_applied, filters_not_applied,
-        caveats, source, and toolbox_functions.
+        caveats, source, and toolbox_functions; with plot, followed by the figure.
     """
     return _respond(
         lambda: (
             recipes.gene_constraint
             if isinstance(gene, str)
             else recipes.gene_list_constraint
-        )(gene, columns=columns),
+        )(gene, columns=columns, **_plot(plot, gene)),
         code_only,
         50,
     )
@@ -439,7 +500,9 @@ def run_toolbox_code(
     Use when no recipe fits (e.g. other fields, ancestry-specific filters, age
     histograms, pext, counts by frequency bin on a filtered table). The code runs
     exactly as given and must assign `result`: a Hail Table (returns n_rows and the
-    first `limit` rows), a Hail expression (evaluated), or a dict of these. Imports
+    first `limit` rows), a Hail expression (evaluated), or a dict of these. Code may
+    also assign a figure from gnomad_toolbox.plotting to `figure` (e.g.
+    `figure = plot_coverage(ht, gene="PCSK9")`); it is returned as a PNG image. Imports
     are limited to hail, gnomad_toolbox, gnomad, math, collections, and typing, and
     a check refuses writes, exports, and hl.init/hl.stop. That check catches
     mistakes but is not a sandbox: the code runs as the user, on their computer, so
@@ -462,7 +525,8 @@ def run_toolbox_code(
         Default is False.
     :return: Dict with ok, code, result or error, toolbox_functions (with applies and
         does_not_apply), tables_read, runtime_s, and cache; at_scale with
-        for_cluster, or when the run was stopped as too big for this machine.
+        for_cluster, or when the run was stopped as too big for this machine; followed
+        by the figure if the code assigned one.
     """
     if for_cluster:
         try:
@@ -479,7 +543,9 @@ def run_toolbox_code(
     out = run_code(code, limit=limit)
     if "stdout" in out:
         out["stdout"] = out["stdout"][-MAX_STDOUT:]
-    return {**out, "present_as": PRESENT_AT_SCALE if "at_scale" in out else PRESENT}
+    return with_figure(
+        {**out, "present_as": PRESENT_AT_SCALE if "at_scale" in out else PRESENT}
+    )
 
 
 @tool(OFFLINE)

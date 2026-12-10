@@ -669,6 +669,29 @@ def _output(
     return _Part(code=code, steps=[step]), caveats, shape
 
 
+def _variants_plot(gene: str, title: str) -> _Part:
+    """
+    Render the figure of a gene's kept variants.
+
+    :param gene: Gene symbol, already validated.
+    :param title: Title of the figure (no quotes or backslashes).
+    :return: Part.
+    """
+    return _Part(
+        code=_call(
+            "figure", "plot_variants", ["ht", f'gene="{gene}"', f'title="{title}"']
+        ),
+        steps=[
+            f"plot_variants(ht, gene={gene!r}) reads each kept variant's position, "
+            f"adj AF, and consequence category (the most severe in {gene}'s "
+            f"transcripts) and draws them along {gene}'s exons, introns shortened, "
+            "AF on a log scale (the figure). Variants with AF 0 are counted in a "
+            "note, not drawn."
+        ],
+        functions=["plot_variants"],
+    )
+
+
 def _check_max_af(max_af: Optional[float]) -> Optional[float]:
     """
     Validate a maximum allele frequency.
@@ -918,6 +941,7 @@ def lookup_variant(
     data_types: Sequence[str] = DATA_TYPES,
     ancestry: bool = False,
     transcripts: bool = False,
+    plot: bool = False,
 ) -> Recipe:
     """
     Build the toolbox code for a single-variant lookup.
@@ -926,34 +950,44 @@ def lookup_variant(
     :param data_types: Any of "exomes", "genomes", "joint". Default is all three.
     :param ancestry: Whether to add frequencies by genetic ancestry group.
     :param transcripts: Whether to add per-transcript VEP and LOFTEE annotations.
+    :param plot: Whether to add a figure of the AF in each genetic ancestry group
+        (plot_frequencies_by_group).
     :return: Recipe.
     """
     variant_id = normalize_variant(variant)
     data_types = [d for d in DATA_TYPES if d in set(data_types)]
     if not data_types:
         raise ValueError(f"data_types must include one of {DATA_TYPES}")
-    lines = ["import hail as hl"]
+    functions = ["get_single_variant"]
     if ancestry and data_types != ["joint"]:
-        lines.append(
-            "from gnomad_toolbox.filtering.frequency import get_ancestry_callstats"
-        )
-    lines += [
-        "from gnomad_toolbox.filtering.variant import get_single_variant",
-        "",
-        f'variant = "{variant_id}"',
-        "",
-    ]
+        functions.append("get_ancestry_callstats")
+    if plot:
+        functions += ["get_frequencies_by_group", "plot_frequencies_by_group"]
+    lines = _imports(functions, hail=True) + ["", f'variant = "{variant_id}"', ""]
     # VEP is the same in exomes and genomes, so transcripts are shown once.
     vep_from = next((d for d in data_types if d != "joint"), None)
     steps = []
     outputs = []
     for dt in data_types:
         block = _variant_block(dt, ancestry, transcripts and dt == vep_from)
-        lines += block["code"] + [""]
+        lines += block["code"]
+        if plot:
+            lines += _call(f"{dt}_groups", "get_frequencies_by_group", ["ht=ht"])
+        lines += [""]
         steps += block["steps"]
         outputs.append(dt)
         if ancestry:
             outputs.append(f"{dt}_by_ancestry")
+    if plot:
+        groups = ", ".join(f'"{dt}": {dt}_groups' for dt in data_types)
+        lines += _call("figure", "plot_frequencies_by_group", [f"{{{groups}}}"])
+        lines += [""]
+        steps.append(
+            "get_frequencies_by_group(ht=ht) turns each data type's row into one row "
+            "per genetic ancestry group (adj AC, AN, AF), and "
+            "plot_frequencies_by_group draws each group's AF on a log scale, one "
+            "marker per data type (the figure)."
+        )
     # Always keyed by data type, so the answer has the same shape for any selection.
     if len(outputs) == 1:
         lines.append(f'result = {{"{outputs[0]}": {outputs[0]}}}')
@@ -966,6 +1000,7 @@ def lookup_variant(
             "data_types": data_types,
             "ancestry": ancestry,
             "transcripts": transcripts,
+            "plot": plot,
         },
         code="\n".join(lines) + "\n",
         steps=steps,
@@ -1042,6 +1077,7 @@ def gene_variants(
     columns: Optional[Sequence[str]] = None,
     group_by: Optional[Union[str, Sequence[str]]] = None,
     aggregates: Optional[Sequence[str]] = None,
+    plot: bool = False,
 ) -> Recipe:
     """
     Build the toolbox code that lists a gene's variants with optional filters.
@@ -1064,6 +1100,8 @@ def gene_variants(
     :param aggregates: Aggregations of each group, or of all the variants without
         group_by, each "NAME:COLUMN", e.g. ["sum:freq[adj].AF",
         "mean:in_silico_predictors.cadd.phred"]; not with columns.
+    :param plot: Whether to add a figure of the kept variants along the gene
+        (plot_variants).
     :return: Recipe.
     """
     gene = check_gene(gene)
@@ -1103,6 +1141,11 @@ def gene_variants(
             _consequence_filter(chosen, pass_only, data_type, f'"{gene}"', gene),
             loftee,
             _max_af_filter(max_af, data_type),
+            (
+                _variants_plot(gene, f"{gene} ({data_type} v{version})")
+                if plot
+                else _Part()
+            ),
         ]
     )
     out, out_caveats, shape = _output(
@@ -1124,6 +1167,7 @@ def gene_variants(
             "max_af": max_af,
             "pass_only": pass_only,
             "data_type": data_type,
+            "plot": plot,
             **shape,
         },
         code="\n".join(lines) + "\n",
@@ -1227,7 +1271,9 @@ def region_variants(
     )
 
 
-def gene_constraint(gene: str, columns: Optional[Sequence[str]] = None) -> Recipe:
+def gene_constraint(
+    gene: str, columns: Optional[Sequence[str]] = None, plot: bool = False
+) -> Recipe:
     """
     Build the toolbox code for a gene's constraint metrics.
 
@@ -1236,25 +1282,38 @@ def gene_constraint(gene: str, columns: Optional[Sequence[str]] = None) -> Recip
         columns.describe_columns), e.g. ["lof.oe_ci.upper", "mis.z_score"]. Default:
         LOEUF and its percentile, pLI, pLoF and missense obs/exp/oe, missense and
         synonymous Z, synonymous oe, and constraint_flags.
+    :param plot: Whether to add a figure of the o/e ratios and their CIs
+        (plot_gene_constraint).
     :return: Recipe.
     """
     gene = check_gene(gene)
     version = release_version("exomes")
     constraint = VARIANT_DATA[version]["dataset_versions"]["constraint"]
     out, _, _ = _output("constraint", columns, None)
+    functions = ["get_gene_constraint"] + (["plot_gene_constraint"] if plot else [])
     code = "\n".join(
         [
-            "from gnomad_toolbox.filtering.constraint import get_gene_constraint",
+            *_imports(functions),
             "",
             *_call("ht", "get_gene_constraint", [f'"{gene}"', f'version="{version}"']),
+            *(["figure = plot_gene_constraint(ht)"] if plot else []),
             *out.code,
         ]
+    )
+    plot_steps = (
+        [
+            "plot_gene_constraint(ht) draws the synonymous, missense, and pLoF "
+            "obs/exp with their 95% CIs, and LOEUF (the figure)."
+        ]
+        if plot
+        else []
     )
     return Recipe(
         name="gene_constraint",
         query={
             "gene": gene,
             "columns": check_columns("constraint", columns) if columns else None,
+            "plot": plot,
         },
         code=code + "\n",
         steps=[
@@ -1265,6 +1324,7 @@ def gene_constraint(gene: str, columns: Optional[Sequence[str]] = None) -> Recip
             "LOEUF is lof.oe_ci.upper (lower = more constrained; < 0.45 if a cutoff "
             "is needed), pLI is lof.pLI, missense Z is mis.z_score, and obs/exp/oe "
             "are the observed and expected counts and their ratio.",
+            *plot_steps,
             *out.steps,
         ],
         filters_applied=[
@@ -2080,12 +2140,16 @@ def _bases_text(kind: str) -> str:
     )
 
 
-def region_coverage(where: str, data_type: str = "exomes") -> Recipe:
+def region_coverage(
+    where: str, data_type: str = "exomes", plot: bool = False
+) -> Recipe:
     """
     Build the toolbox code for read depth across a gene or region.
 
     :param where: Gene symbol or GRCh38 region.
     :param data_type: "exomes" or "genomes".
+    :param plot: Whether to add a figure of the mean depth along the bases
+        (plot_coverage).
     :return: Recipe.
     """
     data_type = _check_data_type(data_type, ("exomes", "genomes"))
@@ -2093,8 +2157,15 @@ def region_coverage(where: str, data_type: str = "exomes") -> Recipe:
     version = VARIANT_DATA[variant_version]["dataset_versions"]["coverage"][data_type]
     kind, value = gene_or_region(where)
     locate = _locate(where, ["ht=ht"], "bases", "")
+    figure_args = ["ht"] + ([f'gene="{value}"'] if kind == "gene" else [])
+    figure_args.append(f'title="{value} ({data_type} coverage v{version})"')
     lines = [
-        *_imports(["get_gnomad_release"] + locate.functions, hail=True),
+        *_imports(
+            ["get_gnomad_release"]
+            + locate.functions
+            + (["plot_coverage"] if plot else []),
+            hail=True,
+        ),
         "",
         *_call(
             "ht",
@@ -2103,6 +2174,7 @@ def region_coverage(where: str, data_type: str = "exomes") -> Recipe:
         ),
         *locate.code,
         *PERSIST,
+        *(_call("figure", "plot_coverage", figure_args) if plot else []),
         "summary = ht.aggregate(",
         "    hl.struct(",
         *_requested_bases(kind, value),
@@ -2118,7 +2190,7 @@ def region_coverage(where: str, data_type: str = "exomes") -> Recipe:
     ]
     return Recipe(
         name="region_coverage",
-        query={kind: value, "data_type": data_type},
+        query={kind: value, "data_type": data_type, "plot": plot},
         code="\n".join(lines) + "\n",
         steps=[
             f"get_gnomad_release(dataset='coverage', data_type={data_type!r}, "
@@ -2135,6 +2207,19 @@ def region_coverage(where: str, data_type: str = "exomes") -> Recipe:
             "mean_fraction_over_N the mean of over_N (the average fraction of "
             f"samples with at least N reads). {_bases_text(kind)} bases lists each "
             "base.",
+            *(
+                [
+                    "plot_coverage draws the mean depth at each base"
+                    + (
+                        f" along {value}'s exons, introns shortened,"
+                        if kind == "gene"
+                        else ","
+                    )
+                    + " shading bases below 20 reads (the figure)."
+                ]
+                if plot
+                else []
+            ),
         ],
         filters_applied=locate.applied,
         filters_not_applied=["No sample or genotype filter (all samples' reads)."],
@@ -3185,7 +3270,9 @@ def summarize(recipe: Recipe, result: Any) -> Optional[Dict[str, Any]]:
         return None
 
 
-def answer(recipe: Recipe, limit: int = 50, use_cache: bool = True) -> Dict[str, Any]:
+def answer(
+    recipe: Recipe, limit: int = 50, use_cache: bool = True, figure_format: str = "png"
+) -> Dict[str, Any]:
     """
     Run a recipe's code and combine its result with the explanation.
 
@@ -3193,17 +3280,27 @@ def answer(recipe: Recipe, limit: int = 50, use_cache: bool = True) -> Dict[str,
     :param limit: Maximum rows returned per Table; raised to cover a list (see
         min_rows).
     :param use_cache: Whether to reuse cached outputs of identical runs.
+    :param figure_format: Image format of the recipe's figure, if it draws one:
+        "png" (default), "svg", or "pdf".
     :return: Dict with 'answer' (the result), 'summary' (see summarize), 'code',
         'steps', 'filters_applied', 'filters_not_applied', 'caveats', and 'source';
-        'error' instead of the answer if the run failed, 'cancelled' if it was
-        cancelled, and 'at_scale' if it was stopped as too big for this machine.
+        'figure' (format and base64 data) if the recipe draws one; 'error' instead
+        of the answer if the run failed, 'cancelled' if it was cancelled, and
+        'at_scale' if it was stopped as too big for this machine.
     """
-    run = run_code(recipe.code, limit=max(limit, min_rows(recipe)), use_cache=use_cache)
+    run = run_code(
+        recipe.code,
+        limit=max(limit, min_rows(recipe)),
+        use_cache=use_cache,
+        figure_format=figure_format,
+    )
     out = asdict(recipe)
     out["ok"] = run["ok"]
     if run["ok"]:
         out["answer"] = run["result"]
         out["summary"] = summarize(recipe, run["result"])
+        if run.get("figure"):
+            out["figure"] = run["figure"]
     else:
         out["error"] = run["error"]
         if run.get("cancelled"):

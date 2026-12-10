@@ -7,7 +7,9 @@ does, and the filters it did and did not apply. ``--code-only`` prints the code
 without running it (no Java needed).
 """
 
+import base64
 import json
+import os
 import textwrap
 from dataclasses import asdict
 from typing import Any, Callable, Dict, List, Optional
@@ -34,10 +36,17 @@ from gnomad_toolbox.assistant.recipes import (
     lookup_variant,
     lookup_variants,
     read_list,
+    region_coverage,
     region_list_variants,
     region_variants,
 )
-from gnomad_toolbox.assistant.runner import CodeRejected, at_scale, check_code, run_code
+from gnomad_toolbox.assistant.runner import (
+    FIGURE_FORMATS,
+    CodeRejected,
+    at_scale,
+    check_code,
+    run_code,
+)
 from gnomad_toolbox.assistant.web import serve
 
 CLI_HELP = """
@@ -52,9 +61,11 @@ $GNOMAD_TOOLBOX_CACHE_DIR (default ~/.cache/gnomad-toolbox).
 Examples:
   gnomad-toolbox doctor
   gnomad-toolbox variant 1-55051215-G-GA
+  gnomad-toolbox variant 1-55051215-G-GA --plot frequencies.png
   gnomad-toolbox variant X-31241164-C-T --data-type exomes --ancestry
   gnomad-toolbox variant --file candidates.vcf --data-type joint
   gnomad-toolbox gene PCSK9 --plof --lof-hc --max-af 0.001
+  gnomad-toolbox gene PCSK9 --plot pcsk9_variants.png
   gnomad-toolbox gene PCSK9 --plof --group-by vep.most_severe_consequence
   gnomad-toolbox gene PCSK9 LDLR APOB --plof --lof-hc --group-by gene_symbols \\
       --aggregate 'sum:freq[adj].AF'
@@ -65,7 +76,9 @@ Examples:
   gnomad-toolbox gene PCSK9 --missense --column 'freq[nfe_adj]' \\
       --column in_silico_predictors.cadd.phred
   gnomad-toolbox constraint PCSK9
+  gnomad-toolbox constraint PCSK9 --plot pcsk9_constraint.pdf
   gnomad-toolbox constraint PCSK9 --code-only
+  gnomad-toolbox coverage PCSK9 --plot pcsk9_depth.png
   gnomad-toolbox constraint --file genes.txt --json
   gnomad-toolbox run my_query.py
   gnomad-toolbox explain faf95
@@ -91,6 +104,87 @@ limit_option = click.option(
 no_cache_option = click.option(
     "--no-cache", is_flag=True, help="Rerun even if an identical run is cached."
 )
+
+
+def figure_format(plot_path: Optional[str]) -> str:
+    """
+    Return the image format of a --plot file, from its extension.
+
+    :param plot_path: File to write the figure to, or None.
+    :return: "png", "svg", or "pdf" ("png" if there is no file).
+    :raises click.BadParameter: If the extension is not one of those.
+    """
+    if plot_path is None:
+        return "png"
+    ext = os.path.splitext(plot_path)[1].lower().lstrip(".")
+    if ext not in FIGURE_FORMATS:
+        raise click.BadParameter(
+            f"must end in .png, .svg, or .pdf, not {plot_path!r}", param_hint="--plot"
+        )
+    return ext
+
+
+def _check_plot_path(ctx: Any, param: Any, value: Optional[str]) -> Optional[str]:
+    """
+    Check a --plot file's extension before anything runs.
+
+    :param ctx: Click context.
+    :param param: Click parameter.
+    :param value: --plot file, or None.
+    :return: The file.
+    """
+    figure_format(value)
+    return value
+
+
+plot_option = click.option(
+    "--plot",
+    "plot_path",
+    type=click.Path(dir_okay=False),
+    default=None,
+    callback=_check_plot_path,
+    help=(
+        "Also draw a figure and write it to this file; .png, .svg, or .pdf sets the "
+        "format. The code shown includes the plotting call."
+    ),
+)
+
+
+def save_figure(out: Dict[str, Any], plot_path: Optional[str]) -> None:
+    """
+    Write a run's figure to the --plot file, and drop its image data from the output.
+
+    :param out: Output of a run, with 'figure' if the code drew one; updated so
+        'figure' has the format and the 'path' written (None without a file).
+    :param plot_path: File to write the figure to, or None.
+    :return: None.
+    """
+    figure = out.pop("figure", None)
+    if not figure:
+        return
+    out["figure"] = {"format": figure["format"], "path": plot_path}
+    if plot_path is not None:
+        with open(plot_path, "wb") as f:
+            f.write(base64.b64decode(figure["data"]))
+
+
+def one_item(
+    items: List[str], list_file: Any, plot_path: Optional[str], kind: str
+) -> bool:
+    """
+    Return whether a command was given one entry, which --plot needs.
+
+    :param items: Entries.
+    :param list_file: Open --file, or None.
+    :param plot_path: --plot file, or None.
+    :param kind: "variant" or "gene".
+    :return: True if there is one entry and no --file.
+    :raises click.UsageError: If --plot is given with several entries.
+    """
+    one = len(items) == 1 and list_file is None
+    if plot_path is not None and not one:
+        raise click.UsageError(f"--plot draws one {kind}; give one, without --file.")
+    return one
 
 
 def file_option(what: str) -> Callable[[Callable], Callable]:
@@ -237,6 +331,8 @@ def format_answer(out: Dict[str, Any], show_answer: bool = True) -> str:
             lines += [f"Error: {out.get('error')}", ""]
             if out.get("at_scale"):
                 lines += [*format_at_scale(out["at_scale"]), ""]
+        if (out.get("figure") or {}).get("path"):
+            lines += [f"Figure: wrote {out['figure']['path']}", ""]
     lines += [
         "Code (runs as-is in any Hail session that can read "
         "gs://gcp-public-data--gnomad):",
@@ -261,7 +357,14 @@ def format_answer(out: Dict[str, Any], show_answer: bool = True) -> str:
     return "\n".join(lines).rstrip() + "\n"
 
 
-def emit(recipe: Recipe, code_only: bool, as_json: bool, limit: int, no_cache: bool):
+def emit(
+    recipe: Recipe,
+    code_only: bool,
+    as_json: bool,
+    limit: int,
+    no_cache: bool,
+    plot_path: Optional[str] = None,
+):
     """
     Print a recipe's code only, or run it and print the answer.
 
@@ -270,12 +373,19 @@ def emit(recipe: Recipe, code_only: bool, as_json: bool, limit: int, no_cache: b
     :param as_json: Print JSON instead of text.
     :param limit: Maximum rows returned per Table.
     :param no_cache: Rerun even if an identical run is cached.
+    :param plot_path: File to write the recipe's figure to, or None.
     :return: None.
     """
     if code_only:
         out = asdict(recipe)
     else:
-        out = answer(recipe, limit=limit, use_cache=not no_cache)
+        out = answer(
+            recipe,
+            limit=limit,
+            use_cache=not no_cache,
+            figure_format=figure_format(plot_path),
+        )
+        save_figure(out, plot_path)
     if as_json:
         click.echo(json.dumps(out, indent=2))
     else:
@@ -318,6 +428,7 @@ def main() -> None:
 @click.option(
     "--transcripts", is_flag=True, help="Add per-transcript VEP and LOFTEE calls."
 )
+@plot_option
 @code_only_option
 @json_option
 @limit_option
@@ -328,21 +439,29 @@ def variant(
     data_types: tuple,
     ancestry: bool,
     transcripts: bool,
+    plot_path: Optional[str],
     code_only: bool,
     as_json: bool,
     limit: int,
     no_cache: bool,
 ) -> None:
-    """Look up GRCh38 variants, e.g. 1-55051215-G-GA (several, or --file, at once)."""
+    """
+    Look up GRCh38 variants, e.g. 1-55051215-G-GA (several, or --file, at once).
+
+    --plot draws the AF in each genetic ancestry group.
+    """
     items = listed(variants, list_file, "variant")
+    one = one_item(items, list_file, plot_path, "variant")
+    plot = {"plot": True} if plot_path else {}
     recipe = build(
-        lookup_variant if len(items) == 1 and list_file is None else lookup_variants,
-        items[0] if len(items) == 1 and list_file is None else items,
+        lookup_variant if one else lookup_variants,
+        items[0] if one else items,
         data_types=data_types or DATA_TYPES,
         ancestry=ancestry,
         transcripts=transcripts,
+        **plot,
     )
-    emit(recipe, code_only, as_json, limit, no_cache)
+    emit(recipe, code_only, as_json, limit, no_cache, plot_path)
 
 
 @main.command()
@@ -372,6 +491,7 @@ def variant(
 )
 @group_by_option("genes, gene_symbols counts each gene's variants")
 @aggregate_option
+@plot_option
 @code_only_option
 @json_option
 @limit_option
@@ -391,14 +511,20 @@ def gene(
     columns: tuple,
     group_by: tuple,
     aggregates: tuple,
+    plot_path: Optional[str],
     code_only: bool,
     as_json: bool,
     limit: int,
     no_cache: bool,
 ) -> None:
-    """List a gene's variants (as the browser gene page does), with filters."""
+    """
+    List a gene's variants (as the browser gene page does), with filters.
+
+    --plot draws the kept variants' AF along the gene, coloured by consequence.
+    """
     items = listed(genes, list_file, "gene")
-    one = len(items) == 1 and list_file is None
+    one = one_item(items, list_file, plot_path, "gene")
+    plot = {"plot": True} if plot_path else {}
     recipe = build(
         gene_variants if one else gene_list_variants,
         items[0] if one else items,
@@ -414,8 +540,9 @@ def gene(
         columns=list(columns) or None,
         group_by=list(group_by) or None,
         aggregates=list(aggregates) or None,
+        **plot,
     )
-    emit(recipe, code_only, as_json, limit, no_cache)
+    emit(recipe, code_only, as_json, limit, no_cache, plot_path)
 
 
 @main.command()
@@ -424,6 +551,7 @@ def gene(
 @column_option(
     "constraint", "LOEUF, pLI, pLoF and missense obs/exp/oe, Z scores, flags"
 )
+@plot_option
 @code_only_option
 @json_option
 @no_cache_option
@@ -431,19 +559,26 @@ def constraint(
     genes: tuple,
     list_file: Any,
     columns: tuple,
+    plot_path: Optional[str],
     code_only: bool,
     as_json: bool,
     no_cache: bool,
 ) -> None:
-    """Show LOEUF, pLI, missense Z, and obs/exp for the MANE Select/canonical row."""
+    """
+    Show LOEUF, pLI, missense Z, and obs/exp for the MANE Select/canonical row.
+
+    --plot draws the synonymous, missense, and pLoF obs/exp with their 95% CIs.
+    """
     items = listed(genes, list_file, "gene")
-    one = len(items) == 1 and list_file is None
+    one = one_item(items, list_file, plot_path, "gene")
+    plot = {"plot": True} if plot_path else {}
     recipe = build(
         gene_constraint if one else gene_list_constraint,
         items[0] if one else items,
         columns=list(columns) or None,
+        **plot,
     )
-    emit(recipe, code_only, as_json, 50, no_cache)
+    emit(recipe, code_only, as_json, 50, no_cache, plot_path)
 
 
 @main.command()
@@ -511,6 +646,40 @@ def region(
     emit(recipe, code_only, as_json, limit, no_cache)
 
 
+@main.command()
+@click.argument("where")
+@click.option(
+    "--data-type",
+    default="exomes",
+    show_default=True,
+    type=click.Choice(["exomes", "genomes"]),
+    help="Coverage table to read.",
+)
+@plot_option
+@code_only_option
+@json_option
+@limit_option
+@no_cache_option
+def coverage(
+    where: str,
+    data_type: str,
+    plot_path: Optional[str],
+    code_only: bool,
+    as_json: bool,
+    limit: int,
+    no_cache: bool,
+) -> None:
+    """
+    Show read depth across a gene or GRCh38 region, e.g. PCSK9 or 1-55039447-55064852.
+
+    --plot draws the mean depth at each base, shading bases below 20 reads.
+    """
+    recipe = build(
+        region_coverage, where, data_type=data_type, plot=plot_path is not None
+    )
+    emit(recipe, code_only, as_json, limit, no_cache, plot_path)
+
+
 def format_columns(d: Dict[str, Any]) -> str:
     """
     Format :func:`gnomad_toolbox.assistant.columns.describe_columns` as text.
@@ -575,6 +744,7 @@ def columns_command(
 
 @main.command(name="run")
 @click.argument("path", type=click.Path(exists=True, dir_okay=False))
+@plot_option
 @json_option
 @limit_option
 @no_cache_option
@@ -588,9 +758,19 @@ def columns_command(
     ),
 )
 def run_file(
-    path: str, as_json: bool, limit: int, no_cache: bool, cluster_script: bool
+    path: str,
+    plot_path: Optional[str],
+    as_json: bool,
+    limit: int,
+    no_cache: bool,
+    cluster_script: bool,
 ) -> None:
-    """Run toolbox code from a file; the code must assign `result`."""
+    """
+    Run toolbox code from a file; the code must assign `result`.
+
+    Code that assigns a figure (from gnomad_toolbox.plotting) to `figure` writes it
+    to the --plot file.
+    """
     with open(path, encoding="utf-8") as f:
         code = f.read()
     if cluster_script:
@@ -602,7 +782,19 @@ def run_file(
         click.echo(a["script"], nl=False)
         click.echo("\n".join(format_at_scale({**a, "script": None})), err=True)
         return
-    out = run_code(code, limit=limit, use_cache=not no_cache)
+    out = run_code(
+        code,
+        limit=limit,
+        use_cache=not no_cache,
+        figure_format=figure_format(plot_path),
+    )
+    save_figure(out, plot_path)
+    if out.get("figure") and plot_path is None:
+        click.echo(
+            "The code assigned a figure; pass --plot FILE to write it.", err=True
+        )
+    elif plot_path is not None and out["ok"] and not out.get("figure"):
+        click.echo("The code assigned no `figure`, so nothing was written.", err=True)
     if as_json:
         click.echo(json.dumps(out, indent=2))
     elif out["ok"]:
@@ -614,6 +806,8 @@ def run_file(
             for a in note.get("does_not_apply", []):
                 click.echo(f"  does not apply: {a}")
         click.echo(f"\nread: {', '.join(out['tables_read']) or 'nothing'}")
+        if (out.get("figure") or {}).get("path"):
+            click.echo(f"Figure: wrote {out['figure']['path']}")
     else:
         click.echo(f"Error: {out['error']}", err=True)
         if out.get("at_scale"):

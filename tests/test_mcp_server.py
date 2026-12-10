@@ -1,6 +1,8 @@
 """Offline tests of the MCP server's tools (needs the mcp extra; no Java)."""
 
 import asyncio
+import base64
+import json
 import re
 
 import hail as hl
@@ -207,6 +209,55 @@ def test_run_toolbox_code_trims_printed_output(monkeypatch) -> None:
     )
     out = mcp_server.run_toolbox_code("result = 1")
     assert out["stdout"] == printed[-mcp_server.MAX_STDOUT :]
+
+
+def test_plot_code_and_list_errors() -> None:
+    """With plot, the code has the plot call; a list cannot be plotted."""
+    out = mcp_server.gene_constraint("PCSK9", plot=True, code_only=True)
+    assert "figure = plot_gene_constraint(ht)" in out["code"]
+    out = mcp_server.lookup_variant("1-55051215-G-GA", plot=True, code_only=True)
+    assert "figure = plot_frequencies_by_group(" in out["code"]
+    out = mcp_server.gene_variants("PCSK9", plot=True, code_only=True)
+    assert 'figure = plot_variants(ht, gene="PCSK9"' in out["code"]
+    with pytest.raises(ToolError, match="plot draws one variant or gene"):
+        mcp_server.gene_constraint(["PCSK9", "LDLR"], plot=True, code_only=True)
+
+
+def test_figure_is_returned_as_an_image(monkeypatch) -> None:
+    """A figure comes back as a PNG image after the JSON, which notes it."""
+    data = base64.b64encode(b"\x89PNG fake").decode()
+
+    def fake_answer(recipe, limit):
+        return {
+            **recipe.__dict__,
+            "ok": True,
+            "answer": {"n_rows": 1},
+            "figure": {"format": "png", "data": data},
+        }
+
+    monkeypatch.setattr(mcp_server.recipes, "answer", fake_answer)
+    result = asyncio.run(
+        mcp_server.server.call_tool("gene_constraint", {"gene": "PCSK9", "plot": True})
+    )
+    text, image = result.content
+    out = json.loads(text.text)
+    assert out["figure"] == {"format": "png", "shown": "as the image after this JSON"}
+    assert out["answer"] == {"n_rows": 1} and "plot_gene_constraint" in out["code"]
+    assert image.type == "image" and image.mime_type == "image/png"
+    assert image.data == data
+    assert result.structured_content == {"result": out}
+    monkeypatch.setattr(
+        mcp_server,
+        "run_code",
+        lambda code, limit: {"ok": True, "result": 1, "figure": {"data": data}},
+    )
+    result = mcp_server.run_toolbox_code("figure = plot_coverage(ht)\nresult = 1")
+    assert result.content[1].data == data
+    monkeypatch.setattr(mcp_server, "run_code", lambda code, limit: {"ok": True})
+    assert mcp_server.run_toolbox_code("result = 1") == {
+        "ok": True,
+        "present_as": mcp_server.PRESENT,
+    }
 
 
 def test_reference_tools() -> None:

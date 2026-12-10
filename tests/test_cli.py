@@ -1,5 +1,6 @@
 """Offline tests for the gnomad-toolbox CLI."""
 
+import base64
 import json
 
 import pytest
@@ -111,7 +112,7 @@ def test_bad_input_is_a_usage_error(no_hail) -> None:
 def test_answer_is_printed_with_code_and_source(monkeypatch) -> None:
     """A run prints the summary and answer, then the code, explanation, and source."""
 
-    def fake_answer(recipe, limit, use_cache):
+    def fake_answer(recipe, limit, use_cache, figure_format):
         return {
             **recipe.__dict__,
             "ok": True,
@@ -141,7 +142,7 @@ def test_answer_is_printed_with_code_and_source(monkeypatch) -> None:
 def test_failed_run_exits_nonzero(monkeypatch) -> None:
     """Errors are shown with the code, and the exit code is 1."""
 
-    def fake_answer(recipe, limit, use_cache):
+    def fake_answer(recipe, limit, use_cache, figure_format):
         return {**recipe.__dict__, "ok": False, "error": "HailException: boom"}
 
     monkeypatch.setattr(cli, "answer", fake_answer)
@@ -149,6 +150,75 @@ def test_failed_run_exits_nonzero(monkeypatch) -> None:
     assert out.exit_code == 1
     assert "Error: HailException: boom" in out.output
     assert 'get_single_variant(variant, data_type="exomes"' in out.output
+
+
+PNG = b"\x89PNG\r\n\x1a\nfake"
+
+
+def test_plot_writes_the_figure(monkeypatch, tmp_path) -> None:
+    """--plot asks for the figure in the file's format and writes it there."""
+    asked = {}
+
+    def fake_answer(recipe, limit, use_cache, figure_format):
+        asked.update(code=recipe.code, figure_format=figure_format)
+        return {
+            **recipe.__dict__,
+            "ok": True,
+            "answer": {"n_rows": 1, "rows": [], "truncated": False},
+            "figure": {"format": figure_format, "data": base64.b64encode(PNG).decode()},
+        }
+
+    monkeypatch.setattr(cli, "answer", fake_answer)
+    path = tmp_path / "pcsk9.png"
+    out = invoke("constraint", "PCSK9", "--plot", str(path))
+    assert out.exit_code == 0, out.output
+    assert asked["figure_format"] == "png"
+    assert "figure = plot_gene_constraint(ht)" in asked["code"]
+    assert path.read_bytes() == PNG
+    assert f"Figure: wrote {path}" in out.output
+    path = tmp_path / "pcsk9.svg"
+    out = invoke("coverage", "PCSK9", "--plot", str(path), "--json")
+    assert asked["figure_format"] == "svg" and "plot_coverage(" in asked["code"]
+    assert json.loads(out.output)["figure"] == {"format": "svg", "path": str(path)}
+
+
+def test_plot_input_errors(no_hail, tmp_path) -> None:
+    """--plot needs .png, .svg, or .pdf, and one variant or gene."""
+    out = invoke("gene", "PCSK9", "--plot", "x.jpg")
+    assert out.exit_code == 2 and "must end in .png, .svg, or .pdf" in out.output
+    out = invoke("variant", "1-55051215-G-GA", "X-31241164-C-T", "--plot", "x.png")
+    assert out.exit_code == 2 and "--plot draws one variant" in out.output
+    out = invoke("constraint", "PCSK9", "LDLR", "--plot", "x.png")
+    assert out.exit_code == 2 and "--plot draws one gene" in out.output
+    path = tmp_path / "x.pdf"
+    out = invoke("variant", "1-55051215-G-GA", "--plot", str(path), "--code-only")
+    assert out.exit_code == 0, out.output
+    assert "figure = plot_frequencies_by_group(" in out.output
+    assert not path.exists()
+
+
+def test_run_writes_the_figure(monkeypatch, tmp_path) -> None:
+    """`run --plot` writes the figure the code assigned, or says it assigned none."""
+    path = tmp_path / "q.py"
+    path.write_text("result = 1\n")
+    ran = {"ok": True, "result": 1, "toolbox_functions": [], "tables_read": []}
+    figure = {"format": "pdf", "data": base64.b64encode(b"%PDF-1.4").decode()}
+    monkeypatch.setattr(cli, "run_code", lambda *a, **k: {**ran, "figure": figure})
+    plot = tmp_path / "fig.pdf"
+    out = CliRunner(mix_stderr=False).invoke(
+        cli.main, ["run", str(path), "--plot", str(plot)]
+    )
+    assert out.exit_code == 0, out.output
+    assert plot.read_bytes() == b"%PDF-1.4"
+    assert f"Figure: wrote {plot}" in out.stdout
+    out = CliRunner(mix_stderr=False).invoke(cli.main, ["run", str(path)])
+    assert "pass --plot FILE to write it" in out.stderr
+    monkeypatch.setattr(cli, "run_code", lambda *a, **k: dict(ran))
+    out = CliRunner(mix_stderr=False).invoke(
+        cli.main, ["run", str(path), "--plot", str(tmp_path / "none.png")]
+    )
+    assert "assigned no `figure`" in out.stderr
+    assert not (tmp_path / "none.png").exists()
 
 
 def test_run_rejects_disallowed_code(no_hail, tmp_path) -> None:

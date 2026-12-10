@@ -209,6 +209,19 @@ RECIPES = {
     "constraint_list_long": lambda: gene_list_constraint(
         [f"GENE{i}" for i in range(30)], columns=["lof.oe_ci.upper", "lof.pLI"]
     ),
+    "variant_plot": lambda: lookup_variant("1-55051215-G-GA", plot=True),
+    "variant_plot_exomes": lambda: lookup_variant(
+        "X-31241164-C-T", data_types=["exomes"], ancestry=True, plot=True
+    ),
+    "gene_plot": lambda: gene_variants("PCSK9", plof=True, lof_hc=True, plot=True),
+    "gene_plot_grouped": lambda: gene_variants(
+        "PCSK9", data_type="genomes", group_by="filters", plot=True
+    ),
+    "constraint_plot": lambda: gene_constraint("PCSK9", plot=True),
+    "coverage_plot": lambda: region_coverage("PCSK9", plot=True),
+    "coverage_region_plot": lambda: region_coverage(
+        "1-55051000-55052000", "genomes", plot=True
+    ),
 }
 
 
@@ -357,6 +370,32 @@ def test_freq_bin_counts_rejects(kwargs) -> None:
     """Bin edges must be 1-8 numbers between 0 and 1, on exomes or genomes."""
     with pytest.raises(ValueError):
         freq_bin_counts("PCSK9", **kwargs)
+
+
+def test_plot_code() -> None:
+    """With plot, the code assigns `figure` from the matching plot function."""
+    variant = RECIPES["variant_plot"]()
+    assert variant.query["plot"] is True
+    assert (
+        'figure = plot_frequencies_by_group(\n    {"exomes": exomes_groups, '
+        '"genomes": genomes_groups, "joint": joint_groups}\n)' in variant.code
+    )
+    assert variant.code.count("get_frequencies_by_group(ht=ht)") == 3
+    gene = RECIPES["gene_plot"]().code
+    plot_line = 'figure = plot_variants(ht, gene="PCSK9", title="PCSK9 (exomes v4.1.1)")'
+    # Drawn after the filters, from the variants the answer lists.
+    assert gene.index("filter_to_high_confidence_loftee") < gene.index(plot_line)
+    assert "figure = plot_gene_constraint(ht)" in RECIPES["constraint_plot"]().code
+    coverage = RECIPES["coverage_plot"]().code
+    assert coverage.index('ht.persist("MEMORY_ONLY")') < coverage.index(
+        'figure = plot_coverage(ht, gene="PCSK9", title="PCSK9 (exomes coverage v4.0)")'
+    )
+    region = RECIPES["coverage_region_plot"]().code
+    assert "figure = plot_coverage(ht, title=" in region and "gene=" not in region
+    for name in ("variant_all", "gene_plof", "constraint", "coverage"):
+        recipe = RECIPES[name]()
+        assert "figure" not in recipe.code and "plot" not in recipe.code
+        assert recipe.query["plot"] is False
 
 
 def test_gene_only_steps() -> None:
@@ -1271,7 +1310,7 @@ def test_answer_raises_the_row_limit_to_cover_a_list(monkeypatch) -> None:
     """Variant and constraint lists return a row for every listed entry."""
     limits = []
 
-    def run_code(code, limit, use_cache):
+    def run_code(code, limit, use_cache, figure_format):
         limits.append(limit)
         return {"ok": False, "error": "not run"}
 

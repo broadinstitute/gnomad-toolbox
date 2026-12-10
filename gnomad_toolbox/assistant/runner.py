@@ -4,7 +4,9 @@ Run toolbox code in the local Hail session and return its result with provenance
 The code is executed exactly as given, so the code shown to a user is the code that
 produced the answer. It must assign its answer to a variable named ``result``: a
 Hail Table (returned as its row count and first rows), a Hail expression (evaluated),
-or a plain value. A dict of these is converted entry by entry.
+or a plain value. A dict of these is converted entry by entry. Code may also assign
+a matplotlib Figure (from :mod:`gnomad_toolbox.plotting`) to ``figure``; it is
+returned as an image.
 
 The checks in :func:`check_code` are a guard against accidents (writing files,
 exporting tables, shelling out), not a security sandbox: only run code you would run
@@ -17,6 +19,7 @@ a cluster (:func:`at_scale`).
 """
 
 import ast
+import base64
 import contextlib
 import hashlib
 import io
@@ -31,12 +34,14 @@ from importlib import metadata
 from typing import Any, Dict, List, Optional, Tuple
 
 import hail as hl
+from matplotlib.figure import Figure
 
 from gnomad_toolbox.assistant.environment import SetupError
 from gnomad_toolbox.assistant.fields import RUNNING_AT_SCALE
 from gnomad_toolbox.assistant.functions import notes_for, toolbox_calls
 from gnomad_toolbox.assistant.session import init_hail, spark_context
 from gnomad_toolbox.load_data import cache_dir
+from gnomad_toolbox.plotting import figure_bytes
 
 ALLOWED_IMPORTS = frozenset(
     {"hail", "gnomad_toolbox", "gnomad", "math", "collections", "typing"}
@@ -72,6 +77,7 @@ FORBIDDEN_MODULES = frozenset(
         "io",
         "pathlib",
         "tempfile",
+        "matplotlib",
     }
 )
 # Ways into the JVM through Spark's py4j gateway, where Java can run commands.
@@ -97,8 +103,21 @@ FORBIDDEN_ATTRS = (
 # Packages whose private (underscore) module names, such as the toolbox's caches,
 # code may not read.
 LIBRARIES = frozenset({"gnomad_toolbox", "gnomad", "hail"})
-FORBIDDEN_ATTR_WORDS = ("write", "export", "checkpoint", "hadoop_", "copy_log")
+# savefig, print_png (and the other print_ methods of a figure's canvas) and imsave
+# write a figure to a file; figure_bytes renders it in memory instead.
+FORBIDDEN_ATTR_WORDS = (
+    "write",
+    "export",
+    "checkpoint",
+    "hadoop_",
+    "copy_log",
+    "savefig",
+    "print_",
+    "imsave",
+)
 CACHE_VERSION = 1
+# Image formats a figure can be returned in.
+FIGURE_FORMATS = ("png", "svg", "pdf")
 # Tables with keyed rows of at most this many scalar fields are counted and read in
 # one pass. Wider rows (e.g. a whole release row, with VEP) are read in two: one pass
 # over every row would decode all their fields.
@@ -509,18 +528,20 @@ def capture_stdout(captured: io.StringIO):
         sys.stdout = original
 
 
-def _cache_path(code: str, limit: int) -> str:
+def _cache_path(code: str, limit: int, figure_format: str = "png") -> str:
     """
     Return the cache file for a run.
 
     :param code: Python code.
     :param limit: Row limit.
+    :param figure_format: Image format of the run's figure.
     :return: Path of the cached output.
     """
     key = json.dumps(
         {
             "code": code,
             "limit": limit,
+            "figure_format": figure_format,
             "hail": hl.version(),
             "toolbox": metadata.version("gnomad_toolbox"),
             "cache": CACHE_VERSION,
@@ -531,20 +552,45 @@ def _cache_path(code: str, limit: int) -> str:
     return os.path.join(cache_dir(), "outputs", f"{digest}.json")
 
 
-def run_code(code: str, limit: int = 50, use_cache: bool = True) -> Dict[str, Any]:
+def figure_record(value: Any, figure_format: str) -> Optional[Dict[str, str]]:
+    """
+    Render the figure a run assigned, for JSON.
+
+    :param value: The code's ``figure``, if any.
+    :param figure_format: "png", "svg", or "pdf".
+    :return: Dict with 'format' and 'data' (the image, base64-encoded), or None if
+        the value is not a matplotlib Figure.
+    """
+    if not isinstance(value, Figure):
+        return None
+    data = figure_bytes(value, figure_format)
+    return {"format": figure_format, "data": base64.b64encode(data).decode("ascii")}
+
+
+def run_code(
+    code: str, limit: int = 50, use_cache: bool = True, figure_format: str = "png"
+) -> Dict[str, Any]:
     """
     Execute toolbox code and return its result, the code, and provenance.
 
-    :param code: Python code that assigns ``result``.
+    :param code: Python code that assigns ``result``, and optionally ``figure``.
     :param limit: Maximum rows returned per Table. Default is 50.
     :param use_cache: Whether to reuse and store outputs of identical earlier runs.
         Default is True.
+    :param figure_format: Image format of ``figure``: "png" (default), "svg", or
+        "pdf".
     :return: Dict with 'ok', 'code', 'result' or 'error', 'tables_read',
         'toolbox_functions' (with their filter notes), 'runtime_s', and 'cache';
-        'cancelled' is true if :func:`cancel` stopped the run, and 'at_scale' (see
+        'figure' (see :func:`figure_record`) if the code assigned one; 'cancelled'
+        is true if :func:`cancel` stopped the run, and 'at_scale' (see
         :func:`at_scale`) is there if the run was stopped because a Spark job of it
         would take longer than :func:`max_job_s` allows.
     """
+    if figure_format not in FIGURE_FORMATS:
+        raise ValueError(
+            f"figure_format must be one of {', '.join(FIGURE_FORMATS)}, not "
+            f"{figure_format!r}."
+        )
     out: Dict[str, Any] = {"code": code}
     try:
         check_code(code)
@@ -552,7 +598,7 @@ def run_code(code: str, limit: int = 50, use_cache: bool = True) -> Dict[str, An
         return {**out, "ok": False, "error": f"rejected: {e}"}
     out["toolbox_functions"] = notes_for(toolbox_calls(code))
 
-    path = _cache_path(code, limit)
+    path = _cache_path(code, limit, figure_format)
     if use_cache and os.path.exists(path):
         with open(path, encoding="utf-8") as f:
             cached = json.load(f)
@@ -584,6 +630,7 @@ def run_code(code: str, limit: int = 50, use_cache: bool = True) -> Dict[str, An
             with record_reads(paths), capture_stdout(stdout):
                 exec(compile(code, "<toolbox code>", "exec"), namespace)  # noqa: S102
                 data = collect(namespace["result"], limit)
+                figure = figure_record(namespace.get("figure"), figure_format)
         except Exception as e:  # Any failure of the code is reported, not raised.
             failed = {
                 **out,
@@ -612,6 +659,8 @@ def run_code(code: str, limit: int = 50, use_cache: bool = True) -> Dict[str, An
         "ran_at": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
         "hail_version": hl.version(),
     }
+    if figure:
+        record["figure"] = figure
     if use_cache:
         _write_atomic(path, record)
     return {**out, **record, "cache": "miss"}
@@ -871,13 +920,16 @@ def _write_atomic(path: str, record: Dict[str, Any]) -> None:
     os.replace(tmp, path)
 
 
-def run_code_from_file(path: str, limit: int = 50) -> Dict[str, Any]:
+def run_code_from_file(
+    path: str, limit: int = 50, figure_format: str = "png"
+) -> Dict[str, Any]:
     """
     Run toolbox code stored in a file.
 
     :param path: Python file.
     :param limit: Maximum rows returned per Table.
+    :param figure_format: Image format of the code's ``figure``, if it has one.
     :return: See :func:`run_code`.
     """
     with open(path, encoding="utf-8") as f:
-        return run_code(f.read(), limit=limit)
+        return run_code(f.read(), limit=limit, figure_format=figure_format)

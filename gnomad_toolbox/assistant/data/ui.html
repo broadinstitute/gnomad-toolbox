@@ -273,6 +273,10 @@
   /* The answer: the call, its quality bars, then the evidence. */
   #result { padding-top: 24px; }
   .answer { position: relative; }
+  /* A figure the code drew: the image is white, as saved, on a hairline frame. */
+  .plot { margin: 24px 0 0; }
+  .plot img { display: block; width: 100%; height: auto; border: 1px solid var(--rule); border-radius: 6px; background: #ffffff; }
+  .plot figcaption { margin-top: 6px; font-size: var(--t-s); color: var(--ink-2); }
   .ahead { font-size: var(--t-l); line-height: 1.3; margin: 0 0 16px; overflow-wrap: anywhere; }
   .ahead .q { font-family: var(--mono); font-size: var(--t-l); }
   .ahead .qd { font-weight: 400; font-size: var(--t-m); color: var(--ink-2); font-family: var(--sans); }
@@ -590,6 +594,7 @@
         <span class="hint">Also show:</span>
         <label><input type="checkbox" name="ancestry"> frequencies by genetic ancestry group</label>
         <label><input type="checkbox" name="transcripts"> per-transcript VEP and LOFTEE</label>
+        <label><input type="checkbox" name="plot"> figure of the AF by genetic ancestry group</label>
       </div>
       <div class="buttons">
         <button class="primary" type="submit" value="run">Look up</button>
@@ -618,6 +623,10 @@
         <label><input type="checkbox" name="lof_hc" checked> LOFTEE high-confidence pLoF in this gene</label>
         <label><input type="checkbox" name="mane_select_only"> ... in the MANE Select transcript</label>
         <label><input type="checkbox" name="include_failing"> include variants that fail QC</label>
+      </div>
+      <div class="row">
+        <span class="hint">Also show:</span>
+        <label><input type="checkbox" name="plot"> figure of the variants along the gene</label>
       </div>
       <details class="colpick" data-table-from="data_type">
         <summary><svg class="icon" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 4.5 6 8l3.5-3.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Columns and grouping</span> <span class="colstatus">default columns</span></summary>
@@ -826,6 +835,10 @@ APOB</textarea></label>
       </div>
       <p class="hint">LOEUF, pLI, missense Z, and observed/expected counts for the MANE
         Select transcript (else the canonical one), from constraint v4.1.2.</p>
+      <div class="row">
+        <span class="hint">Also show:</span>
+        <label><input type="checkbox" name="plot"> figure of the obs/exp ratios and their CIs</label>
+      </div>
       <details class="colpick" data-table="constraint">
         <summary><svg class="icon" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 4.5 6 8l3.5-3.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Columns</span> <span class="colstatus">default columns</span></summary>
         <div class="colbody"></div>
@@ -914,6 +927,10 @@ APOB</textarea></label>
       </div>
       <p class="hint">Read depth at each base, with a summary: the coverage tables the
         toolbox pairs with the v4.1.1 release.</p>
+      <div class="row">
+        <span class="hint">Also show:</span>
+        <label><input type="checkbox" name="plot"> figure of the depth along the bases</label>
+      </div>
       <div class="buttons">
         <button class="primary" type="submit" value="run">Get coverage</button>
         <button class="secondary" type="submit" value="code">Show code only</button>
@@ -939,7 +956,8 @@ APOB</textarea></label>
 
     <form id="form-run" data-kind="run" hidden>
       <label class="field"><span>Toolbox code; assign the answer to <code>result</code>
-        (a Table, an expression, or a value)</span>
+        (a Table, an expression, or a value), and a figure from
+        <code>gnomad_toolbox.plotting</code> to <code>figure</code> to see it</span>
         <textarea name="code" spellcheck="false">from gnomad_toolbox.filtering.variant import get_single_variant
 
 ht = get_single_variant("chr1-55051215-G-GA", data_type="exomes", version="4.1.1")
@@ -1882,6 +1900,8 @@ function forStorage(e) {
   const data = { ...e.data };
   if ("answer" in data) data.answer = trimRows(data.answer);
   if ("result" in data) data.result = trimRows(data.result);
+  // Images are large: a saved answer notes its figure but does not keep it.
+  if (data.figure) data.figure = { format: data.figure.format };
   return { ...e, data };
 }
 function saveHistory() {
@@ -2500,6 +2520,8 @@ function renderEntry(e, saved = false) {
     if (band.childElementCount) art.append(band);
     const missing = missingView(data.summary);
     if (missing) art.append(missing);
+    const fig = figureView(kind, data);
+    if (fig) art.append(fig);
   }
   const links = browserLinks(pages);
   if (links) art.append(links);
@@ -2523,6 +2545,30 @@ function renderEntry(e, saved = false) {
   if (!data.steps) { const notes = notesView(data.toolbox_functions); if (notes) art.append(notes); }
   if (!codeOnly) { const src = sourceView(data); if (src) art.append(src); }
   return art;
+}
+
+// A figure the code drew (the "figure of" checkboxes, or `figure` in Your code),
+// with alt text for the question and a link to save the image.
+const FIGURE_ALT = {
+  variant: "Allele frequency (adj) in each genetic ancestry group, on a log scale, one marker per table.",
+  gene: "The gene's variants along its exons, introns shortened: allele frequency (adj, log scale) " +
+    "by position, coloured by consequence.",
+  constraint: "Observed/expected ratios with 95% confidence intervals for synonymous, missense, and pLoF variants.",
+  coverage: "Mean read depth at each base, with the bases below 20 reads shaded.",
+  run: "The figure the code assigned to figure.",
+};
+const FIGURE_TYPES = { png: "image/png", svg: "image/svg+xml", pdf: "application/pdf" };
+function figureView(kind, data) {
+  const fig = data.figure;
+  if (!fig) return null;
+  if (!fig.data) {
+    return el("p", { class: "hint plot" }, "Saved answers do not keep their figure; run the question again to redraw it.");
+  }
+  const src = `data:${FIGURE_TYPES[fig.format] || "image/png"};base64,${fig.data}`;
+  return el("figure", { class: "plot" },
+    el("img", { src, alt: FIGURE_ALT[kind] || FIGURE_ALT.run }),
+    el("figcaption", {}, el("a", { href: src, download: `gnomad-${kind}.${fig.format}` },
+      `Save the figure (${fig.format.toUpperCase()})`)));
 }
 
 // Examples: Run fills in Your code and runs it; the history names the example.

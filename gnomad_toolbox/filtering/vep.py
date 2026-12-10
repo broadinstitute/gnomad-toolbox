@@ -23,6 +23,17 @@ from gnomad_toolbox.load_data import (
 # VEP gives a transcript's upstream and downstream consequences to variants up to
 # this far from it.
 VEP_DISTANCE_BP = 5000
+# VEP consequences of the browser's consequence categories (see
+# filter_by_consequence_category); any other consequence is "other".
+PLOF_CSQS = sorted(LOF_CSQ_SET) + ["transcript_ablation"]
+MISSENSE_CSQS = [
+    "missense_variant",
+    "inframe_insertion",
+    "inframe_deletion",
+    "stop_lost",
+    "start_lost",
+]
+SYNONYMOUS_CSQS = ["synonymous_variant"]
 
 
 def _gene_names_and_ranges(
@@ -117,15 +128,9 @@ def filter_by_consequence_category(
     ht = _get_dataset(dataset="variant", **kwargs)
     _require_fields(ht, "filter_by_consequence_category", ["vep", "filters"])
 
-    lof_csqs = list(LOF_CSQ_SET) + ["transcript_ablation"]
-    missense_csqs = [
-        "missense_variant",
-        "inframe_insertion",
-        "inframe_deletion",
-        "stop_lost",
-        "start_lost",
-    ]
-    synonymous_csqs = ["synonymous_variant"]
+    lof_csqs = PLOF_CSQS
+    missense_csqs = MISSENSE_CSQS
+    synonymous_csqs = SYNONYMOUS_CSQS
     other_csqs = lof_csqs + missense_csqs + synonymous_csqs
 
     csqs = (

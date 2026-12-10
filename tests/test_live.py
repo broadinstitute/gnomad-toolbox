@@ -5,6 +5,7 @@ Skipped by default. Run with ``pytest -m live`` and JAVA_HOME pointing at Java 1
 the GCS connector must be installed with UNAUTHENTICATED access (see README).
 """
 
+import base64
 import threading
 import time
 
@@ -64,6 +65,7 @@ from gnomad_toolbox.filtering.pext import (
 from gnomad_toolbox.filtering.variant import (
     annotate_clinvar,
     filter_by_gene_symbol,
+    filter_by_intervals,
     get_variant_qc,
 )
 from gnomad_toolbox.filtering.vep import (
@@ -71,6 +73,13 @@ from gnomad_toolbox.filtering.vep import (
     filter_to_high_confidence_loftee,
 )
 from gnomad_toolbox.load_data import get_gnomad_release
+from gnomad_toolbox.plotting import (
+    figure_bytes,
+    plot_coverage,
+    plot_frequencies_by_group,
+    plot_gene_constraint,
+    plot_variants,
+)
 
 pytestmark = pytest.mark.live
 
@@ -105,6 +114,45 @@ def test_gene_constraint_live() -> None:
     assert row["transcript"] == "ENST00000302118" and row["mane_select"]
     assert row["loeuf"] == pytest.approx(1.1441346736692857)
     assert row["mis_z"] == pytest.approx(1.2360458676592712)
+
+
+def test_recipe_plots_live() -> None:
+    """Each recipe's plot option draws a PNG and leaves the answer as it was."""
+    recipes = {
+        "variant": lookup_variant("1-55051215-G-GA", plot=True),
+        "gene": gene_variants("PCSK9", plof=True, lof_hc=True, max_af=0.001, plot=True),
+        "constraint": gene_constraint("PCSK9", plot=True),
+        "coverage": region_coverage("PCSK9", plot=True),
+        "coverage_region": region_coverage("1-55051000-55052000", "genomes", plot=True),
+    }
+    outs = {}
+    for name, recipe in recipes.items():
+        outs[name] = out = answer(recipe, limit=5, use_cache=False)
+        assert out["ok"], (name, out.get("error"))
+        assert out["figure"]["format"] == "png"
+        assert base64.b64decode(out["figure"]["data"]).startswith(b"\x89PNG"), name
+    assert outs["gene"]["answer"]["n_rows"] == 127
+    assert outs["variant"]["answer"]["exomes"]["rows"][0]["AC"] == 192
+    assert outs["coverage"]["answer"]["summary"]["bases"] > 3000
+
+
+def test_plot_functions_live() -> None:
+    """The plot functions on toolbox Tables: lists, regions, and other metrics."""
+    fig = plot_gene_constraint(get_gene_constraint(["PCSK9", "LDLR", "APOB"]))
+    assert len(fig.get_axes()[0].get_yticklabels()) >= 3
+    ht = filter_by_intervals("chr1:55039447-55064853", data_type="genomes")
+    ht = filter_by_consequence_category(plof=True, missense=True, ht=ht)
+    fig = plot_variants(ht)
+    assert fig.get_axes()[0].get_title(loc="left").startswith("chr1:55,0")
+    cov = get_gnomad_release(dataset="coverage", data_type="exomes")
+    cov = filter_by_gene_symbol("PCSK9", ht=cov)
+    fig = plot_coverage(cov, gene="PCSK9", metric="over_20", cutoff=0.9)
+    assert "bases below 0.9" in fig.get_axes()[0].texts[0].get_text()
+    groups = get_frequencies_by_group("1-55051215-G-GA", data_type="genomes")
+    fig = plot_frequencies_by_group(groups)
+    assert figure_bytes(fig, "svg").startswith(b"<?xml")
+    with pytest.raises(ValueError, match="draws up to 10 variants"):
+        plot_variants(filter_by_gene_symbol("PCSK9"), gene="PCSK9", max_rows=10)
 
 
 def test_an_percent_follows_sex_chromosomes() -> None:

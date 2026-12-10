@@ -131,6 +131,8 @@ gnomad_toolbox/
 │
 ├── at_scale/            # Scripts for whole-table questions, to run on a Hail cluster.
 │
+├── plotting.py          # Figures of toolbox results (matplotlib).
+│
 ├── assistant/           # Shared by the CLI and the MCP server (prototype).
 │   ├── recipes.py       # Toolbox code for common questions, with steps and filters.
 │   ├── runner.py        # Runs toolbox code in the local Hail session.
@@ -384,6 +386,8 @@ gnomad-toolbox gene PCSK9 --plof --group-by vep.most_severe_consequence \
 gnomad-toolbox gene PCSK9 --plof --lof-hc --max-af 0.001 \
     --aggregate 'sum:freq[adj].AF'                     # one row over all the variants
 gnomad-toolbox constraint PCSK9 --code-only           # print the code, no Java needed
+gnomad-toolbox constraint PCSK9 --plot pcsk9.pdf      # and draw a figure
+gnomad-toolbox coverage PCSK9 --plot pcsk9_depth.png  # read depth along the gene
 gnomad-toolbox region 1-55039447-55064852 --plof      # both ends included
 gnomad-toolbox variant 1-55051215-G-GA X-31241164-C-T # several at once
 gnomad-toolbox variant --file my_variants.vcf         # or a list from a file
@@ -443,6 +447,36 @@ Larger lists can be split, or run as your own code (`gnomad-toolbox run`).
 
 With the image, use `podman run --rm -v gnomad-toolbox-cache:/cache gnomad-toolbox` in
 place of `gnomad-toolbox`.
+
+### Plots
+
+`gnomad_toolbox.plotting` draws four figures from the Tables toolbox functions return.
+Each reads only the fields it draws, refuses to collect more than `max_rows` rows (so
+it never reads a whole release table), and returns a matplotlib `Figure` without
+writing anything:
+
+| Function | Takes | Draws |
+|----------|-------|-------|
+| `plot_frequencies_by_group` | `get_frequencies_by_group` for one variant, or a dict of up to three (exomes, genomes, joint) | adj AF in each genetic ancestry group, log scale, one marker per table |
+| `plot_gene_constraint` | `get_gene_constraint` (one gene or a list) | synonymous, missense, and pLoF o/e with 95% CIs, and LOEUF |
+| `plot_variants` | a variant Table narrowed to a gene or region, with any filters | each variant's adj AF by position, coloured by consequence, along the gene's exons with introns shortened |
+| `plot_coverage` | the coverage Table narrowed to a gene or region | mean depth (or `median_approx`, `over_N`) at each base, shading bases below a cutoff |
+
+```python
+from gnomad_toolbox.filtering.variant import filter_by_gene_symbol
+from gnomad_toolbox.plotting import plot_variants
+
+ht = filter_by_gene_symbol("PCSK9", data_type="exomes")
+fig = plot_variants(ht, gene="PCSK9")  # shown inline in a notebook
+fig.savefig("pcsk9_variants.png", dpi=200, bbox_inches="tight")
+```
+
+`--plot FILE` on `variant`, `gene`, `constraint`, and `coverage` adds the plot call to
+the code shown and writes the figure (`.png`, `.svg`, or `.pdf`); `run FILE --plot
+FILE` writes the figure your code assigns to `figure`. The MCP tools take `plot=True`
+and return the figure as a PNG image after the JSON, and the web page has a "figure
+of" checkbox on the same four questions. A plot adds a few seconds: one more read of
+the rows it draws (about 8 s for a variant in all three tables).
 
 ### Use it in a browser
 

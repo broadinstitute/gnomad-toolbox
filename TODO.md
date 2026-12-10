@@ -81,6 +81,17 @@ Open items after step 4 (`c1f7985`, 2026-12-10). "Finding N" refers to
       flag it (E402); the imports could be moved to the top.
 - [ ] The `get_variant_count_by_freq_bin` note says "see running_at_scale in
       describe_datasets", which reads oddly on the web page.
+- [ ] The runner's guard refuses `savefig` and matplotlib imports, but not pandas
+      writers: `ht.to_pandas().to_csv("x.csv")` (or `to_parquet`, `to_pickle`, ...)
+      passes the check.
+- [ ] Plots exist for four questions (variant frequencies by group, gene constraint,
+      a gene's variants, coverage). Not yet: region variant lists (`plot_variants`
+      works on them, but the recipe has no `plot`), lists of variants, genes, or
+      regions, pext, carrier ages, and frequency bins. The MCP server has no coverage
+      tool, so a coverage figure there goes through `run_toolbox_code`.
+- [ ] A variant lookup with a figure takes about 8 s longer: each table's row is read
+      again by `get_frequencies_by_group`. Persisting the one-row tables, or a
+      frequency-by-group plot built from the lookup's own rows, would save that.
 
 ## Evals
 

@@ -1,6 +1,7 @@
 """Offline tests for the assistant's session settings, code runner, and catalogue."""
 
 import ast
+import base64
 import gzip
 import io
 import json
@@ -13,6 +14,7 @@ from types import SimpleNamespace
 import hail as hl
 import pytest
 from hail import ir
+from matplotlib.figure import Figure
 
 from evals.hail_grade import (
     _from_json,
@@ -23,6 +25,7 @@ from evals.hail_grade import (
     release_table,
     scala_to_python_type,
 )
+from gnomad_toolbox import plotting
 from gnomad_toolbox.assistant import runner, session
 from gnomad_toolbox.assistant.functions import (
     FUNCTION_NOTES,
@@ -129,6 +132,10 @@ def test_check_code_accepts_underscore_fields() -> None:
         ("hl.init()\nresult = 1", ".init"),
         ("result = (1).__class__", ".__class__"),
         ("hl.hadoop_copy('a', 'b')\nresult = 1", ".hadoop_copy"),
+        ("import matplotlib\nresult = 1", "import of 'matplotlib'"),
+        ("from matplotlib import pyplot\nresult = 1", "import of 'matplotlib'"),
+        ("figure = 1\nfigure.savefig('x.png')\nresult = 1", ".savefig"),
+        ("figure = 1\nfigure.canvas.print_png('x')\nresult = 1", ".print_png"),
         (
             "from gnomad_toolbox.assistant.runner import os\nresult = os.getcwd()",
             "import of 'gnomad_toolbox.assistant.runner.os'",
@@ -507,6 +514,31 @@ def test_run_too_long_for_this_machine(monkeypatch, tmp_path) -> None:
     assert outs["second"]["ok"] and outs["second"]["result"] == "small"
     _wait_until(lambda: not runner._RUNS.watching)
     assert progress() == IDLE
+
+
+def test_run_returns_the_figure(monkeypatch, tmp_path) -> None:
+    """A Figure assigned to `figure` comes back as an image, also from the cache."""
+    monkeypatch.setenv("GNOMAD_TOOLBOX_CACHE_DIR", str(tmp_path))
+    spark = _FakeSpark()
+    monkeypatch.setattr(runner, "spark_context", lambda: spark)
+    monkeypatch.setattr(runner, "init_hail", lambda: None)
+    monkeypatch.setattr(runner, "collect", lambda value, limit, label="": value)
+    monkeypatch.setattr(plotting, "plot_gene_constraint", lambda ht: Figure())
+    code = (
+        "from gnomad_toolbox.plotting import plot_gene_constraint\n"
+        "figure = plot_gene_constraint(None)\n"
+        "result = 1"
+    )
+    for cache in ("miss", "hit"):
+        out = run_code(code, figure_format="svg")
+        assert out["ok"] and out["cache"].startswith(cache)
+        assert out["figure"]["format"] == "svg"
+        assert base64.b64decode(out["figure"]["data"]).startswith(b"<?xml")
+    out = run_code("figure = 2\nresult = 1", use_cache=False)
+    assert out["ok"] and "figure" not in out
+    assert runner.figure_record(None, "png") is None
+    with pytest.raises(ValueError, match="figure_format must be one of png, svg, pdf"):
+        run_code("result = 1", figure_format="jpg")
 
 
 def test_cluster_script_runs_the_code_unchanged() -> None:
