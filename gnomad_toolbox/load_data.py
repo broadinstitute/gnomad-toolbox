@@ -48,6 +48,7 @@ VARIANT_DATA = {
             "constraint": "4.1",
             "pext": "v10",
             "browser": "4.1",
+            "clinvar": "20250504",
         },
     },
     "4.1.1": {
@@ -61,6 +62,7 @@ VARIANT_DATA = {
             "constraint": "4.1.2",
             "pext": "v10",
             "browser": "4.1.1",
+            "clinvar": "20250504",
         },
     },
 }
@@ -150,6 +152,11 @@ SUPPORTED_REFERENCE_DATA = {
             "v39": {"reference_genome": "GRCh38"},
             "v49": {"reference_genome": "GRCh38"},
         },
+    },
+    # ClinVar sites, with VEP, as gnomAD hosts them (see annotate_clinvar).
+    "clinvar": {
+        "resource": "clinvar",
+        "versions": {"20250504": {"reference_genome": "GRCh38"}},
     },
 }
 # GENCODE features that locate a gene's variants (see filter_by_gene_symbol).
@@ -246,7 +253,7 @@ def _get_dataset(
 
     :param ht: Pre-loaded Hail Table. If provided, other parameters are ignored.
     :param dataset: Dataset type. One of "variant", "all_sites_an", "coverage",
-        "gencode". Default is variant.
+        "gencode", "clinvar". Default is variant.
     :param data_type: Data type (exomes, genomes, or joint). Default is session value.
     :param version: gnomAD version. Default is session value.
     :param use_latest: If True, use the latest version of the dataset when multiple

@@ -105,6 +105,16 @@ def test_check_code_accepts_toolbox_code() -> None:
     check_code(OK_CODE)
 
 
+def test_check_code_accepts_underscore_fields() -> None:
+    """Fields the code names with a leading underscore can be read back."""
+    check_code(
+        "ht = hl.utils.range_table(3)\n"
+        "ht = ht.annotate(_c=ht.idx * 2)\n"
+        "ht = ht.annotate(**{'_d': ht._c})\n"
+        "result = ht.aggregate(hl.agg.sum(ht._c + ht._d))"
+    )
+
+
 @pytest.mark.parametrize(
     "code,reason",
     [
@@ -120,7 +130,7 @@ def test_check_code_accepts_toolbox_code() -> None:
         ("hl.hadoop_copy('a', 'b')\nresult = 1", ".hadoop_copy"),
         (
             "from gnomad_toolbox.assistant.runner import os\nresult = os.getcwd()",
-            "import of 'os'",
+            "import of 'gnomad_toolbox.assistant.runner.os'",
         ),
         (
             "import gnomad_toolbox.assistant.runner as r\nresult = r.os.getcwd()",
@@ -133,11 +143,44 @@ def test_check_code_accepts_toolbox_code() -> None:
         ("import gnomad_toolbox.load_data as ld\nresult = ld.os.getcwd()", ".os"),
         (
             "from gnomad_toolbox.load_data import _GENCODE_ROWS\nresult = 1",
-            "import of '_GENCODE_ROWS'",
+            "import of 'gnomad_toolbox.load_data._GENCODE_ROWS'",
         ),
+        (
+            "from gnomad_toolbox.assistant.runner import run_code\nresult = 1",
+            "import of 'gnomad_toolbox.assistant.runner.run_code'",
+        ),
+        (
+            "from gnomad_toolbox import cli\nresult = cli.run_code",
+            "import of 'gnomad_toolbox.cli'",
+        ),
+        (
+            "import gnomad_toolbox\n"
+            "gnomad_toolbox.assistant.runner.ALLOWED_IMPORTS.add('os')\nresult = 1",
+            ".assistant",
+        ),
+        ("import gnomad_toolbox\nresult = gnomad_toolbox.mcp_server", ".mcp_server"),
+        (
+            "import gnomad_toolbox.load_data as ld\nresult = ld._GENCODE_ROWS",
+            "._GENCODE_ROWS",
+        ),
+        (
+            "from gnomad_toolbox import load_data\n"
+            "x = hl.struct(_GENCODE_ROWS=1)\nresult = load_data._GENCODE_ROWS",
+            "._GENCODE_ROWS",
+        ),
+        ("result = hl.Table._from_java", "._from_java"),
+        (
+            "from gnomad_toolbox import load_data\n"
+            "load_data.get_gnomad_release = None\nresult = 1",
+            "setting .get_gnomad_release",
+        ),
+        ("del hl.read_table\nresult = 1", "setting .read_table"),
         ("result = getattr(hl.Table, 'wri' + 'te')", "getattr()"),
-        ("from hail.methods import export_vcf\nresult = 1", "import of 'export_vcf'"),
-        ("from hail import *\nresult = 1", "import of '*'"),
+        (
+            "from hail.methods import export_vcf\nresult = 1",
+            "import of 'hail.methods.export_vcf'",
+        ),
+        ("from hail import *\nresult = 1", "import of 'hail.*'"),
         ("result = hl.current_backend().fs", ".fs"),
         ("result = hl.current_backend()", ".current_backend"),
         ("result = hl.spark_context()._gateway", "._gateway"),

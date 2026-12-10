@@ -35,52 +35,65 @@ from gnomad_toolbox.assistant.functions import notes_for, toolbox_calls
 from gnomad_toolbox.assistant.session import init_hail, spark_context
 from gnomad_toolbox.load_data import cache_dir
 
-ALLOWED_IMPORTS = {"hail", "gnomad_toolbox", "gnomad", "math", "collections", "typing"}
-FORBIDDEN_NAMES = {
-    "open",
-    "exec",
-    "eval",
-    "compile",
-    "__import__",
-    "globals",
-    "locals",
-    "vars",
-    "setattr",
-    "delattr",
-    "input",
-    "breakpoint",
-    "getattr",
-}
+ALLOWED_IMPORTS = frozenset(
+    {"hail", "gnomad_toolbox", "gnomad", "math", "collections", "typing"}
+)
+FORBIDDEN_NAMES = frozenset(
+    {
+        "open",
+        "exec",
+        "eval",
+        "compile",
+        "__import__",
+        "globals",
+        "locals",
+        "vars",
+        "setattr",
+        "delattr",
+        "input",
+        "breakpoint",
+        "getattr",
+    }
+)
 # Modules that toolbox modules import themselves, so code could otherwise reach them
 # as `module.os` or `from module import os`.
-FORBIDDEN_MODULES = {
-    "os",
-    "sys",
-    "subprocess",
-    "shutil",
-    "socket",
-    "builtins",
-    "importlib",
-    "io",
-    "pathlib",
-    "tempfile",
-}
+FORBIDDEN_MODULES = frozenset(
+    {
+        "os",
+        "sys",
+        "subprocess",
+        "shutil",
+        "socket",
+        "builtins",
+        "importlib",
+        "io",
+        "pathlib",
+        "tempfile",
+    }
+)
 # Ways into the JVM through Spark's py4j gateway, where Java can run commands.
-JVM_ROUTES = {
-    "_jvm",
-    "_jhc",
-    "_jbackend",
-    "_gateway",
-    "jvm",
-    "java",
-    "Env",
-    "spark_context",
-    "current_backend",
-}
-FORBIDDEN_ATTRS = {"stop", "init", "fs"} | JVM_ROUTES | FORBIDDEN_MODULES
-# The runner and its caches. Code may use the toolbox, but not the tool running it,
-# and no private (underscore) names, such as the toolbox's caches.
-PRIVATE_PACKAGE = "gnomad_toolbox.assistant"
+JVM_ROUTES = frozenset(
+    {
+        "_jvm",
+        "_jhc",
+        "_jbackend",
+        "_gateway",
+        "jvm",
+        "java",
+        "Env",
+        "spark_context",
+        "current_backend",
+    }
+)
+# The runner, its caches, and the entry points that import it. Code may use the
+# toolbox, but not the tool running it.
+RUNNER_MODULES = frozenset({"assistant", "cli", "mcp_server"})
+FORBIDDEN_ATTRS = (
+    frozenset({"stop", "init", "fs"}) | JVM_ROUTES | FORBIDDEN_MODULES | RUNNER_MODULES
+)
+# Packages whose private (underscore) module names, such as the toolbox's caches,
+# code may not read.
+LIBRARIES = frozenset({"gnomad_toolbox", "gnomad", "hail"})
 FORBIDDEN_ATTR_WORDS = ("write", "export", "checkpoint", "hadoop_", "copy_log")
 CACHE_VERSION = 1
 # Tables with keyed rows of at most this many scalar fields are counted and read in
@@ -172,6 +185,34 @@ def _forbidden(name: str) -> bool:
     )
 
 
+def _field_names(tree: ast.AST) -> set:
+    """
+    Return the names code can give fields: keyword arguments and strings.
+
+    :param tree: Parsed code.
+    :return: Names.
+    """
+    return {n.arg for n in ast.walk(tree) if isinstance(n, ast.keyword) and n.arg} | {
+        n.value
+        for n in ast.walk(tree)
+        if isinstance(n, ast.Constant) and isinstance(n.value, str)
+    }
+
+
+def _library_name(name: str) -> bool:
+    """
+    Return whether a loaded toolbox, gnomad, or Hail module defines this name.
+
+    :param name: Attribute name.
+    :return: True if a module of these packages has it.
+    """
+    return any(
+        name in vars(module)
+        for key, module in list(sys.modules.items())
+        if module is not None and key.split(".")[0] in LIBRARIES
+    )
+
+
 def check_code(code: str) -> None:
     """
     Reject code that imports outside the toolbox stack, writes, or touches the session.
@@ -184,6 +225,7 @@ def check_code(code: str) -> None:
         tree = ast.parse(code)
     except SyntaxError as e:
         raise CodeRejected(f"syntax error: {e}") from e
+    fields = _field_names(tree)
     for node in ast.walk(tree):
         if isinstance(node, (ast.Import, ast.ImportFrom)):
             names = (
@@ -195,17 +237,12 @@ def check_code(code: str) -> None:
                 if name.split(".")[0] not in ALLOWED_IMPORTS:
                     raise CodeRejected(f"import of {name!r} is not allowed")
             for alias in node.names:
-                if any(
-                    _forbidden(part) or part.startswith("_")
-                    for part in alias.name.split(".")
-                ):
-                    raise CodeRejected(f"import of {alias.name!r} is not allowed")
                 full = (
                     alias.name
                     if isinstance(node, ast.Import)
                     else f"{node.module}.{alias.name}"
                 )
-                if (full + ".").startswith(PRIVATE_PACKAGE + "."):
+                if any(_forbidden(p) or p.startswith("_") for p in full.split(".")):
                     raise CodeRejected(f"import of {full!r} is not allowed")
         elif isinstance(node, ast.Name) and node.id in FORBIDDEN_NAMES:
             raise CodeRejected(f"{node.id}() is not allowed")
@@ -215,6 +252,17 @@ def check_code(code: str) -> None:
                 raise CodeRejected(
                     f".{attr} is not allowed (no writes, exports, or session changes; "
                     "the Hail session is already running)"
+                )
+            if attr.startswith("_") and (attr not in fields or _library_name(attr)):
+                raise CodeRejected(
+                    f".{attr} is not allowed (private names are refused; a field "
+                    "starting with _ must be created by this code, with a name the "
+                    "libraries do not use)"
+                )
+            if isinstance(node.ctx, (ast.Store, ast.Del)):
+                raise CodeRejected(
+                    f"setting .{attr} is not allowed (code may not change modules or "
+                    "objects; use annotate or select for fields)"
                 )
     if "result" not in {
         t.id

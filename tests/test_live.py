@@ -36,6 +36,18 @@ from gnomad_toolbox.filtering.constraint import (
     get_gene_constraint,
     get_observed_plofs_for_gene_constraint,
 )
+from gnomad_toolbox.filtering.frequency import (
+    filter_by_faf,
+    filter_by_homozygote_count,
+    get_frequencies_by_group,
+    get_joint_frequencies,
+)
+from gnomad_toolbox.filtering.variant import (
+    annotate_clinvar,
+    filter_by_gene_symbol,
+    get_variant_qc,
+)
+from gnomad_toolbox.filtering.vep import filter_by_consequence_category
 
 pytestmark = pytest.mark.live
 
@@ -256,3 +268,56 @@ def test_list_recipes_live() -> None:
     (row,) = [r for r in out["answer"]["rows"] if r["mane_select"]]
     assert row["loeuf"] == pytest.approx(1.1441346736692857)
     assert out["summary"]["missing"]["items"] == ["NOTAGENE"]
+
+
+def test_frequency_functions_live() -> None:
+    """Ancestry rows, hemizygotes, joint comparisons, and fafmax on real rows."""
+    init_hail()
+    groups = get_frequencies_by_group(
+        "1-55051215-G-GA", data_type="exomes", version="4.1.1"
+    ).collect()
+    assert [(g.gen_anc, g.AC) for g in groups[:2]] == [(None, 192), ("afr", 143)]
+    assert len(groups) == 10 and groups[0].n_samples == 730947
+    overall, xx, xy = get_frequencies_by_group(
+        "X-101398121-G-A", data_type="exomes", version="4.1.1", by_sex=True
+    ).collect()[:3]
+    assert overall.hemizygote_count == xy.AC == 67641
+    assert (xx.sex, xx.hemizygote_count, xy.homozygote_count) == ("XX", 0, 0)
+    (joint,) = get_joint_frequencies("1-55051215-G-GA").collect()
+    assert joint.found_in == "both"
+    assert (joint.exomes.AC, joint.genomes.AC, joint.joint.AC) == (192, 727, 919)
+    assert joint.cmh_p_value == pytest.approx(0.3199243537262247)
+    pcsk9 = filter_by_gene_symbol("PCSK9", data_type="exomes", version="4.1.1")
+    assert filter_by_faf(min_faf=0.05, ht=pcsk9).count() == 37
+    gla = filter_by_gene_symbol("GLA", data_type="exomes", version="4.1.1")
+    plof = filter_by_consequence_category(plof=True, gene_symbol="GLA", ht=gla)
+    assert filter_by_homozygote_count(ht=plof).count() == 4
+    assert filter_by_homozygote_count(ht=plof, include_hemizygotes=False).count() == 0
+
+
+def test_qc_and_clinvar_live() -> None:
+    """QC filters follow their evidence; ClinVar 20250504 annotates PCSK9."""
+    init_hail()
+    pcsk9 = filter_by_gene_symbol("PCSK9", data_type="exomes", version="4.1.1")
+    qc = get_variant_qc(ht=pcsk9)
+    out = qc.aggregate(
+        hl.struct(
+            vqsr=hl.agg.count_where(qc.filters.contains("AS_VQSR")),
+            mismatch=hl.agg.count_where(
+                qc.filters.contains("AS_VQSR")
+                != hl.or_else(qc.vqslod < qc.vqslod_cutoff, False)
+            ),
+        )
+    )
+    assert (out.vqsr, out.mismatch) == (383, 0)
+    cv = annotate_clinvar(pcsk9)
+    out = cv.aggregate(
+        hl.struct(
+            n=hl.agg.count_where(hl.is_defined(cv.clinvar)),
+            plp=hl.agg.count_where(cv.clinvar.pathogenic_or_likely_pathogenic),
+            unrated=hl.agg.count_where(
+                hl.is_defined(cv.clinvar) & hl.is_missing(cv.clinvar.gold_stars)
+            ),
+        )
+    )
+    assert (out.n, out.plp, out.unrated) == (977, 6, 0)

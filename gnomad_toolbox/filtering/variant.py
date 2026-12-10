@@ -1,5 +1,6 @@
 """Functions to filter the gnomAD sites HT to a specific set of variants."""
 
+import re
 from typing import Dict, List, Optional, Tuple, Union
 
 import hail as hl
@@ -11,6 +12,7 @@ from gnomad_toolbox.load_data import (
     RESOURCES_BY_BUILD,
     _closed_range,
     _get_dataset,
+    _require_fields,
     get_gencode_features,
 )
 
@@ -19,6 +21,34 @@ from gnomad_toolbox.load_data import (
 # most of a second); reading the rows of 20 kb of genome between two ranges takes
 # about as long.
 MAX_GAP_BP = 20_000
+# Allele-specific site metrics behind the VQSR filter (see get_variant_qc).
+QC_METRICS = [
+    "AS_QD",
+    "AS_FS",
+    "AS_SOR",
+    "AS_MQ",
+    "AS_MQRankSum",
+    "AS_ReadPosRankSum",
+    "AS_pab_max",
+]
+# ClinVar review status, as written in the ClinVar VCF, to the review's gold stars.
+CLINVAR_GOLD_STARS = {
+    "practice_guideline": 4,
+    "reviewed_by_expert_panel": 3,
+    "criteria_provided,_multiple_submitters,_no_conflicts": 2,
+    "criteria_provided,_conflicting_classifications": 1,
+    "criteria_provided,_conflicting_interpretations": 1,
+    "criteria_provided,_single_submitter": 1,
+    "no_assertion_criteria_provided": 0,
+    "no_assertion_provided": 0,
+    "no_classification_provided": 0,
+    "no_classification_for_the_single_variant": 0,
+    "no_classifications_from_unflagged_records": 0,
+    "no_interpretation_for_the_single_variant": 0,
+}
+# ClinVar classifications that start with pathogenic or likely pathogenic, e.g.
+# "Pathogenic/Likely_pathogenic" or "Likely_pathogenic,_low_penetrance".
+CLINVAR_PLP = "^(Pathogenic|Likely_pathogenic)([,/]|$)"
 
 
 def _merge_ranges(
@@ -139,6 +169,22 @@ def _by_contig(
     return ranges
 
 
+def _grch38_contig(text: str) -> str:
+    """
+    Add the "chr" prefix of GRCh38 contigs to a contig or variant ID without it.
+
+    The browser writes GRCh38 variants without it, e.g. "1-55051215-G-GA".
+
+    :param text: Contig, or variant ID that starts with its contig.
+    :return: The text with a GRCh38 contig name, e.g. "chr1-55051215-G-GA".
+    """
+    if text.lower().startswith("chr"):
+        return text
+    parts = re.split("([-:])", text, maxsplit=1)
+    contig = parts[0].upper()
+    return "chr" + ("M" if contig == "MT" else contig) + "".join(parts[1:])
+
+
 def get_single_variant(
     variant: Optional[str] = None,
     contig: Optional[str] = None,
@@ -157,7 +203,9 @@ def get_single_variant(
         provided. If `variant` is provided, `contig`, `position`, `ref`, and `alt` are
         ignored.
 
-    If the variant is not in the Table, the returned Table has no rows.
+    If the variant is not in the Table, the returned Table has no rows. On GRCh38
+    Tables, contigs without "chr", as the browser writes them (e.g.
+    "1-55051215-G-GA"), are read as GRCh38 contigs ("chr1").
 
     :param variant: Variant string in the format "chr12-235245-A-C" or
         "chr12:235245:A:C". If provided, `contig`, `position`, `ref`, and `alt` are
@@ -180,6 +228,9 @@ def get_single_variant(
 
     # Determine the reference genome build for the ht.
     build = get_reference_genome(ht.locus).name
+    if build == "GRCh38":
+        variant = variant and _grch38_contig(variant)
+        contig = contig and _grch38_contig(str(contig))
 
     # Filter to the Locus of the variant of interest.
     variant = parse_variant(variant, contig, position, ref, alt, build)
@@ -482,3 +533,167 @@ def get_age_distribution(
         )
 
     return ht
+
+
+def filter_by_in_silico_predictors(
+    min_revel: Optional[float] = None,
+    min_cadd_phred: Optional[float] = None,
+    min_spliceai: Optional[float] = None,
+    min_pangolin: Optional[float] = None,
+    min_phylop: Optional[float] = None,
+    require_all: bool = True,
+    **kwargs,
+) -> hl.Table:
+    """
+    Keep variants whose in silico predictor scores reach the given cutoffs.
+
+    The scores are in the Table's `in_silico_predictors` struct: REVEL (`revel_max`,
+    the highest over transcripts; missense variants only), CADD (`cadd.phred`),
+    SpliceAI (`spliceai_ds_max`, the highest delta score), Pangolin
+    (`pangolin_largest_ds`, negative for a splice site loss, so its absolute value is
+    compared), and phyloP (`phylop`). A variant without a score (e.g. no REVEL score
+    for a variant that is not missense) does not reach that cutoff.
+
+    For cutoffs calibrated for ACMG PP3 and BP4, see Pejaver et al. 2022 (REVEL, CADD,
+    phyloP) and Walker et al. 2023 (SpliceAI).
+
+    .. note::
+
+        The joint Table has no in silico scores; use the exomes or genomes Table.
+
+    :param min_revel: Optional smallest REVEL score to keep (inclusive).
+    :param min_cadd_phred: Optional smallest CADD phred score to keep (inclusive).
+    :param min_spliceai: Optional smallest SpliceAI delta score to keep (inclusive).
+    :param min_pangolin: Optional smallest absolute Pangolin score to keep
+        (inclusive).
+    :param min_phylop: Optional smallest phyloP score to keep (inclusive).
+    :param require_all: Whether a variant must reach every given cutoff (True, the
+        default) or at least one (False).
+    :param kwargs: Arguments to pass to `_get_dataset`.
+    :return: Table with the variants that reach the cutoffs.
+    """
+    ht = _get_dataset(dataset="variant", **kwargs)
+    _require_fields(ht, "filter_by_in_silico_predictors", ["in_silico_predictors"])
+    scores = ht.in_silico_predictors
+    tests = [
+        hl.or_else(score >= cutoff, False)
+        for score, cutoff in [
+            (scores.revel_max, min_revel),
+            (scores.cadd.phred, min_cadd_phred),
+            (scores.spliceai_ds_max, min_spliceai),
+            (hl.abs(scores.pangolin_largest_ds), min_pangolin),
+            (scores.phylop, min_phylop),
+        ]
+        if cutoff is not None
+    ]
+    if not tests:
+        raise ValueError("Give at least one cutoff, e.g. min_revel=0.5.")
+    keep = tests[0]
+    for test in tests[1:]:
+        keep = (keep & test) if require_all else (keep | test)
+
+    return ht.filter(keep)
+
+
+def get_variant_qc(variant: Optional[str] = None, **kwargs) -> hl.Table:
+    """
+    Get the evidence behind variants' QC filters.
+
+    gnomAD v4 has three filters: AS_VQSR (the allele-specific VQSR score is below
+    the cutoff for the variant's type), InbreedingCoeff (the inbreeding coefficient is
+    below the cutoff: too many heterozygous carriers), and AC0 (no high-quality
+    genotype carries the allele). Each row has the filters and the numbers behind
+    them: `vqslod` with `vqslod_cutoff` (the SNV or indel cutoff of the Table's
+    `filtering_model` global), `inbreeding_coeff` with `inbreeding_coeff_cutoff`, and
+    `adj_AC`; the allele-specific site metrics that VQSR uses (`metrics`: QD, FS, SOR,
+    MQ, MQRankSum, ReadPosRankSum, and pab_max, the highest p-value of an allele
+    balance test in heterozygous carriers); `region_flags` (e.g. lcr, segdup); and the
+    carriers' allele balance, genotype quality, and depth histograms (`ab_hist_alt`,
+    `gq_hist_alt`, `dp_hist_alt`).
+
+    .. note::
+
+        For gnomAD v4 exomes and genomes. The joint Table has no site metrics; use
+        the exomes or genomes Table.
+
+    :param variant: Optional variant, e.g. "1-55051215-G-GA"; only its row is read,
+        as with get_single_variant. Default is None (the rows of `ht`).
+    :param kwargs: Arguments to pass to get_single_variant (with `variant`) or
+        `_get_dataset`.
+    :return: Table with the filters and the evidence behind them.
+    """
+    if variant:
+        ht = get_single_variant(variant, **kwargs)
+    else:
+        ht = _get_dataset(dataset="variant", **kwargs)
+    _require_fields(ht, "get_variant_qc", ["info", "filters", "freq"])
+    # The cutoffs are globals; kept under other names so that rows can have them.
+    ht = ht.annotate_globals(
+        qc_cutoffs=hl.struct(
+            snv=ht.filtering_model.snv_cutoff.min_score,
+            indel=ht.filtering_model.indel_cutoff.min_score,
+            inbreeding_coeff=ht.inbreeding_coeff_cutoff,
+        )
+    ).drop("inbreeding_coeff_cutoff")
+    cutoffs = ht.qc_cutoffs
+    snv = (hl.len(ht.alleles[0]) == 1) & (hl.len(ht.alleles[1]) == 1)
+    hists = ht.histograms.qual_hists
+    ht = ht.select(
+        "filters",
+        vqslod=ht.info.AS_VQSLOD,
+        vqslod_cutoff=hl.if_else(snv, cutoffs.snv, cutoffs.indel),
+        inbreeding_coeff=ht.info.inbreeding_coeff,
+        inbreeding_coeff_cutoff=cutoffs.inbreeding_coeff,
+        adj_AC=ht.freq[ht.freq_index_dict["adj"]].AC,
+        metrics=ht.info.select(*QC_METRICS),
+        region_flags=ht.region_flags,
+        ab_hist_alt=hists.ab_hist_alt,
+        gq_hist_alt=hists.gq_hist_alt,
+        dp_hist_alt=hists.dp_hist_alt,
+    )
+
+    return ht.select_globals()
+
+
+def annotate_clinvar(ht: hl.Table, version: Optional[str] = None) -> hl.Table:
+    """
+    Add each variant's ClinVar classification, from the ClinVar Table gnomAD hosts.
+
+    Adds a `clinvar` struct, missing for variants not in ClinVar, with
+    `variation_id`, `clinical_significance` (e.g. "Pathogenic/Likely_pathogenic"),
+    `pathogenic_or_likely_pathogenic` (the classification starts with pathogenic or
+    likely pathogenic; conflicting classifications are not), `review_status`,
+    `gold_stars` (0 to 4, from the review status), and `conditions` (separated by
+    "|").
+
+    Only the ClinVar rows at the Table's variants are read: their positions are
+    collected first (one Hail job), so use it on a Table narrowed to genes, regions,
+    or variants, not on a whole release Table.
+
+    :param ht: Table keyed by locus and alleles (GRCh38).
+    :param version: ClinVar release, e.g. "20250504". Default is the one that goes
+        with the session's gnomAD version.
+    :return: Table with a `clinvar` field.
+    """
+    if get_reference_genome(ht.locus).name != "GRCh38":
+        raise ValueError("annotate_clinvar needs a GRCh38 Table.")
+    positions = ht.aggregate(
+        hl.agg.collect_as_set(hl.tuple([ht.locus.contig, ht.locus.position]))
+    )
+    ranges: Dict[str, List[Tuple[int, int]]] = {}
+    for contig, position in positions:
+        ranges.setdefault(contig, []).append((position, position))
+    clinvar = _get_dataset(dataset="clinvar", version=version)
+    clinvar = _filter_to_ranges(clinvar, ranges) if ranges else clinvar.head(0)
+    significance = hl.delimit(clinvar.info.CLNSIG, ",")
+    review = hl.delimit(clinvar.info.CLNREVSTAT, ",")
+    clinvar = clinvar.select(
+        variation_id=clinvar.rsid,
+        clinical_significance=significance,
+        pathogenic_or_likely_pathogenic=significance.matches(CLINVAR_PLP),
+        review_status=review,
+        gold_stars=hl.literal(CLINVAR_GOLD_STARS).get(review),
+        conditions=hl.delimit(clinvar.info.CLNDN, ","),
+    )
+
+    return ht.annotate(clinvar=clinvar.select_globals()[ht.key])

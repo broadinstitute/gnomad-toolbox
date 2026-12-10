@@ -115,6 +115,45 @@ FUNCTION_NOTES: Dict[str, Dict[str, Any]] = {
         "applies": ["One variant."],
         "does_not_apply": [NO_PASS],
     },
+    "filter_by_in_silico_predictors": {
+        "does": "Keeps variants whose in silico scores reach the given cutoffs.",
+        "applies": [
+            "in_silico_predictors: revel_max >= min_revel, cadd.phred >= "
+            "min_cadd_phred, spliceai_ds_max >= min_spliceai, "
+            "abs(pangolin_largest_ds) >= min_pangolin, phylop >= min_phylop; all "
+            "given cutoffs (require_all=True) or any one.",
+            "A missing score does not reach its cutoff.",
+        ],
+        "does_not_apply": [NO_PASS, NO_AF, "Does not work on the joint Table."],
+    },
+    "get_variant_qc": {
+        "does": (
+            "The filters and the evidence behind them: AS_VQSLOD and its SNV or "
+            "indel cutoff, inbreeding coefficient and cutoff, adj AC, AS_* site "
+            "metrics, region flags, and the carriers' allele balance, GQ, and DP "
+            "histograms."
+        ),
+        "applies": ["variant= reads one variant, otherwise the rows of ht=."],
+        "does_not_apply": [NO_PASS, "Does not work on the joint Table."],
+    },
+    "annotate_clinvar": {
+        "does": (
+            "Adds a clinvar struct from the ClinVar Table gnomAD hosts (20250504): "
+            "variation_id, clinical_significance, pathogenic_or_likely_pathogenic, "
+            "review_status, gold_stars, conditions."
+        ),
+        "applies": [
+            "Collects the Table's positions (one Hail job) and reads only those "
+            "ClinVar rows; missing for variants not in ClinVar.",
+            "pathogenic_or_likely_pathogenic: the classification starts with "
+            "Pathogenic or Likely_pathogenic (conflicting classifications are not).",
+        ],
+        "does_not_apply": [
+            "Does not filter: keep ClinVar variants with "
+            "ht.filter(hl.is_defined(ht.clinvar)).",
+            "Not for whole release Tables (it collects every position).",
+        ],
+    },
     "get_ancestry_callstats": {
         "does": "Selects adj AC/AF/AN/homozygote_count per genetic ancestry group.",
         "applies": [
@@ -131,7 +170,7 @@ FUNCTION_NOTES: Dict[str, Dict[str, Any]] = {
         "applies": [
             "One variant; adj frequencies for each requested genetic ancestry group.",
         ],
-        "does_not_apply": [NO_PASS, "Does not work on the joint Table."],
+        "does_not_apply": [NO_PASS],
     },
     "filter_by_max_af": {
         "does": "Keeps variants whose AF in one freq group is at most max_af.",
@@ -141,6 +180,66 @@ FUNCTION_NOTES: Dict[str, Dict[str, Any]] = {
             "include_missing=True.",
         ],
         "does_not_apply": [NO_PASS, "Does not work on the joint Table."],
+    },
+    "get_frequencies_by_group": {
+        "does": (
+            "One row per variant and frequency group: all samples, then each "
+            "genetic ancestry group (and XX/XY with by_sex=True), with adj AC, AN, "
+            "AF, homozygote_count, hemizygote_count, faf95, and n_samples."
+        ),
+        "applies": [
+            "Adj (high-quality genotype) frequencies; variant= reads one variant, "
+            "otherwise the rows of ht=.",
+            "subset= uses a subset's groups: non_ukb (exomes), hgdp or tgp "
+            "(genomes). On the joint Table, the joint frequencies.",
+            "hemizygote_count is the XY AC on chrX/chrY outside the PARs (XY "
+            "carriers are not in homozygote_count there); 0 elsewhere.",
+        ],
+        "does_not_apply": [
+            NO_PASS,
+            "faf95 is missing for groups FAF leaves out (e.g. asj, fin, remaining).",
+        ],
+    },
+    "filter_by_homozygote_count": {
+        "does": "Keeps variants with at least min_count homozygous carriers.",
+        "applies": [
+            "homozygote_count of freq[freq_index_dict[freq_key]] (default adj) "
+            ">= min_count (default 1); with include_hemizygotes=True (default), "
+            "hemizygous XY carriers on chrX/chrY outside the PARs count too.",
+        ],
+        "does_not_apply": [NO_PASS, "No consequence filter."],
+    },
+    "filter_by_faf": {
+        "does": (
+            "Keeps variants by fafmax, the highest filtering allele frequency "
+            "across genetic ancestry groups (faf95 by default)."
+        ),
+        "applies": [
+            "max_faf >= fafmax and/or fafmax >= min_faf (inclusive); a missing "
+            "fafmax (every group's FAF is 0) counts as 0.",
+            "Exomes: fafmax.gnomad (fafmax.non_ukb with subset='non_ukb'); "
+            "genomes: fafmax; joint: joint.fafmax.",
+        ],
+        "does_not_apply": [
+            NO_PASS,
+            "Bottlenecked groups (asj, fin, ...) are not in fafmax.",
+        ],
+    },
+    "get_joint_frequencies": {
+        "does": (
+            "Exome, genome, and joint adj frequencies side by side, with each data "
+            "type's filters, found_in, and the CMH and stat_union tests of whether "
+            "the exome and genome frequencies differ."
+        ),
+        "applies": [
+            "The joint Table (v4.1); variant= reads one variant; gen_anc= uses one "
+            "genetic ancestry group's frequencies.",
+            "found_in: the data types with adj AC > 0.",
+        ],
+        "does_not_apply": [
+            NO_PASS,
+            "The joint frequency includes a data type whose filters are not empty.",
+        ],
     },
     "filter_by_consequence_category": {
         "does": "Keeps variants in the chosen VEP consequence categories.",

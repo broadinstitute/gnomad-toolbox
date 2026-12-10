@@ -243,7 +243,8 @@ FIELD_DOCS: Dict[str, Dict[str, Any]] = {
         "pitfalls": [
             "v4 renamed 'pop' to 'gen_anc' and 'popmax' to 'grpmax'.",
             "Genomes also carry HGDP and 1000 Genomes subset groups (keys hgdp_* and "
-            "tgp_*); get_ancestry_callstats only selects the gnomAD groups.",
+            "tgp_*); get_ancestry_callstats and get_frequencies_by_group select them "
+            "with subset='hgdp' or 'tgp'.",
         ],
         "sources": [
             f"{METHODS_REF}: gnomad/sample_qc/ancestry.py#L19 (GEN_ANC_NAMES)",

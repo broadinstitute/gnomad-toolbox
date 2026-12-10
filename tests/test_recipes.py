@@ -3,6 +3,7 @@
 import ast
 import inspect
 import os
+import re
 
 import black
 import hail as hl
@@ -1742,3 +1743,308 @@ def test_joint_table_errors_are_clear(stand_in_reads) -> None:
         "exomes_age_distributions",
         "genomes_age_distributions",
     ]
+
+
+def _one_row(table: str, ht: hl.Table, locus: str, spec: dict) -> list:
+    """
+    Run a query plan on one stand-in row of a release table.
+
+    :param table: 'exomes', 'genomes', or 'joint'.
+    :param ht: Table built from the stand-in table.
+    :param locus: Locus of the row, e.g. "chrX:101398121".
+    :param spec: Field values of the row, by path.
+    :return: Output rows.
+    """
+    contig, position = locus.split(":")
+    row = build_row(table, spec)
+    row["locus"] = hl.Locus(contig, int(position), "GRCh38")
+    row["alleles"] = ["G", "A"]
+    return evaluate_table(ht._tir, row, release_globals(table))[0]
+
+
+@pytest.mark.parametrize(
+    "variant", ["1-100-G-A", "chr1:100:G:A", "x-100-G-A", "MT-100-G-A"]
+)
+def test_single_variant_takes_browser_ids(stand_in_reads, variant) -> None:
+    """GRCh38 variant IDs without "chr", as the browser writes them, are found."""
+    with _stand_in_hail("exomes", []):
+        ht = filtering_variant.get_single_variant(
+            variant, data_type="exomes", version="4.1.1"
+        )
+    contig = {"x": "chrX", "MT": "chrM"}.get(variant.split("-")[0], "chr1")
+    assert len(_one_row("exomes", ht, f"{contig}:100", {})) == 1
+    assert filtering_variant._grch38_contig("12") == "chr12"
+
+
+def _numbered_freq(table: str, struct: str = "") -> dict:
+    """
+    Give each freq entry its index as AC, and each faf entry its index / 1000.
+
+    :param table: 'exomes', 'genomes', or 'joint'.
+    :param struct: Struct holding freq, e.g. 'joint', or '' for the top level.
+    :return: Row spec.
+    """
+    prefix = f"{struct}." if struct else ""
+    meta = release_globals(table)
+    meta = meta[f"{struct}_globals"] if struct else meta
+    return {
+        f"{prefix}freq": [
+            {"AC": i, "AN": 1000, "AF": i / 1000, "homozygote_count": 1}
+            for i in range(len(meta["freq_meta"]))
+        ],
+        f"{prefix}faf": [
+            {"faf95": i / 1000, "faf99": i / 2000} for i in range(len(meta["faf_meta"]))
+        ],
+    }
+
+
+@pytest.mark.parametrize(
+    "locus,hemizygous", [("chrX:101398121", True), ("chr1:100", False)]
+)
+def test_frequencies_by_group(stand_in_reads, locus, hemizygous) -> None:
+    """Each group's row has its callstats, FAF, sample count, and hemizygotes."""
+    with _stand_in_hail("exomes", []):
+        ht = filtering_frequency.get_frequencies_by_group(
+            data_type="exomes", version="4.1.1", by_sex=True
+        )
+    out = _one_row("exomes", ht, locus, _numbered_freq("exomes"))
+    meta = release_globals("exomes")
+    fi, faf_i = meta["freq_index_dict"], meta["faf_index_dict"]
+    groups = [(r["gen_anc"], r["sex"]) for r in out]
+    assert groups[:4] == [(None, None), (None, "XX"), (None, "XY"), ("afr", None)]
+    assert len(out) == 3 * 9 + 3
+    rows = {(r["gen_anc"], r["sex"]): r for r in out}
+    for (gen_anc, sex), key in [
+        ((None, None), "adj"),
+        (("afr", "XX"), "afr_XX_adj"),
+        (("asj", None), "asj_adj"),
+    ]:
+        r = rows[(gen_anc, sex)]
+        assert r["AC"] == fi[key]
+        assert r["homozygote_count"] == 1
+        assert r["n_samples"] == meta["freq_meta_sample_count"][fi[key]]
+        assert r["faf95"] == (faf_i[key] / 1000 if key in faf_i else None)
+        xy = 0 if sex == "XX" else fi[key.replace("adj", "XY_adj")]
+        assert r["hemizygote_count"] == (xy if hemizygous else 0)
+    assert list(ht.row)[2:] == [
+        "filters",
+        "gen_anc",
+        "sex",
+        "AC",
+        "AN",
+        "AF",
+        "homozygote_count",
+        "hemizygote_count",
+        "faf95",
+        "n_samples",
+    ]
+
+
+def test_frequencies_by_group_subsets_and_joint(stand_in_reads) -> None:
+    """Subset groups are named by population; joint reads joint.freq."""
+    with _stand_in_hail("genomes", []):
+        tgp = filtering_frequency.get_frequencies_by_group(
+            subset="tgp", data_type="genomes", version="4.1.1"
+        )
+    out = _one_row("genomes", tgp, "chr1:100", _numbered_freq("genomes"))
+    fi = release_globals("genomes")["freq_index_dict"]
+    assert out[0]["AC"] == fi["tgp_adj"]
+    assert {"yri", "ceu"} <= {r["gen_anc"] for r in out}
+    with _stand_in_hail("joint", []):
+        joint = filtering_frequency.get_frequencies_by_group(
+            data_type="joint", version="4.1"
+        )
+        with pytest.raises(ValueError, match="no subset frequencies"):
+            filtering_frequency.get_frequencies_by_group(
+                subset="tgp", data_type="joint", version="4.1"
+            )
+    out = _one_row("joint", joint, "chr1:100", _numbered_freq("joint", "joint"))
+    jfi = release_globals("joint")["joint_globals"]["freq_index_dict"]
+    assert [r["AC"] for r in out[:2]] == [jfi["adj"], jfi["afr_adj"]]
+    assert list(joint.row)[2:4] == ["exomes_filters", "genomes_filters"]
+
+
+@pytest.mark.parametrize(
+    "locus,hom,xy_ac,include,kept",
+    [
+        ("chr1:100", 1, 5, True, True),
+        ("chr1:100", 0, 5, True, False),
+        ("chrX:101398121", 0, 5, True, True),
+        ("chrX:101398121", 0, 5, False, False),
+        ("chrX:101398121", 0, 0, True, False),
+    ],
+)
+def test_filter_by_homozygote_count(  # pylint: disable=too-many-arguments
+    stand_in_reads, locus, hom, xy_ac, include, kept
+) -> None:
+    """Homozygotes count; hemizygous XY carriers count outside the PARs."""
+    fi = release_globals("exomes")["freq_index_dict"]
+    freq = [{"AC": 0, "homozygote_count": 0} for _ in fi]
+    freq[fi["adj"]] = {"AC": 10, "homozygote_count": hom}
+    freq[fi["XY_adj"]] = {"AC": xy_ac, "homozygote_count": 0}
+    with _stand_in_hail("exomes", []):
+        ht = filtering_frequency.filter_by_homozygote_count(
+            include_hemizygotes=include, data_type="exomes", version="4.1.1"
+        )
+    assert len(_one_row("exomes", ht, locus, {"freq": freq})) == int(kept)
+
+
+@pytest.mark.parametrize(
+    "table,path,value,kwargs,kept",
+    [
+        ("exomes", "fafmax.gnomad.faf95_max", 0.06, {"min_faf": 0.05}, True),
+        ("exomes", "fafmax.gnomad.faf95_max", None, {"min_faf": 0.05}, False),
+        ("exomes", "fafmax.gnomad.faf95_max", None, {"max_faf": 0.001}, True),
+        ("exomes", "fafmax.gnomad.faf95_max", 0.002, {"max_faf": 0.001}, False),
+        (
+            "exomes",
+            "fafmax.non_ukb.faf95_max",
+            0.002,
+            {"max_faf": 0.001, "subset": "non_ukb"},
+            False,
+        ),
+        ("exomes", "fafmax.gnomad.faf99_max", 0.002, {"max_faf": 0.001}, True),
+        ("genomes", "fafmax.faf95_max", 0.06, {"min_faf": 0.05}, True),
+        ("joint", "joint.fafmax.faf95_max", 0.06, {"min_faf": 0.05}, True),
+    ],
+)
+def test_filter_by_faf(  # pylint: disable=too-many-arguments
+    stand_in_reads, table, path, value, kwargs, kept
+) -> None:
+    """Each table's fafmax struct is read; a missing fafmax counts as 0."""
+    version = "4.1" if table == "joint" else "4.1.1"
+    with _stand_in_hail(table, []):
+        ht = filtering_frequency.filter_by_faf(
+            **kwargs, data_type=table, version=version
+        )
+    spec = {path: value} if value is not None else {}
+    assert len(_one_row(table, ht, "chr1:100", spec)) == int(kept)
+
+
+def test_filter_by_faf_rejects(stand_in_reads) -> None:
+    """A cutoff is required; subsets need their own fafmax."""
+    with _stand_in_hail("genomes", []):
+        with pytest.raises(ValueError, match="Give max_faf, min_faf"):
+            filtering_frequency.filter_by_faf(data_type="genomes")
+        with pytest.raises(ValueError, match="no fafmax for the hgdp subset"):
+            filtering_frequency.filter_by_faf(
+                0.01, subset="hgdp", data_type="genomes", version="4.1.1"
+            )
+
+
+@pytest.mark.parametrize(
+    "spec,found_in",
+    [
+        ({"genomes.freq": [{"AC": 2}] * 100}, "genomes"),
+        (
+            {"genomes.freq": [{"AC": 2}] * 100, "exomes.freq": [{"AC": 1}] * 100},
+            "both",
+        ),
+        ({"exomes.freq": [{"AC": 0}] * 100}, None),
+    ],
+)
+def test_joint_frequencies(stand_in_reads, spec, found_in) -> None:
+    """Exome, genome, and joint callstats side by side, with found_in and tests."""
+    with _stand_in_hail("joint", []):
+        ht = filtering_frequency.get_joint_frequencies("chr1-100-G-A", gen_anc="AFR")
+    spec = {
+        **spec,
+        "joint.freq": [{"AC": 3}] * 100,
+        "freq_comparison_stats.stat_union.p_value": 0.5,
+        "region_flags.not_called_in_exomes": False,
+    }
+    out = _one_row("joint", ht, "chr1:100", spec)[0]
+    assert out["found_in"] == found_in
+    assert out["joint"]["AC"] == 3
+    assert out["stat_union_p_value"] == 0.5
+    assert out["not_called_in_exomes"] is False
+    if "exomes.freq" not in spec:
+        assert out["exomes"]["AC"] is None
+        assert out["exomes"]["filters"] is None
+    assert list(out["exomes"]) == ["AC", "AN", "AF", "homozygote_count", "filters"]
+
+
+@pytest.mark.parametrize(
+    "kwargs,scores,kept",
+    [
+        ({"min_revel": 0.5}, {"revel_max": 0.7}, True),
+        ({"min_revel": 0.5}, {"revel_max": 0.3}, False),
+        ({"min_revel": 0.5}, {}, False),
+        ({"min_pangolin": 0.2}, {"pangolin_largest_ds": -0.4}, True),
+        (
+            {"min_revel": 0.5, "min_cadd_phred": 20},
+            {"revel_max": 0.7, "cadd.phred": 10.0},
+            False,
+        ),
+        (
+            {"min_revel": 0.5, "min_cadd_phred": 20, "require_all": False},
+            {"revel_max": 0.7, "cadd.phred": 10.0},
+            True,
+        ),
+        ({"min_spliceai": 0.2, "min_phylop": 2}, {"spliceai_ds_max": 0.5}, False),
+    ],
+)
+def test_filter_by_in_silico_predictors(stand_in_reads, kwargs, scores, kept) -> None:
+    """Scores reach their cutoffs; missing scores do not."""
+    with _stand_in_hail("exomes", []):
+        ht = filtering_variant.filter_by_in_silico_predictors(
+            **kwargs, data_type="exomes", version="4.1.1"
+        )
+    spec = {f"in_silico_predictors.{k}": v for k, v in scores.items()}
+    assert len(_one_row("exomes", ht, "chr1:100", spec)) == int(kept)
+
+
+def test_in_silico_and_qc_reject(stand_in_reads) -> None:
+    """No cutoff is an error, and the joint table has neither scores nor metrics."""
+    with _stand_in_hail("joint", []):
+        with pytest.raises(ValueError, match="at least one cutoff"):
+            filtering_variant.filter_by_in_silico_predictors(
+                data_type="exomes", version="4.1.1"
+            )
+        with pytest.raises(ValueError, match="needs the row field"):
+            filtering_variant.get_variant_qc(data_type="joint", version="4.1")
+
+
+@pytest.mark.parametrize(
+    "alleles,cutoff", [(["G", "A"], "snv"), (["G", "GA"], "indel")]
+)
+def test_variant_qc(stand_in_reads, alleles, cutoff) -> None:
+    """The VQSLOD cutoff is the SNV or indel one from the filtering model."""
+    with _stand_in_hail("exomes", []):
+        ht = filtering_variant.get_variant_qc(data_type="exomes", version="4.1.1")
+    row = build_row(
+        "exomes",
+        {"info.AS_VQSLOD": -3.0, "info.AS_QD": 2.5, "filters": ["AS_VQSR"]},
+    )
+    row["locus"] = hl.Locus("chr1", 100, "GRCh38")
+    row["alleles"] = alleles
+    out = evaluate_table(ht._tir, row, release_globals("exomes"))[0][0]
+    model = release_globals("exomes")["filtering_model"]
+    assert out["vqslod_cutoff"] == model[f"{cutoff}_cutoff"]["min_score"]
+    assert out["vqslod"] == -3.0
+    assert out["filters"] == {"AS_VQSR"}
+    assert out["metrics"]["AS_QD"] == 2.5
+    assert out["inbreeding_coeff_cutoff"] == -0.3
+
+
+def test_clinvar_dataset_and_rules(stand_in_reads, monkeypatch) -> None:
+    """The ClinVar Table is the public one; P/LP and gold stars follow ClinVar."""
+    paths = []
+    monkeypatch.setattr(hl, "read_table", lambda path, **kw: paths.append(path))
+    _get_dataset(dataset="clinvar")
+    assert paths == [
+        "gs://gcp-public-data--gnomad/resources/grch38/clinvar/clinvar_20250504.ht"
+    ]
+    plp = re.compile(filtering_variant.CLINVAR_PLP)
+    for significance, expected in [
+        ("Pathogenic", True),
+        ("Likely_pathogenic,_low_penetrance", True),
+        ("Pathogenic/Likely_pathogenic/Pathogenic,_low_penetrance", True),
+        ("Conflicting_classifications_of_pathogenicity", False),
+        ("Uncertain_significance", False),
+        ("Pathogenicity_unknown", False),
+    ]:
+        assert bool(plp.search(significance)) is expected
+    stars = filtering_variant.CLINVAR_GOLD_STARS
+    assert stars["criteria_provided,_multiple_submitters,_no_conflicts"] == 2
+    assert stars["reviewed_by_expert_panel"] == 3

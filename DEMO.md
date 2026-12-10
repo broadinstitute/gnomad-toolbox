@@ -441,10 +441,11 @@ main and are not fixed here unless noted.
    (Java 17), so the README setup fails on Java 11. 3.1.24 works. The installer has no
    version option. `gnomad-toolbox doctor` detects the mismatch from the jar's class
    files and prints the command for 3.1.24; the container image installs 3.1.24.
-2. **`get_single_variant` needs `chr`-prefixed IDs on GRCh38.** `"1-55051215-G-GA"`
-   raises "Contig '1' is not in the reference genome 'GRCh38'". The recipes normalize
-   IDs. It also ran `ht.count()` only to log a warning, an extra pass over the data;
-   that count is removed on this branch (see 14).
+2. **Fixed on this branch: `get_single_variant` needed `chr`-prefixed IDs on
+   GRCh38.** `"1-55051215-G-GA"`, as the browser writes it, raised "Contig '1' is not
+   in the reference genome 'GRCh38'". On GRCh38 tables it now adds the prefix (and
+   reads `MT` as `chrM`). It also ran `ht.count()` only to log a warning, an extra
+   pass over the data; that count is removed on this branch (see 14).
 3. **Fixed on this branch: `get_gnomad_release("coverage")` without a version**
    raised `TypeError: unhashable type: 'dict'`, because the compatible coverage version
    is a per-data-type dict. It now picks the data type's version (exomes 4.0, genomes
@@ -553,6 +554,36 @@ main and are not fixed here unless noted.
       process; and the session's Java heap is half the memory, from 1 to 4 GB
       (Spark's default 1 GB made collecting a gene's full rows about 3 times slower;
       set `GNOMAD_TOOLBOX_DRIVER_MEMORY` to change it).
+
+15. **New toolbox functions (step 3, frequency and clinical).** All take `ht=` or
+    narrow by key first, and were checked live on v4.1.1 / v4.1:
+    - `get_frequencies_by_group`: one row per ancestry group (and XX/XY), like the
+      browser's population table. Checked: on chrX outside the PARs, gnomAD does not
+      count hemizygous XY carriers in `homozygote_count` (adj hom = XX hom + XY hom,
+      and XY hom is 0 in all 832 GLA exome variants), so the function reports them
+      as `hemizygote_count` (the XY AC). Example: X-101398121-G-A has 17,790
+      homozygotes and 67,641 hemizygotes in exomes.
+    - `get_joint_frequencies`: exome, genome, and joint callstats side by side, with
+      `found_in`, the CMH and stat_union tests, and the region flags.
+    - `filter_by_faf`: fafmax cutoffs (BA1/BS1). Checked: `fafmax` is missing exactly
+      when every group's faf95 is 0 (2,924 of 4,355 PCSK9 exome rows; a group with
+      AC 1 has faf95 = 0), so missing counts as 0. 37 PCSK9 exome variants have
+      faf95 max >= 0.05.
+    - `filter_by_homozygote_count` (GLA HC pLoF: 0 with homozygotes only, 4 with
+      hemizygotes), `filter_by_in_silico_predictors` (Pangolin is compared as an
+      absolute value: 971 PCSK9 rows have a negative score), and `get_variant_qc`
+      (the AS_VQSR, InbreedingCoeff, and AC0 filters match their evidence in all
+      4,355 PCSK9 exome rows).
+    - `annotate_clinvar`: the ClinVar 20250504 Table that gnomAD hosts (2 GB, 100
+      partitions). It collects the table's positions and reads only those ClinVar
+      rows: 977 PCSK9 exome variants are in ClinVar, 6 P/LP, in about 4 s.
+16. **Fixed on this branch: the code runner's guard could reach its own state.**
+    `import gnomad_toolbox` and then `gnomad_toolbox.assistant.runner.ALLOWED_IMPORTS`
+    passed the check, so code could widen the allowlist for later runs. The guard now
+    refuses the `assistant`, `cli`, and `mcp_server` modules, setting or deleting
+    attributes, and underscore names unless the code itself creates them as fields
+    (and no toolbox, gnomad, or Hail module uses the name); its lists are frozensets.
+    It is still a guard against accidents, not a sandbox.
 
 ## Known limitations
 

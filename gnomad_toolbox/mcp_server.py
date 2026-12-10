@@ -52,7 +52,12 @@ How to answer:
   or aggregates.
 - Otherwise write toolbox code and run it with run_toolbox_code. Call
   list_toolbox_functions for exact signatures and default filters, and explain_field
-  for every field the code reads. The code must assign `result`.
+  for every field the code reads. The code must assign `result`. Toolbox functions
+  for common questions: get_frequencies_by_group (every ancestry group's AC, AN,
+  AF, homozygotes, hemizygotes, faf95), get_joint_frequencies (exome vs genome vs
+  joint, with the CMH and stat_union tests), filter_by_faf (fafmax cutoffs, e.g.
+  ACMG BA1), filter_by_homozygote_count, filter_by_in_silico_predictors,
+  get_variant_qc (why a variant failed QC), annotate_clinvar (ClinVar 20250504).
 - Every answer must contain: the answer with its data type (exomes, genomes, or
   joint) and gnomAD version; the exact `code` from the tool result in a ```python
   block, unchanged; what each step does; the filters applied and the filters NOT
@@ -60,7 +65,7 @@ How to answer:
 - Never quote gnomAD numbers from memory. If a tool fails, show the code and the
   error instead of guessing.
 - Versions: exomes and genomes v4.1.1, joint (exome + genome) v4.1, constraint
-  v4.1.1, all GRCh38. Frequencies are adj (high-quality genotypes). Empty filters =
+  v4.1.2, all GRCh38. Frequencies are adj (high-quality genotypes). Empty filters =
   PASS. Use faf95 grpmax, not AF, for frequency-based filtering (ACMG BA1/BS1).
 - Data calls read the public bucket and take seconds to a minute; whole-genome scans
   are too slow for a laptop (see describe_datasets for local limits).
@@ -80,8 +85,10 @@ Pitfalls (check before writing code or answering; the gnomad-data skill has more
   are `ht.exomes.filters` and `ht.genomes.filters`, missing when the variant is not
   in that data type (so `hl.len(ht.exomes.filters) == 0` drops genome-only
   variants; use `hl.is_missing(f) | (hl.len(f) == 0)`). filter_by_max_af,
-  filter_by_consequence_category and get_variant_count_by_freq_bin need a top-level
-  `freq` or `vep` and fail on joint; get_ancestry_callstats reads `ht.joint.freq`.
+  filter_by_consequence_category, filter_by_in_silico_predictors, get_variant_qc
+  and get_variant_count_by_freq_bin need top-level fields and fail on joint;
+  get_ancestry_callstats, get_frequencies_by_group, filter_by_homozygote_count and
+  filter_by_faf read `ht.joint`.
 - Nesting differs. Exomes: `ht.grpmax.gnomad`, `ht.fafmax.gnomad.faf95_max` (also a
   `non_ukb` subset). Genomes: `ht.grpmax`, `ht.fafmax.faf95_max`. Joint:
   `ht.joint.grpmax`, `ht.joint.fafmax.faf95_max`.
