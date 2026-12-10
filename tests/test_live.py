@@ -36,6 +36,13 @@ from gnomad_toolbox.filtering.constraint import (
     get_gene_constraint,
     get_observed_plofs_for_gene_constraint,
 )
+from gnomad_toolbox.filtering.coverage import (
+    find_low_coverage_regions,
+    get_allele_number_at_sites,
+    summarize_gene_allele_number,
+    summarize_gene_coverage,
+    summarize_variant_absence,
+)
 from gnomad_toolbox.filtering.frequency import (
     filter_by_faf,
     filter_by_homozygote_count,
@@ -321,3 +328,30 @@ def test_qc_and_clinvar_live() -> None:
         )
     )
     assert (out.n, out.plp, out.unrated) == (977, 6, 0)
+
+
+def test_coverage_functions_live() -> None:
+    """Site AN, absence bounds, gene summaries, and low stretches in PCSK9."""
+    init_hail()
+    sites = get_allele_number_at_sites(
+        ["1-55051215-G-GA", "Y-2787000"], data_type="exomes"
+    ).collect()
+    assert [(s.AN, s.AN_percent) for s in sites] == [(303936, 20), (363454, 99)]
+    assert sites[1].possible_AN == sites[1].AN_XY + 170 and sites[1].AN_XX == 0
+    absent = summarize_variant_absence(
+        ["1-55051215-G-GA", "1-55051215-G-GACGTACGT"], data_type="exomes"
+    ).collect()
+    assert [(a.in_gnomad, a.AC, a.AN) for a in absent] == [
+        (True, 192, 303936),
+        (False, None, 303936),
+    ]
+    assert absent[0].max_af is None
+    assert absent[1].max_af == pytest.approx(1 - 0.05 ** (1 / 303936))
+    depth = summarize_gene_coverage(["PCSK9", "NOTAGENE"], data_type="exomes")
+    rows = {r.gene: r for r in depth.collect()}
+    assert (rows["PCSK9"].bases, rows["PCSK9"].bases_with_data) == (2251, 2193)
+    assert rows["NOTAGENE"].bases == 0 and rows["NOTAGENE"].fraction_well_covered is None
+    (an,) = summarize_gene_allele_number("PCSK9", data_type="exomes").collect()
+    assert (an.bases_callable, an.bases) == (2162, 2251)
+    (low,) = find_low_coverage_regions("PCSK9", data_type="exomes").collect()
+    assert (str(low.interval), low.bases) == ("[chr1:55051343-55051431]", 89)

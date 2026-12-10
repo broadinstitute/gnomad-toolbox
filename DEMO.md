@@ -577,7 +577,30 @@ main and are not fixed here unless noted.
     - `annotate_clinvar`: the ClinVar 20250504 Table that gnomAD hosts (2 GB, 100
       partitions). It collects the table's positions and reads only those ClinVar
       rows: 977 PCSK9 exome variants are in ClinVar, 6 P/LP, in about 4 s.
-16. **Fixed on this branch: the code runner's guard could reach its own state.**
+16. **New toolbox functions (step 3, coverage).** In `filtering/coverage.py`,
+    which was empty; checked live:
+    - `get_allele_number_at_sites`: AN, AN_XX, AN_XY, possible alleles, AN_percent,
+      and the exome capture and calling flags at loci or variant IDs, for all
+      samples or one ancestry group. 1-55051215-G-GA: exome AN 303,936, AN_percent
+      20 (outside the UKB calling region).
+    - `summarize_variant_absence`: whether gnomAD has each variant, its AC and AN
+      (the site's AN when absent), and the highest AF consistent with seeing no
+      alternate allele, 1 - 0.05^(1/AN) at 95%.
+    - `summarize_gene_coverage` (read depth) and `summarize_gene_allele_number`
+      (AN_percent), one row per gene over its coding bases, divided by the requested
+      bases. PCSK9 exomes: 2,193 of 2,251 coding bases have a coverage row but all
+      2,251 have an allele number; 2,162 (96%) have AN_percent >= 20. TTN (114,586
+      bases) takes about 19 s.
+    - `find_low_coverage_regions`: stretches of low or missing bases. PCSK9 exomes:
+      chr1:55051343-55051431 (89 bases, mean AN_percent 13).
+    - `annotate_an_percent` (constraint) now shares this code; its values are
+      unchanged (live test).
+    - Finding: the v4.0 exome coverage table has no rows for some coding bases that
+      the v4.1 all sites AN table covers (58 PCSK9 bases at chr1:55061265-55061322).
+      Depth on chrX outside the PARs is about half for XY samples, so the default
+      "90% of samples at 20x" is never met on GLA in genomes, while AN_percent is
+      98.
+17. **Fixed on this branch: the code runner's guard could reach its own state.**
     `import gnomad_toolbox` and then `gnomad_toolbox.assistant.runner.ALLOWED_IMPORTS`
     passed the check, so code could widen the allowlist for later runs. The guard now
     refuses the `assistant`, `cli`, and `mcp_server` modules, setting or deleting

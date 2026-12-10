@@ -345,7 +345,7 @@ def get_variants(
     input to find them.
 
     :param variants: Variant strings in the format "chr12-235245-A-C" or
-        "chr12:235245:A:C".
+        "chr12:235245:A:C" ("chr" can be left out on GRCh38, as in get_single_variant).
     :param dataset: Dataset to read. Default is "variant".
     :param kwargs: Additional arguments to pass to `_get_dataset`.
     :return: Table with the variants found.
@@ -356,6 +356,9 @@ def get_variants(
     # Load the Hail Table if not provided.
     ht = _get_dataset(dataset=dataset, **kwargs)
     build = get_reference_genome(ht.locus).name
+
+    if build == "GRCh38":
+        variants = [_grch38_contig(v) for v in variants]
 
     # Parse every variant in one evaluation.
     parsed = hl.eval(hl.array([parse_variant(v, build=build) for v in variants]))

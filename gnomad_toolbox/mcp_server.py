@@ -57,7 +57,11 @@ How to answer:
   AF, homozygotes, hemizygotes, faf95), get_joint_frequencies (exome vs genome vs
   joint, with the CMH and stat_union tests), filter_by_faf (fafmax cutoffs, e.g.
   ACMG BA1), filter_by_homozygote_count, filter_by_in_silico_predictors,
-  get_variant_qc (why a variant failed QC), annotate_clinvar (ClinVar 20250504).
+  get_variant_qc (why a variant failed QC), annotate_clinvar (ClinVar 20250504);
+  for coverage: get_allele_number_at_sites, summarize_variant_absence (how common
+  an absent variant could be), summarize_gene_coverage (depth),
+  summarize_gene_allele_number (AN_percent, the constraint metric), and
+  find_low_coverage_regions.
 - Every answer must contain: the answer with its data type (exomes, genomes, or
   joint) and gnomAD version; the exact `code` from the tool result in a ```python
   block, unchanged; what each step does; the filters applied and the filters NOT

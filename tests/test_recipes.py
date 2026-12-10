@@ -11,6 +11,7 @@ import pytest
 from gnomad.resources.resource_utils import GnomadPublicResource
 from hail import ir
 
+import gnomad_toolbox.filtering.coverage as filtering_coverage
 import gnomad_toolbox.filtering.frequency as filtering_frequency
 import gnomad_toolbox.filtering.pext as filtering_pext
 import gnomad_toolbox.filtering.variant as filtering_variant
@@ -18,6 +19,7 @@ import gnomad_toolbox.filtering.vep as filtering_vep
 import gnomad_toolbox.load_data as load_data
 from evals.hail_grade import (
     _stand_in_hail,
+    _to_hail,
     build_row,
     evaluate,
     evaluate_table,
@@ -2048,3 +2050,166 @@ def test_clinvar_dataset_and_rules(stand_in_reads, monkeypatch) -> None:
     stars = filtering_variant.CLINVAR_GOLD_STARS
     assert stars["criteria_provided,_multiple_submitters,_no_conflicts"] == 2
     assert stars["reviewed_by_expert_panel"] == 3
+
+
+# Strata of a stand-in all sites allele number table: all samples, then XX and XY.
+AN_GLOBALS = {
+    "strata_meta": [
+        {"group": "adj"},
+        {"group": "adj", "sex": "XX"},
+        {"group": "adj", "sex": "XY"},
+        {"group": "adj", "gen_anc": "afr"},
+        {"group": "adj", "gen_anc": "afr", "sex": "XX"},
+        {"group": "adj", "gen_anc": "afr", "sex": "XY"},
+    ],
+    "strata_sample_count": [100, 60, 40, 10, 6, 4],
+}
+
+
+@pytest.fixture
+def stand_in_an(stand_in_reads, monkeypatch):
+    """Read a stand-in all sites AN (and coverage) table, with AN_GLOBALS."""
+    meta_type = hl.tarray(hl.tdict(hl.tstr, hl.tstr))
+    globals_type = hl.tstruct(
+        strata_meta=meta_type, strata_sample_count=hl.tarray(hl.tint32)
+    )
+    row_type = hl.tstruct(
+        locus=hl.tlocus("GRCh38"),
+        AN=hl.tarray(hl.tint64),
+        mean=hl.tfloat64,
+        median_approx=hl.tint32,
+        over_20=hl.tfloat64,
+    )
+    table_type = hl.ttable(globals_type, row_type, ["locus"])
+    monkeypatch.setattr(
+        hl,
+        "read_table",
+        lambda path, **kw: hl.Table(
+            ir.TableRead(
+                ir.TableNativeReader(path, None, False), _assert_type=table_type
+            )
+        ),
+    )
+    monkeypatch.setattr(
+        hl,
+        "eval",
+        lambda expr, *a, **k: _to_hail(
+            evaluate(expr._ir, {"global": AN_GLOBALS}), expr.dtype
+        ),
+    )
+
+
+def _an_rows(ht: hl.Table, locus: str, an: list) -> list:
+    """
+    Run a stand-in all sites AN plan on one base.
+
+    :param ht: Table built from the stand-in table.
+    :param locus: Locus, e.g. "chrX:101398121".
+    :param an: AN array of the base.
+    :return: Output rows.
+    """
+    contig, position = locus.split(":")
+    row = {
+        "locus": hl.Locus(contig, int(position), "GRCh38"),
+        "AN": an,
+        "mean": None,
+        "median_approx": None,
+        "over_20": None,
+    }
+    return evaluate_table(ht._tir, row, AN_GLOBALS)[0]
+
+
+@pytest.mark.parametrize(
+    "locus,possible",
+    [("chr1:100", 200), ("chrX:101398121", 160), ("chrY:2787000", 40)],
+)
+def test_allele_number_at_sites(stand_in_an, locus, possible) -> None:
+    """AN_percent divides by the alleles possible on autosomes, chrX, and chrY."""
+    contig, position = locus.split(":")
+    ht = filtering_coverage.get_allele_number_at_sites(
+        [f"{contig[3:]}-{position}-G-A", "chr2:5"], data_type="exomes"
+    )
+    (out,) = _an_rows(ht, locus, [150, 90, 60, 10, 6, 4])
+    assert (out["AN"], out["AN_XX"], out["AN_XY"]) == (150, 90, 60)
+    assert out["possible_AN"] == possible
+    assert out["AN_percent"] == int(150 / possible * 100)
+    assert _an_rows(ht, "chr1:101", [1] * 6) == []
+    afr = filtering_coverage.get_allele_number_at_sites(
+        "chr1:100", gen_anc="AFR", data_type="exomes"
+    )
+    (out,) = _an_rows(afr, "chr1:100", [150, 90, 60, 10, 6, 4])
+    assert (out["AN"], out["possible_AN"], out["AN_percent"]) == (10, 20, 50)
+
+
+def test_allele_number_rejects(stand_in_an) -> None:
+    """Unknown groups and unreadable sites are explained."""
+    with pytest.raises(ValueError, match="Groups: afr"):
+        filtering_coverage.get_allele_number_at_sites(
+            "chr1:100", gen_anc="nfe", data_type="exomes"
+        )
+    with pytest.raises(ValueError, match="Invalid site 'chr1'"):
+        filtering_coverage.get_allele_number_at_sites("1", data_type="exomes")
+
+
+def test_gene_summaries_have_one_row_per_gene(stand_in_an, monkeypatch) -> None:
+    """Coverage and AN summaries are keyed by gene, with their fields."""
+    rows = _gencode()
+    monkeypatch.setattr(
+        filtering_variant,
+        "get_gencode_features",
+        lambda genes, **kw: [r for r in rows if r.gene in genes],
+    )
+    depth = filtering_coverage.summarize_gene_coverage(
+        ["GENEA", "NOTAGENE"], data_type="exomes"
+    )
+    assert list(depth.key) == ["gene"]
+    assert list(depth.row_value) == [
+        "bases",
+        "bases_with_data",
+        "mean_depth",
+        "median_depth",
+        "mean_over_20",
+        "bases_well_covered",
+        "fraction_well_covered",
+    ]
+    an = filtering_coverage.summarize_gene_allele_number("GENEB", data_type="exomes")
+    assert list(an.row_value)[-2:] == ["bases_callable", "fraction_callable"]
+    with pytest.raises(ValueError, match="depth must be one of"):
+        filtering_coverage.summarize_gene_coverage("GENEA", depth=40)
+
+
+def test_low_coverage_regions(stand_in_an, monkeypatch) -> None:
+    """Stretches of low or missing bases are found within each gene's bases."""
+    rows = _gencode()
+    monkeypatch.setattr(
+        filtering_variant,
+        "get_gencode_features",
+        lambda genes, **kw: [r for r in rows if r.gene in genes],
+    )
+    # GENEA's coding bases are 2000-2100 and 3000-3100. Bases 2010-2012 are low,
+    # 2013 has no row, 3000-3100 are low except 3050.
+    values = [("GENEA", p, 50.0) for p in range(2000, 2101) if p not in range(2010, 2014)]
+    values += [("GENEA", p, 5.0) for p in (2010, 2011, 2012)]
+    values += [("GENEA", p, 10.0 if p != 3050 else 30.0) for p in range(3000, 3101)]
+    monkeypatch.setattr(hl.Table, "aggregate", lambda self, expr: values)
+    made = []
+    monkeypatch.setattr(
+        hl.Table, "parallelize", lambda rows, schema, **kw: made.append(rows)
+    )
+    filtering_coverage.find_low_coverage_regions("GENEA", data_type="exomes")
+    found = [(str(r.interval), r.bases, r.bases_without_data, r.mean) for r in made[0]]
+    assert found == [
+        ("[chr1:2010-2013]", 4, 1, 5.0),
+        ("[chr1:3000-3049]", 50, 0, 10.0),
+        ("[chr1:3051-3100]", 50, 0, 10.0),
+    ]
+
+
+def test_site_ranges_and_absence_rejects() -> None:
+    """Sites take loci or variant IDs; confidence must be a probability."""
+    ranges = filtering_coverage._site_ranges(
+        ["1-100-G-A", "chr1:200", "X:5"], "GRCh38"
+    )
+    assert ranges == {"chr1": [(100, 100), (200, 200)], "chrX": [(5, 5)]}
+    with pytest.raises(ValueError, match="confidence must be between 0 and 1"):
+        filtering_coverage.summarize_variant_absence("1-100-G-A", confidence=95)

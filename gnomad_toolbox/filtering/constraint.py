@@ -5,6 +5,7 @@ from typing import List, Optional, Union
 
 import hail as hl
 
+from gnomad_toolbox.filtering.coverage import _allele_number_fields
 from gnomad_toolbox.filtering.variant import _filter_to_ranges, _interval_ranges
 from gnomad_toolbox.filtering.vep import (
     filter_to_high_confidence_loftee,
@@ -131,19 +132,7 @@ def annotate_an_percent(ht: hl.Table) -> hl.Table:
         ``strata_meta`` global and the ``strata_sample_count`` global.
     :return: Table with ``AN_percent`` added.
     """
-    # One evaluation for both globals.
-    meta, sample_count = hl.eval(hl.tuple([ht.strata_meta, ht.strata_sample_count]))
-    adj_idx = meta.index({"group": "adj"})
-    n_xx = sample_count[meta.index({"group": "adj", "sex": "XX"})]
-    n_xy = sample_count[meta.index({"group": "adj", "sex": "XY"})]
-    possible_an = (
-        hl.case()
-        .when(ht.locus.in_x_nonpar(), 2 * n_xx + n_xy)
-        .when(ht.locus.in_y_nonpar(), n_xy)
-        .default(2 * sample_count[adj_idx])
-    )
-
-    return ht.annotate(AN_percent=hl.int(ht.AN[adj_idx] / possible_an * 100))
+    return ht.annotate(AN_percent=_allele_number_fields(ht)["AN_percent"])
 
 
 def _gene_symbol_case(symbol: str) -> str:

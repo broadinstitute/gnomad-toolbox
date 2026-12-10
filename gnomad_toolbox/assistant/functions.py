@@ -13,6 +13,7 @@ from typing import Any, Dict, List
 
 import gnomad_toolbox.analysis.general as analysis_general
 import gnomad_toolbox.filtering.constraint as filtering_constraint
+import gnomad_toolbox.filtering.coverage as filtering_coverage
 import gnomad_toolbox.filtering.frequency as filtering_frequency
 import gnomad_toolbox.filtering.pext as filtering_pext
 import gnomad_toolbox.filtering.variant as filtering_variant
@@ -25,6 +26,7 @@ MODULES: List[ModuleType] = [
     filtering_frequency,
     filtering_vep,
     filtering_constraint,
+    filtering_coverage,
     filtering_pext,
     analysis_general,
 ]
@@ -298,6 +300,71 @@ FUNCTION_NOTES: Dict[str, Dict[str, Any]] = {
             "Rows for the gene symbol(s) (exact match); Ensembl MANE Select or "
             "canonical transcripts unless a transcript is given (RefSeq rows "
             "dropped unless ensembl_only=False).",
+        ],
+        "does_not_apply": [],
+    },
+    "get_allele_number_at_sites": {
+        "does": (
+            "Allele number at sites (loci or variant IDs), whether or not gnomAD has "
+            "a variant there: AN, AN_XX, AN_XY, possible_AN, AN_percent, and the "
+            "exome capture and calling region flags."
+        ),
+        "applies": [
+            "All sites allele number Table (v4.1), adj genotypes; all samples or "
+            "one gen_anc group.",
+            "AN_percent = AN / possible alleles (2 per sample; 2 per XX and 1 per XY "
+            "on chrX outside the PARs; 1 per XY on chrY), truncated.",
+        ],
+        "does_not_apply": ["No variant filter: every requested base is listed."],
+    },
+    "summarize_variant_absence": {
+        "does": (
+            "For each variant: in_gnomad, adj AC, AN, filters, the site's "
+            "AN_percent, and max_af, the highest AF consistent with no alternate "
+            "allele in AN alleles (1 - (1 - confidence) ** (1 / AN))."
+        ),
+        "applies": [
+            "AN is the variant's AN, else the site's all sites AN; max_af only when "
+            "AC is 0 or the variant is absent.",
+        ],
+        "does_not_apply": [NO_PASS, "max_af is missing for variants with AC > 0."],
+    },
+    "summarize_gene_coverage": {
+        "does": (
+            "One row per gene: read depth over its coding bases (mean, median, "
+            "mean over_N, bases and fraction well covered)."
+        ),
+        "applies": [
+            "Coverage Table (exomes v4.0, genomes v3.0.1); CDS (else UTR, else "
+            "exons) bases, padding_bp=0 by default.",
+            "Well covered: at least min_sample_fraction (0.9) of samples with "
+            "depth >= depth (20); bases without data count as not covered.",
+        ],
+        "does_not_apply": ["No sample or genotype filter (all samples' reads)."],
+    },
+    "summarize_gene_allele_number": {
+        "does": (
+            "One row per gene: AN_percent over its coding bases (mean, median, "
+            "bases and fraction with AN_percent >= min_an_percent)."
+        ),
+        "applies": [
+            "All sites allele number Table (v4.1), adj genotypes; CDS (else UTR, "
+            "else exons) bases, padding_bp=0 by default.",
+            "Callable: AN_percent >= 20 by default (the constraint v4.1.1+ "
+            "cutoff); bases without data count as not callable.",
+        ],
+        "does_not_apply": [],
+    },
+    "find_low_coverage_regions": {
+        "does": (
+            "Stretches of a gene's coding bases with a metric below cutoff (default "
+            "AN_percent < 20) or with no data."
+        ),
+        "applies": [
+            "metric='AN_percent' reads the all sites allele number Table; mean, "
+            "median_approx or over_N read the coverage Table.",
+            "Collects the genes' bases in one Hail job and finds the stretches in "
+            "Python.",
         ],
         "does_not_apply": [],
     },
