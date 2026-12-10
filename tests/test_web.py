@@ -275,6 +275,19 @@ def test_run_and_recipe_options(monkeypatch) -> None:
         ("/api/gene", {"gene": "PCSK9", "plof": True}, "plot_variants(ht, gene="),
         ("/api/constraint", {"gene": "PCSK9"}, "plot_gene_constraint(ht)"),
         ("/api/coverage", {"where": "PCSK9"}, "plot_coverage(ht, gene="),
+        ("/api/region", {"region": "1-55039447-55045000"}, "plot_variants("),
+        (
+            "/api/variant_list",
+            {"variants": "1-55051215-G-GA\nX-31241164-C-T"},
+            "plot_variant_frequencies(",
+        ),
+        ("/api/gene_list", {"genes": "PCSK9\nLDLR"}, "plot_variant_counts("),
+        (
+            "/api/region_list",
+            {"regions": "1-55039447-55045000\n19-11089462-11133820"},
+            "plot_variant_counts(",
+        ),
+        ("/api/constraint_list", {"genes": "PCSK9\nLDLR"}, "plot_gene_constraint(ht)"),
     ],
 )
 def test_plot_checkbox_adds_the_figure(no_hail, path, payload, call) -> None:

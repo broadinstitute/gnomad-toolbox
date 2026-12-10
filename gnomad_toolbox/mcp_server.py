@@ -58,9 +58,11 @@ How to answer:
   fields, or aggregate a field over each group or over all the variants (e.g.
   "sum:freq[adj].AF" for a cumulative AF, "mean:in_silico_predictors.cadd.phred"),
   find the column IDs with list_table_columns and pass them as columns, group_by,
-  or aggregates. lookup_variant, gene_variants, and gene_constraint take plot=True
-  for a figure (AF by genetic ancestry group; the gene's variants along its exons;
-  the o/e ratios with their CIs), returned as an image after the JSON.
+  or aggregates. Every recipe tool takes plot=True for a figure, returned as an
+  image after the JSON: one variant's AF by genetic ancestry group, or each listed
+  variant's AF (up to 40); a gene's or region's variants by AF along it, or each
+  listed gene's or region's variant count by consequence; the o/e ratios with their
+  CIs (past 40 transcripts, pLoF o/e ranked by LOEUF).
 - Otherwise write toolbox code and run it with run_toolbox_code. Call
   list_toolbox_functions for exact signatures and default filters, and explain_field
   for every field the code reads. The code must assign `result`. Toolbox functions
@@ -79,8 +81,9 @@ How to answer:
   get_pext_regions (a gene's pext regions, as on the browser), get_pext_for_variants,
   and annotate_pext (add pext to a variant table). For a figure, assign one from
   gnomad_toolbox.plotting to `figure` (plot_frequencies_by_group,
-  plot_gene_constraint, plot_variants, plot_coverage for read depth along a gene or
-  region); it is returned as an image.
+  plot_variant_frequencies, plot_gene_constraint, plot_variants,
+  plot_variant_counts, plot_coverage for read depth along a gene or region); it is
+  returned as an image.
 - Every answer must contain: the answer with its data type (exomes, genomes, or
   joint) and gnomAD version; the exact `code` from the tool result in a ```python
   block, unchanged; what each step does; the filters applied and the filters NOT
@@ -211,22 +214,6 @@ def _respond(build: Callable[[], recipes.Recipe], code_only: bool, limit: int):
     return with_figure({**out, "present_as": PRESENT})
 
 
-def _plot(plot: bool, item: Union[str, List[str]]) -> Dict[str, bool]:
-    """
-    Return the plot argument of a single-item recipe.
-
-    :param plot: Whether a figure was asked for.
-    :param item: The variant, gene, or region; a list cannot be plotted.
-    :return: {"plot": True} if a figure was asked for, else {}.
-    :raises ToolError: If a figure was asked for with a list.
-    """
-    if not plot:
-        return {}
-    if not isinstance(item, str):
-        raise ToolError("plot draws one variant or gene; give one, not a list.")
-    return {"plot": True}
-
-
 @tool(READ_ONLY)
 def lookup_variant(
     variant: Union[str, List[str]],
@@ -256,9 +243,10 @@ def lookup_variant(
         group (afr, ami, amr, asj, eas, fin, mid, nfe, remaining, sas).
     :param transcripts: Also return VEP 105 consequences per transcript with LOFTEE
         (lof, lof_filter, lof_flags), MANE Select, canonical, and HGVS.
-    :param plot: Also draw the adj AF in each genetic ancestry group, one marker per
-        data type (plot_frequencies_by_group), returned as a PNG image. One variant
-        only.
+    :param plot: Also draw a figure, returned as a PNG image: for one variant, its
+        adj AF in each genetic ancestry group (plot_frequencies_by_group); for a
+        list of up to 40, each variant's adj AF (plot_variant_frequencies). One
+        marker per data type.
     :param code_only: Return the code and explanation without running it.
     :return: Dict with answer, code, steps, filters_applied, filters_not_applied,
         caveats, source (tables read, versions), and toolbox_functions; with plot,
@@ -274,7 +262,7 @@ def lookup_variant(
             data_types=data_types or recipes.DATA_TYPES,
             ancestry=ancestry,
             transcripts=transcripts,
-            **_plot(plot, variant),
+            plot=plot,
         ),
         code_only,
         50,
@@ -339,9 +327,10 @@ def gene_variants(
         column, e.g. "counts:vep.most_severe_consequence" (each column's "aggregate"
         in list_table_columns). Not with columns.
     :param limit: Maximum rows returned (default 50); n_rows is always the total.
-    :param plot: Also draw every kept variant's adj AF along the gene's exons
-        (introns shortened), coloured by consequence (plot_variants), returned as a
-        PNG image. One gene only.
+    :param plot: Also draw a figure, returned as a PNG image: for one gene, every
+        kept variant's adj AF along its exons (introns shortened), coloured by
+        consequence (plot_variants); for a list, each gene's count of kept variants
+        by consequence (plot_variant_counts).
     :param code_only: Return the code and explanation without running it.
     :return: Dict with answer, code, steps, filters_applied, filters_not_applied,
         caveats, source, and toolbox_functions; with plot, followed by the figure.
@@ -366,7 +355,7 @@ def gene_variants(
             columns=columns,
             group_by=group_by,
             aggregates=aggregates,
-            **_plot(plot, gene),
+            plot=plot,
         ),
         code_only,
         limit,
@@ -384,6 +373,7 @@ def region_variants(
     group_by: Optional[Union[str, List[str]]] = None,
     aggregates: Optional[List[str]] = None,
     limit: int = 50,
+    plot: bool = False,
     code_only: bool = False,
 ) -> Dict[str, Any]:
     """
@@ -425,9 +415,13 @@ def region_variants(
         "count_true:region_flags.lcr" (see gene_variants for the names). Not with
         columns.
     :param limit: Maximum rows returned (default 50); n_rows is always the total.
+    :param plot: Also draw a figure, returned as a PNG image: for one region, every
+        kept variant's adj AF across it, to scale, coloured by consequence
+        (plot_variants); for a list, each region's count of kept variants by
+        consequence (plot_variant_counts).
     :param code_only: Return the code and explanation without running it.
     :return: Dict with answer, code, steps, filters_applied, filters_not_applied,
-        caveats, source, and toolbox_functions.
+        caveats, source, and toolbox_functions; with plot, followed by the figure.
     """
     chosen = set(categories or [])
     return _respond(
@@ -447,6 +441,7 @@ def region_variants(
             columns=columns,
             group_by=group_by,
             aggregates=aggregates,
+            plot=plot,
         ),
         code_only,
         limit,
@@ -474,7 +469,8 @@ def gene_constraint(
         list_table_columns("constraint"), e.g. ["lof.oe_ci.upper",
         "lof_hc_lc.oe_ci.upper", "mis.oe_ci.upper"].
     :param plot: Also draw the synonymous, missense, and pLoF o/e with their 95% CIs
-        and LOEUF (plot_gene_constraint), returned as a PNG image. One gene only.
+        and LOEUF (plot_gene_constraint), returned as a PNG image; past 40
+        transcripts, each pLoF o/e and CI, ranked by LOEUF.
     :param code_only: Return the code and explanation without running it.
     :return: Dict with answer, code, steps, filters_applied, filters_not_applied,
         caveats, source, and toolbox_functions; with plot, followed by the figure.
@@ -484,7 +480,7 @@ def gene_constraint(
             recipes.gene_constraint
             if isinstance(gene, str)
             else recipes.gene_list_constraint
-        )(gene, columns=columns, **_plot(plot, gene)),
+        )(gene, columns=columns, plot=plot),
         code_only,
         50,
     )

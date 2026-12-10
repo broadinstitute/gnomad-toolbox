@@ -65,8 +65,10 @@ from gnomad_toolbox.filtering.pext import (
 from gnomad_toolbox.filtering.variant import (
     annotate_clinvar,
     filter_by_gene_symbol,
+    filter_by_gene_symbols,
     filter_by_intervals,
     get_variant_qc,
+    get_variants,
 )
 from gnomad_toolbox.filtering.vep import (
     filter_by_consequence_category,
@@ -78,6 +80,8 @@ from gnomad_toolbox.plotting import (
     plot_coverage,
     plot_frequencies_by_group,
     plot_gene_constraint,
+    plot_variant_counts,
+    plot_variant_frequencies,
     plot_variants,
 )
 
@@ -153,6 +157,55 @@ def test_plot_functions_live() -> None:
     assert figure_bytes(fig, "svg").startswith(b"<?xml")
     with pytest.raises(ValueError, match="draws up to 10 variants"):
         plot_variants(filter_by_gene_symbol("PCSK9"), gene="PCSK9", max_rows=10)
+
+
+def test_region_and_list_plots_live() -> None:
+    """Region and list recipes draw a PNG; a long constraint list is ranked."""
+    genes = ["PCSK9", "LDLR", "APOB"]
+    recipes = {
+        "region": region_variants("1-55039447-55045000", plot=True),
+        "variants": lookup_variants(["1-55051215-G-GA", "X-31241164-C-T"], plot=True),
+        "genes": gene_list_variants(genes, plof=True, plot=True),
+        "regions": region_list_variants(
+            ["1-55039447-55064852", "19-11089462-11133820"], plot=True
+        ),
+        "constraint": gene_list_constraint(genes, plot=True),
+    }
+    for name, recipe in recipes.items():
+        out = answer(recipe, limit=5, use_cache=False)
+        assert out["ok"], (name, out.get("error"))
+        assert base64.b64decode(out["figure"]["data"]).startswith(b"\x89PNG"), name
+
+
+def test_plot_variant_counts_matches_group_by_live() -> None:
+    """Each bar is the variant count that group_by gene_symbols gives the gene."""
+    genes = ["PCSK9", "LDLR", "APOB"]
+    grouped = answer(gene_list_variants(genes, plof=True, group_by="gene_symbols"))
+    counts = {r["gene"]: r["n_variants"] for r in grouped["answer"]["rows"]}
+    ht = filter_by_gene_symbols(genes, data_type="exomes")
+    ht = filter_by_consequence_category(plof=True, gene_symbol=genes, ht=ht)
+    fig = plot_variant_counts(ht, groups=genes + ["NOTAGENEX"])
+    ax = fig.get_axes()[0]
+    names = [t.get_text() for t in ax.get_yticklabels()]
+    totals = [int(t.get_text().replace(",", "")) for t in ax.texts[: len(names)]]
+    assert dict(zip(names, totals)) == {**counts, "NOTAGENEX": 0}
+    assert ax.get_xlabel() == "pLoF variants"
+
+
+def test_plot_variant_frequencies_live() -> None:
+    """Listed variants from each release table, one row per variant found."""
+    variants = ["1-55051215-G-GA", "X-31241164-C-T"]
+    tables = {
+        dt: get_variants(variants, data_type=dt) for dt in ("exomes", "genomes")
+    }
+    fig = plot_variant_frequencies(tables)
+    ax = fig.get_axes()[0]
+    assert [t.get_text() for t in ax.get_yticklabels()] == variants
+    fig = plot_variants(
+        filter_by_intervals("chr1:55039447-55040001", data_type="genomes"),
+        region="chr1:55039447-55040000",
+    )
+    assert fig.get_axes()[0].get_title(loc="left") == "chr1:55,039,447-55,040,000"
 
 
 def test_an_percent_follows_sex_chromosomes() -> None:

@@ -84,14 +84,14 @@ Open items after step 4 (`c1f7985`, 2026-12-10). "Finding N" refers to
 - [ ] The runner's guard refuses `savefig` and matplotlib imports, but not pandas
       writers: `ht.to_pandas().to_csv("x.csv")` (or `to_parquet`, `to_pickle`, ...)
       passes the check.
-- [ ] Plots exist for four questions (variant frequencies by group, gene constraint,
-      a gene's variants, coverage). Not yet: region variant lists (`plot_variants`
-      works on them, but the recipe has no `plot`), lists of variants, genes, or
-      regions, pext, carrier ages, and frequency bins. The MCP server has no coverage
-      tool, so a coverage figure there goes through `run_toolbox_code`.
-- [ ] A variant lookup with a figure takes about 8 s longer: each table's row is read
-      again by `get_frequencies_by_group`. Persisting the one-row tables, or a
-      frequency-by-group plot built from the lookup's own rows, would save that.
+- [ ] Plots cover variants (one or up to 40), genes and regions (one or a list),
+      constraint, and coverage. Not yet: pext, carrier ages, and frequency bins. A list
+      of more than 40 variants has no figure (one row per variant). The MCP server has
+      no coverage tool, so a coverage figure there goes through `run_toolbox_code`.
+- [ ] A gene or region list with a figure reads its variants twice (the counts, then
+      the answer): about 4 s more for three genes. Persisting would read them once but
+      keeps full rows, VEP included, in memory, which could be gigabytes for 100 genes;
+      persisting only the fields both need would fix it.
 
 ## Evals
 

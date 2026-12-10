@@ -658,6 +658,10 @@
       <div class="row">
         <label><input type="checkbox" name="include_failing"> include variants that fail QC</label>
       </div>
+      <div class="row">
+        <span class="hint">Also show:</span>
+        <label><input type="checkbox" name="plot"> figure of the variants across the region</label>
+      </div>
       <details class="colpick" data-table-from="data_type">
         <summary><svg class="icon" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 4.5 6 8l3.5-3.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Columns and grouping</span> <span class="colstatus">default columns</span></summary>
         <div class="colbody"></div>
@@ -692,6 +696,7 @@ X-31241164-C-T</textarea></label>
         <span class="hint">Also show:</span>
         <label><input type="checkbox" name="ancestry"> frequencies by genetic ancestry group</label>
         <label><input type="checkbox" name="transcripts"> per-transcript VEP and LOFTEE</label>
+        <label><input type="checkbox" name="plot"> figure of each variant's AF (up to 40 variants)</label>
       </div>
       <p class="hint">One row per variant found, in each table; the answer names the
         variants not found. Variants spread across the genome take about 15 s per 100
@@ -733,6 +738,10 @@ APOB</textarea></label>
         <label><input type="checkbox" name="mane_select_only"> ... in its MANE Select transcript</label>
         <label><input type="checkbox" name="include_failing"> include variants that fail QC</label>
       </div>
+      <div class="row">
+        <span class="hint">Also show:</span>
+        <label><input type="checkbox" name="plot"> figure of each gene's variant count by consequence</label>
+      </div>
       <details class="colpick" data-table-from="data_type" data-group-list="gene_symbols">
         <summary><svg class="icon" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 4.5 6 8l3.5-3.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Columns and grouping</span> <span class="colstatus">default columns</span></summary>
         <div class="colbody"></div>
@@ -773,6 +782,10 @@ APOB</textarea></label>
       </div>
       <div class="row">
         <label><input type="checkbox" name="include_failing"> include variants that fail QC</label>
+      </div>
+      <div class="row">
+        <span class="hint">Also show:</span>
+        <label><input type="checkbox" name="plot"> figure of each region's variant count by consequence</label>
       </div>
       <details class="colpick" data-table-from="data_type" data-group-list="regions">
         <summary><svg class="icon" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 4.5 6 8l3.5-3.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Columns and grouping</span> <span class="colstatus">default columns</span></summary>
@@ -864,6 +877,10 @@ APOB</textarea></label>
       <p class="hint">LOEUF, pLI, missense Z, and observed/expected counts for each
         gene's MANE Select and canonical transcripts, from constraint v4.1.2. Symbols
         match exactly, so check the case of any the answer does not find.</p>
+      <div class="row">
+        <span class="hint">Also show:</span>
+        <label><input type="checkbox" name="plot"> figure of the obs/exp ratios and their CIs (past 40 transcripts, pLoF o/e ranked by LOEUF)</label>
+      </div>
       <details class="colpick" data-table="constraint">
         <summary><svg class="icon" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 4.5 6 8l3.5-3.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Columns</span> <span class="colstatus">default columns</span></summary>
         <div class="colbody"></div>
@@ -2554,6 +2571,12 @@ const FIGURE_ALT = {
   gene: "The gene's variants along its exons, introns shortened: allele frequency (adj, log scale) " +
     "by position, coloured by consequence.",
   constraint: "Observed/expected ratios with 95% confidence intervals for synonymous, missense, and pLoF variants.",
+  region: "The region's variants, to scale: allele frequency (adj, log scale) by position, coloured by consequence.",
+  variant_list: "Allele frequency (adj) of each listed variant, on a log scale, one marker per table.",
+  gene_list: "Number of kept variants in each listed gene, as bars split by consequence category.",
+  region_list: "Number of kept variants in each listed region, as bars split by consequence category.",
+  constraint_list: "Observed/expected ratios with 95% confidence intervals for each transcript " +
+    "(past 40 transcripts, pLoF o/e ranked by LOEUF).",
   coverage: "Mean read depth at each base, with the bases below 20 reads shaded.",
   run: "The figure the code assigned to figure.",
 };

@@ -222,6 +222,21 @@ RECIPES = {
     "coverage_region_plot": lambda: region_coverage(
         "1-55051000-55052000", "genomes", plot=True
     ),
+    "region_plot": lambda: region_variants(
+        "1-55039447-55045000", missense=True, plot=True
+    ),
+    "variant_list_plot": lambda: lookup_variants(
+        ["1-55051215-G-GA", "X-31241164-C-T"], data_types=["exomes"], plot=True
+    ),
+    "gene_list_plot": lambda: gene_list_variants(
+        ["PCSK9", "LDLR"], plof=True, lof_hc=True, plot=True
+    ),
+    "region_list_plot": lambda: region_list_variants(
+        ["1-55039447-55064852", "19-11089462-11133820"], plot=True
+    ),
+    "constraint_list_plot": lambda: gene_list_constraint(
+        ["PCSK9", "LDLR", "APOB"], plot=True
+    ),
 }
 
 
@@ -391,11 +406,50 @@ def test_plot_code() -> None:
         'figure = plot_coverage(ht, gene="PCSK9", title="PCSK9 (exomes coverage v4.0)")'
     )
     region = RECIPES["coverage_region_plot"]().code
-    assert "figure = plot_coverage(ht, title=" in region and "gene=" not in region
+    assert 'region="chr1:55051000-55052000"' in region and "gene=" not in region
     for name in ("variant_all", "gene_plof", "constraint", "coverage"):
         recipe = RECIPES[name]()
         assert "figure" not in recipe.code and "plot" not in recipe.code
         assert recipe.query["plot"] is False
+
+
+def test_list_and_region_plot_code() -> None:
+    """Regions and lists plot too, after their filters and before the answer."""
+    region = RECIPES["region_plot"]()
+    assert region.query["plot"] is True
+    line = (
+        'figure = plot_variants(\n    ht, region="chr1:55039447-55045000", '
+        'title="chr1:55039447-55045000 (exomes v4.1.1)"\n)'
+    )
+    assert region.code.index("filter_by_consequence_category") < region.code.index(
+        line
+    )
+    variants = RECIPES["variant_list_plot"]().code
+    assert 'figure = plot_variant_frequencies({"exomes": exomes})' in variants
+    assert variants.index("figure =") < variants.index("result =")
+    genes = RECIPES["gene_list_plot"]().code
+    line = (
+        'figure = plot_variant_counts(\n    ht, by="gene_symbols", groups=genes, '
+        'title="Variants per gene (exomes v4.1.1)"\n)'
+    )
+    assert genes.index("filter_to_high_confidence_loftee") < genes.index(line)
+    regions = RECIPES["region_list_plot"]()
+    assert 'by="regions", groups=regions' in regions.code
+    assert any("counts in both bars" in s for s in regions.steps)
+    constraint = RECIPES["constraint_list_plot"]()
+    assert "figure = plot_gene_constraint(ht)" in constraint.code
+    assert any("ranked by LOEUF" in s for s in constraint.steps)
+    for name in ("region", "variant_list", "gene_list", "region_list"):
+        recipe = RECIPES[name]()
+        assert "figure" not in recipe.code and recipe.query["plot"] is False
+
+
+def test_plot_of_too_many_variants() -> None:
+    """A variant list over 40 is not plotted (one row per variant)."""
+    many = [f"1-{55051215 + i}-G-A" for i in range(41)]
+    with pytest.raises(ValueError, match="plot draws up to 40 variants"):
+        lookup_variants(many, plot=True)
+    assert "figure" not in lookup_variants(many).code
 
 
 def test_gene_only_steps() -> None:

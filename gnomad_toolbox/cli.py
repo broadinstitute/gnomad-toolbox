@@ -64,13 +64,16 @@ Examples:
   gnomad-toolbox variant 1-55051215-G-GA --plot frequencies.png
   gnomad-toolbox variant X-31241164-C-T --data-type exomes --ancestry
   gnomad-toolbox variant --file candidates.vcf --data-type joint
+  gnomad-toolbox variant 1-55051215-G-GA 1-55039870-G-A --plot variants.png
   gnomad-toolbox gene PCSK9 --plof --lof-hc --max-af 0.001
   gnomad-toolbox gene PCSK9 --plot pcsk9_variants.png
   gnomad-toolbox gene PCSK9 --plof --group-by vep.most_severe_consequence
   gnomad-toolbox gene PCSK9 LDLR APOB --plof --lof-hc --group-by gene_symbols \\
       --aggregate 'sum:freq[adj].AF'
+  gnomad-toolbox gene PCSK9 LDLR APOB --plof --plot plof_counts.png
   gnomad-toolbox gene PCSK9 --missense --aggregate mean:in_silico_predictors.cadd.phred
   gnomad-toolbox region 1-55039447-55064852 --plof
+  gnomad-toolbox region 1-55039447-55045000 --plot region.png
   gnomad-toolbox region --file panel.bed --group-by regions
   gnomad-toolbox columns exomes cadd
   gnomad-toolbox gene PCSK9 --missense --column 'freq[nfe_adj]' \\
@@ -80,6 +83,7 @@ Examples:
   gnomad-toolbox constraint PCSK9 --code-only
   gnomad-toolbox coverage PCSK9 --plot pcsk9_depth.png
   gnomad-toolbox constraint --file genes.txt --json
+  gnomad-toolbox constraint --file genes.txt --plot loeuf_ranked.png
   gnomad-toolbox run my_query.py
   gnomad-toolbox explain faf95
   gnomad-toolbox datasets
@@ -166,25 +170,6 @@ def save_figure(out: Dict[str, Any], plot_path: Optional[str]) -> None:
     if plot_path is not None:
         with open(plot_path, "wb") as f:
             f.write(base64.b64decode(figure["data"]))
-
-
-def one_item(
-    items: List[str], list_file: Any, plot_path: Optional[str], kind: str
-) -> bool:
-    """
-    Return whether a command was given one entry, which --plot needs.
-
-    :param items: Entries.
-    :param list_file: Open --file, or None.
-    :param plot_path: --plot file, or None.
-    :param kind: "variant" or "gene".
-    :return: True if there is one entry and no --file.
-    :raises click.UsageError: If --plot is given with several entries.
-    """
-    one = len(items) == 1 and list_file is None
-    if plot_path is not None and not one:
-        raise click.UsageError(f"--plot draws one {kind}; give one, without --file.")
-    return one
 
 
 def file_option(what: str) -> Callable[[Callable], Callable]:
@@ -448,18 +433,18 @@ def variant(
     """
     Look up GRCh38 variants, e.g. 1-55051215-G-GA (several, or --file, at once).
 
-    --plot draws the AF in each genetic ancestry group.
+    --plot draws one variant's AF in each genetic ancestry group, or each listed
+    variant's AF (up to 40), one marker per data type.
     """
     items = listed(variants, list_file, "variant")
-    one = one_item(items, list_file, plot_path, "variant")
-    plot = {"plot": True} if plot_path else {}
+    one = len(items) == 1 and list_file is None
     recipe = build(
         lookup_variant if one else lookup_variants,
         items[0] if one else items,
         data_types=data_types or DATA_TYPES,
         ancestry=ancestry,
         transcripts=transcripts,
-        **plot,
+        plot=plot_path is not None,
     )
     emit(recipe, code_only, as_json, limit, no_cache, plot_path)
 
@@ -520,11 +505,11 @@ def gene(
     """
     List a gene's variants (as the browser gene page does), with filters.
 
-    --plot draws the kept variants' AF along the gene, coloured by consequence.
+    --plot draws one gene's kept variants by AF along the gene, coloured by
+    consequence, or each listed gene's variant count by consequence.
     """
     items = listed(genes, list_file, "gene")
-    one = one_item(items, list_file, plot_path, "gene")
-    plot = {"plot": True} if plot_path else {}
+    one = len(items) == 1 and list_file is None
     recipe = build(
         gene_variants if one else gene_list_variants,
         items[0] if one else items,
@@ -540,7 +525,7 @@ def gene(
         columns=list(columns) or None,
         group_by=list(group_by) or None,
         aggregates=list(aggregates) or None,
-        **plot,
+        plot=plot_path is not None,
     )
     emit(recipe, code_only, as_json, limit, no_cache, plot_path)
 
@@ -567,16 +552,16 @@ def constraint(
     """
     Show LOEUF, pLI, missense Z, and obs/exp for the MANE Select/canonical row.
 
-    --plot draws the synonymous, missense, and pLoF obs/exp with their 95% CIs.
+    --plot draws the synonymous, missense, and pLoF obs/exp with their 95% CIs
+    (past 40 transcripts, each pLoF o/e and CI ranked by LOEUF).
     """
     items = listed(genes, list_file, "gene")
-    one = one_item(items, list_file, plot_path, "gene")
-    plot = {"plot": True} if plot_path else {}
+    one = len(items) == 1 and list_file is None
     recipe = build(
         gene_constraint if one else gene_list_constraint,
         items[0] if one else items,
         columns=list(columns) or None,
-        **plot,
+        plot=plot_path is not None,
     )
     emit(recipe, code_only, as_json, 50, no_cache, plot_path)
 
@@ -604,6 +589,7 @@ def constraint(
 )
 @group_by_option("regions, regions counts each region's variants")
 @aggregate_option
+@plot_option
 @code_only_option
 @json_option
 @limit_option
@@ -621,12 +607,18 @@ def region(
     columns: tuple,
     group_by: tuple,
     aggregates: tuple,
+    plot_path: Optional[str],
     code_only: bool,
     as_json: bool,
     limit: int,
     no_cache: bool,
 ) -> None:
-    """List the variants in GRCh38 regions, e.g. 1-55039447-55064852 (ends included)."""
+    """
+    List the variants in GRCh38 regions, e.g. 1-55039447-55064852 (ends included).
+
+    --plot draws one region's kept variants by AF across it, coloured by
+    consequence, or each listed region's variant count by consequence.
+    """
     items = listed(regions, list_file, "region")
     one = len(items) == 1 and list_file is None
     recipe = build(
@@ -642,8 +634,9 @@ def region(
         columns=list(columns) or None,
         group_by=list(group_by) or None,
         aggregates=list(aggregates) or None,
+        plot=plot_path is not None,
     )
-    emit(recipe, code_only, as_json, limit, no_cache)
+    emit(recipe, code_only, as_json, limit, no_cache, plot_path)
 
 
 @main.command()

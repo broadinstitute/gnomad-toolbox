@@ -505,11 +505,25 @@ FUNCTION_NOTES: Dict[str, Dict[str, Any]] = {
             "Plots the Table as given: no PASS or other filter of its own.",
         ],
     },
+    "plot_variant_frequencies": {
+        "does": (
+            "Draws each of up to 40 variants' adj AF (log scale), one row per "
+            "variant in genome order, from a variant Table (its AC, AN, AF fields, "
+            "else the adj freq entry) or a dict of up to three (e.g. exomes, "
+            "genomes, joint), one marker per Table; returns a matplotlib Figure. "
+            "Assign it to `figure`."
+        ),
+        "applies": ["A variant missing from a Table has no marker for it."],
+        "does_not_apply": [
+            "Plots the Tables as given: no PASS or other filter of its own.",
+        ],
+    },
     "plot_gene_constraint": {
         "does": (
             "Draws each transcript's synonymous, missense, and pLoF o/e with 95% "
             "CIs and LOEUF, from get_gene_constraint's Table (up to 40 "
-            "transcripts); returns a matplotlib Figure. Assign it to `figure`."
+            "transcripts; more, up to 2,000, as pLoF o/e and CI ranked by LOEUF); "
+            "returns a matplotlib Figure. Assign it to `figure`."
         ),
         "applies": [],
         "does_not_apply": [
@@ -520,9 +534,10 @@ FUNCTION_NOTES: Dict[str, Dict[str, Any]] = {
         "does": (
             "Draws a gene's or region's variants by position and adj AF (log "
             "scale), coloured by consequence category; with gene=, introns are "
-            "shortened and the exons drawn below. Reads only the position, AF, and "
-            "consequence of each row (up to 100,000); returns a matplotlib Figure. "
-            "Assign it to `figure`."
+            "shortened and the exons drawn below; with region=, the region is "
+            "drawn to scale. Reads only the position, AF, and consequence of each "
+            "row (up to 100,000); returns a matplotlib Figure. Assign it to "
+            "`figure`."
         ),
         "applies": [
             "Variants with AF 0 are counted in a note, not drawn.",
@@ -533,13 +548,31 @@ FUNCTION_NOTES: Dict[str, Dict[str, Any]] = {
             "Plots the Table as given: no PASS or frequency filter of its own.",
         ],
     },
+    "plot_variant_counts": {
+        "does": (
+            "Counts a variant Table's variants per listed gene (by='gene_symbols', "
+            "from filter_by_gene_symbols) or region (by='regions', from "
+            "filter_by_regions) by consequence category in one aggregation, and "
+            "draws them as stacked bars, longest first (up to 100); returns a "
+            "matplotlib Figure. Assign it to `figure`."
+        ),
+        "applies": [
+            "For genes, the category is the most severe consequence in that "
+            "gene's transcripts; otherwise in any transcript.",
+            "A variant in two genes or regions counts in both bars (a note says "
+            "how many).",
+        ],
+        "does_not_apply": [
+            "Counts the Table as given: no PASS or frequency filter of its own.",
+        ],
+    },
     "plot_coverage": {
         "does": (
             "Draws a coverage metric (default mean depth) along a gene's or "
             "region's bases from a coverage Table narrowed to them, shading bases "
             "below a cutoff (default 20); with gene=, introns are shortened and "
-            "the exons drawn below. Returns a matplotlib Figure. Assign it to "
-            "`figure`."
+            "the exons drawn below; with region=, the region is drawn to scale. "
+            "Returns a matplotlib Figure. Assign it to `figure`."
         ),
         "applies": ["Bases without a coverage row are gaps, counted in a note."],
         "does_not_apply": ["No sample or genotype filter (all samples' reads)."],

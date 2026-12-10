@@ -9,16 +9,22 @@ from gnomad.sample_qc.ancestry import GEN_ANC_NAMES
 from hail.utils import Struct
 from matplotlib.figure import Figure
 
+import gnomad_toolbox.plotting as plotting
 from gnomad_toolbox.assistant.functions import list_toolbox_functions
 from gnomad_toolbox.plotting import (
     _collect,
     _decades,
     _draw_constraint,
+    _draw_constraint_ranked,
+    _draw_counts,
     _draw_coverage,
     _draw_variants,
+    _parse_region,
     _Track,
+    _variant_sort_key,
     figure_bytes,
     plot_frequencies_by_group,
+    plot_variant_frequencies,
 )
 
 Locus = namedtuple("Locus", "contig position")
@@ -40,6 +46,10 @@ class FakeTable:
     def select(self, *fields):
         """Return the table itself; the rows already have every field."""
         return self
+
+    def n_partitions(self):
+        """Report a big table, so plots read the rows with take."""
+        return 10_000
 
     def take(self, n):
         """Return the first n rows."""
@@ -180,6 +190,162 @@ def test_frequencies_rejects_other_input() -> None:
         plot_frequencies_by_group(two)
 
 
+def variant_rows(variants, an=100000) -> list:
+    """
+    Build a lookup's selected rows (AC, AN, AF) for some variants.
+
+    :param variants: (contig, position, AC) of each variant.
+    :param an: AN of each.
+    :return: Rows.
+    """
+    return [
+        Struct(locus=Locus(c, p), alleles=["G", "A"], AC=ac, AN=an, AF=ac / an)
+        for c, p, ac in variants
+    ]
+
+
+VARIANT_FIELDS = ("locus", "alleles", "AC", "AN", "AF")
+
+
+def test_variant_sort_key() -> None:
+    """Variant IDs sort by chromosome number, then X, Y, M, then position."""
+    ids = ["X-5-A-G", "chr2-1-A-G", "10-3-A-G", "2-9-A-G", "M-1-A-G", "Y-1-A-G"]
+    assert sorted(ids, key=_variant_sort_key) == [
+        "chr2-1-A-G",
+        "2-9-A-G",
+        "10-3-A-G",
+        "X-5-A-G",
+        "Y-1-A-G",
+        "M-1-A-G",
+    ]
+
+
+def test_variant_frequencies_one_table() -> None:
+    """One Table: a row per variant in genome order, with its counts, and a 0 column."""
+    rows = variant_rows([("chrX", 100, 3), ("chr2", 50, 0), ("chr2", 40, 20)])
+    fig = plot_variant_frequencies(FakeTable(rows, VARIANT_FIELDS))
+    ax = fig.get_axes()[0]
+    assert labels(ax.get_yticklabels()) == [
+        "2-40-G-A\n20 of 100,000 alleles",
+        "2-50-G-A\n0 of 100,000 alleles",
+        "X-100-G-A\n3 of 100,000 alleles",
+    ]
+    assert labels(ax.get_xticklabels())[0] == "0"
+    assert ax.get_title(loc="left") == "3 variants"
+    assert ax.get_legend() is None
+
+
+def test_variant_frequencies_several_tables() -> None:
+    """Several Tables share rows, have a legend; one without rows is noted."""
+    exomes = FakeTable(variant_rows([("chr1", 10, 5), ("chr1", 20, 1)]), VARIANT_FIELDS)
+    genomes = FakeTable(variant_rows([("chr1", 20, 2)], an=10000), VARIANT_FIELDS)
+    fig = plot_variant_frequencies(
+        {"exomes": exomes, "genomes": genomes, "joint": FakeTable([], VARIANT_FIELDS)}
+    )
+    ax = fig.get_axes()[0]
+    assert labels(ax.get_yticklabels()) == ["1-10-G-A", "1-20-G-A"]
+    assert [t.get_text() for t in ax.get_legend().get_texts()] == ["exomes", "genomes"]
+    assert notes(ax) == "none in joint"
+    one = plot_variant_frequencies({"genomes": genomes})
+    assert one.get_axes()[0].get_title(loc="left") == "1 variant (genomes)"
+
+
+def test_variant_frequencies_rejects_other_input() -> None:
+    """No rows, too many variants, or too many Tables are errors."""
+    with pytest.raises(ValueError, match="none of the variants"):
+        plot_variant_frequencies(FakeTable([], VARIANT_FIELDS))
+    many = FakeTable(variant_rows([("chr1", i, 1) for i in range(5)]), VARIANT_FIELDS)
+    with pytest.raises(ValueError, match="draws up to 4 variants"):
+        plot_variant_frequencies(many, max_rows=4)
+    with pytest.raises(ValueError, match="1 to 3 Tables"):
+        plot_variant_frequencies({str(i): many for i in range(4)})
+
+
+def test_counts_bars_longest_first() -> None:
+    """Bars are sorted by total; a listed group without variants is an empty bar."""
+    data = pd.DataFrame(
+        [
+            ("PCSK9", "plof", 2),
+            ("PCSK9", "missense", 8),
+            ("LDLR", "plof", 30),
+            ("LDLR", "other", 1),
+        ],
+        columns=["group", "category", "n"],
+    )
+    fig = _draw_counts(data, ["PCSK9", "LDLR", "APOB"], "gene", 40, 1, 0, None)
+    ax = fig.get_axes()[0]
+    assert labels(ax.get_yticklabels()) == ["LDLR", "PCSK9", "APOB"]
+    texts = [t.get_text() for t in ax.texts]
+    assert texts == [
+        "31",
+        "10",
+        "0",
+        "40 variants\n1 in more than one gene, counted in each",
+    ]
+    assert [t.get_text() for t in ax.get_legend().get_texts()] == [
+        "missense / inframe indel",
+        "pLoF",
+        "other",
+    ]
+    assert ax.get_title(loc="left") == "Variants per gene"
+    assert ax.get_xlabel() == "variants"
+
+
+def test_counts_one_category_names_the_axis() -> None:
+    """One category has no legend; the axis says what is counted."""
+    data = pd.DataFrame([("chr1:1-10", "plof", 3)], columns=["group", "category", "n"])
+    fig = _draw_counts(data, ["chr1:1-10"], "region", 3, 0, 2, "x")
+    ax = fig.get_axes()[0]
+    assert ax.get_legend() is None
+    assert ax.get_xlabel() == "pLoF variants"
+    assert ax.texts[-1].get_text() == "3 variants\n2 in no region, not drawn"
+
+
+def ranked_rows(n) -> pd.DataFrame:
+    """
+    Build n transcripts' constraint values with LOEUF falling as i rises.
+
+    :param n: Number of transcripts.
+    :return: Rows; the first is flagged and the second has no LOEUF.
+    """
+    rows = [
+        constraint_row(
+            gene=f"G{i}",
+            transcript=f"ENST{i:011d}",
+            lof_upper=2.0 - i * 1.5 / n,
+            lof_oe=1.5 - i * 1.0 / n,
+            lof_lower=1.0 - i * 0.5 / n,
+            constraint_flags=["no_variants"] if i == 0 else [],
+        )
+        for i in range(n)
+    ]
+    rows[1]["lof_upper"] = None
+    return pd.DataFrame(rows)
+
+
+def test_constraint_ranked_names_few_genes() -> None:
+    """Up to 60 transcripts: named, ranked by LOEUF; flags and gaps noted."""
+    fig = _draw_constraint_ranked(ranked_rows(50), None)
+    ax = fig.get_axes()[0]
+    names = labels(ax.get_xticklabels())
+    assert len(names) == 49 and names[0] == "G49" and names[-1] == "G0"
+    assert ax.get_title(loc="left") == "50 genes ranked by LOEUF"
+    assert notes(ax).startswith("median LOEUF ")
+    assert "1 without LOEUF not drawn" in notes(ax)
+    legend = [t.get_text() for t in ax.get_legend().get_texts()]
+    assert legend == ["o/e (95% CI)", "constraint flags: do not interpret"]
+
+
+def test_constraint_ranked_band_for_many() -> None:
+    """Past 150 transcripts the CIs are one band, and the axis gives ranks."""
+    fig = _draw_constraint_ranked(ranked_rows(300), "Ranked")
+    ax = fig.get_axes()[0]
+    assert labels(ax.get_xticklabels())[0] == "1"
+    assert ax.get_xlabel().startswith("rank by LOEUF")
+    legend = [t.get_text() for t in ax.get_legend().get_texts()]
+    assert legend[:3] == ["95% CI", "LOEUF", "o/e"]
+
+
 def constraint_row(gene="PCSK9", transcript="ENST00000302118", **kw) -> dict:
     """
     Build one transcript's constraint values.
@@ -281,6 +447,40 @@ def test_variants_in_a_region() -> None:
     assert ax.get_ylim()[1] == pytest.approx(0.01 * 10**0.4)
 
 
+def test_variants_across_a_given_region() -> None:
+    """A given region sets the axis; rows outside it (or on another contig) count."""
+    data = pd.DataFrame(
+        {
+            "contig": ["chr1", "chr1", "chr1", "chr2"],
+            "position": [50, 150, 250, 150],
+            "AF": [1e-3, 1e-3, 1e-2, 1e-3],
+            "category": ["plof"] * 4,
+        }
+    )
+    fig = _draw_variants(data, None, 75, None, ("chr1", 100, 300))
+    ax = fig.get_axes()[0]
+    assert ax.get_title(loc="left") == "chr1:100-300"
+    assert "2 outside chr1:100-300 not drawn" in notes(ax)
+    assert ax.get_xlim()[1] == pytest.approx(201 * 1.01, rel=1e-3)
+    assert [t.get_text() for t in ax.get_legend().get_texts()] == ["pLoF (2)"]
+
+
+def test_parse_region(monkeypatch) -> None:
+    """Regions are read in browser or Hail style, named as the build names contigs."""
+    build = {"name": "GRCh38"}
+    ht = Struct(locus=None)
+    monkeypatch.setattr(plotting, "get_reference_genome", lambda _: Struct(**build))
+    assert _parse_region("1-55,039,447-55,064,852", ht) == ("chr1", 55039447, 55064852)
+    assert _parse_region("chrX:5-9", ht) == ("chrX", 5, 9)
+    assert _parse_region("MT:1-2", ht) == ("chrM", 1, 2)
+    build["name"] = "GRCh37"
+    assert _parse_region("chr1:5-9", ht) == ("1", 5, 9)
+    with pytest.raises(ValueError, match="contig:start-end"):
+        _parse_region("PCSK9", ht)
+    with pytest.raises(ValueError, match="starts after it ends"):
+        _parse_region("1:9-5", ht)
+
+
 def test_variants_along_a_gene() -> None:
     """With a gene: its exons below, and variants outside them counted."""
     model = (
@@ -322,6 +522,11 @@ def test_coverage_shades_low_bases_and_counts_gaps() -> None:
     fig = _draw_coverage(data, None, "over_20", None, "x")
     assert fig.get_axes()[0].get_ylabel() == "fraction of samples with ≥ 20 reads"
     assert notes(fig.get_axes()[0]) == "1 bases without a row (gaps)"
+    # A given region also counts the bases without rows at its ends.
+    fig = _draw_coverage(data, None, "mean", None, None, ("chr1", 8, 15))
+    ax = fig.get_axes()[0]
+    assert ax.get_title(loc="left") == "chr1:8-15"
+    assert notes(ax) == "4 bases without a row (gaps)"
 
 
 @pytest.mark.parametrize(
@@ -344,8 +549,10 @@ def test_plot_functions_are_listed() -> None:
     names = {f["name"] for f in list_toolbox_functions()}
     assert {
         "plot_frequencies_by_group",
+        "plot_variant_frequencies",
         "plot_gene_constraint",
         "plot_variants",
+        "plot_variant_counts",
         "plot_coverage",
         "figure_bytes",
     } <= names

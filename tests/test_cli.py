@@ -183,18 +183,37 @@ def test_plot_writes_the_figure(monkeypatch, tmp_path) -> None:
 
 
 def test_plot_input_errors(no_hail, tmp_path) -> None:
-    """--plot needs .png, .svg, or .pdf, and one variant or gene."""
+    """--plot needs .png, .svg, or .pdf, and at most 40 listed variants."""
     out = invoke("gene", "PCSK9", "--plot", "x.jpg")
     assert out.exit_code == 2 and "must end in .png, .svg, or .pdf" in out.output
-    out = invoke("variant", "1-55051215-G-GA", "X-31241164-C-T", "--plot", "x.png")
-    assert out.exit_code == 2 and "--plot draws one variant" in out.output
-    out = invoke("constraint", "PCSK9", "LDLR", "--plot", "x.png")
-    assert out.exit_code == 2 and "--plot draws one gene" in out.output
+    many = [f"1-{55051215 + i}-G-A" for i in range(41)]
+    out = invoke("variant", *many, "--plot", "x.png")
+    assert out.exit_code == 2 and "plot draws up to 40 variants" in out.output
     path = tmp_path / "x.pdf"
     out = invoke("variant", "1-55051215-G-GA", "--plot", str(path), "--code-only")
     assert out.exit_code == 0, out.output
     assert "figure = plot_frequencies_by_group(" in out.output
     assert not path.exists()
+
+
+@pytest.mark.parametrize(
+    "args,call",
+    [
+        (["variant", "1-55051215-G-GA", "X-31241164-C-T"], "plot_variant_frequencies("),
+        (["gene", "PCSK9", "LDLR", "--plof"], 'by="gene_symbols", groups=genes'),
+        (["region", "1-55039447-55045000"], 'region="chr1:55039447-55045000"'),
+        (
+            ["region", "1-55039447-55045000", "19-11089462-11133820"],
+            'by="regions", groups=regions',
+        ),
+        (["constraint", "PCSK9", "LDLR"], "figure = plot_gene_constraint(ht)"),
+    ],
+)
+def test_list_and_region_plots(no_hail, args, call) -> None:
+    """--plot draws lists and regions too."""
+    out = invoke(*args, "--plot", "x.png", "--code-only")
+    assert out.exit_code == 0, out.output
+    assert call in out.output
 
 
 def test_run_writes_the_figure(monkeypatch, tmp_path) -> None:

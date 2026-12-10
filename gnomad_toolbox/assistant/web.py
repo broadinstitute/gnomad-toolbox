@@ -287,6 +287,7 @@ def _variant_list(payload: Dict[str, Any]) -> Dict[str, Any]:
             data_types=_data_types(payload, DATA_TYPES),
             ancestry=_flag(payload, "ancestry"),
             transcripts=_flag(payload, "transcripts"),
+            plot=_flag(payload, "plot"),
         ),
         payload,
     )
@@ -314,6 +315,7 @@ def _gene_list(payload: Dict[str, Any]) -> Dict[str, Any]:
             columns=_columns(payload),
             group_by=_group_by(payload),
             aggregates=_aggregates(payload),
+            plot=_flag(payload, "plot"),
         ),
         payload,
     )
@@ -339,6 +341,7 @@ def _region_list(payload: Dict[str, Any]) -> Dict[str, Any]:
             columns=_columns(payload),
             group_by=_group_by(payload),
             aggregates=_aggregates(payload),
+            plot=_flag(payload, "plot"),
         ),
         payload,
     )
@@ -353,7 +356,9 @@ def _constraint_list(payload: Dict[str, Any]) -> Dict[str, Any]:
     """
     return _recipe_response(
         lambda: gene_list_constraint(
-            _items(payload, "genes", "gene"), columns=_columns(payload)
+            _items(payload, "genes", "gene"),
+            columns=_columns(payload),
+            plot=_flag(payload, "plot"),
         ),
         payload,
     )
@@ -440,6 +445,7 @@ def _region(payload: Dict[str, Any]) -> Dict[str, Any]:
             columns=_columns(payload),
             group_by=_group_by(payload),
             aggregates=_aggregates(payload),
+            plot=_flag(payload, "plot"),
         ),
         payload,
     )

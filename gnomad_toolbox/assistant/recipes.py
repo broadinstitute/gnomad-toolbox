@@ -28,6 +28,7 @@ from gnomad_toolbox.assistant.fields import load_release_globals
 from gnomad_toolbox.assistant.functions import public_functions
 from gnomad_toolbox.assistant.runner import run_code
 from gnomad_toolbox.load_data import CONSTRAINT_DATA, VARIANT_DATA
+from gnomad_toolbox.plotting import MAX_FOREST_ROWS, MAX_VARIANT_ROWS
 
 VARIANT_RE = re.compile(
     r"(?:chr)?([1-9]|1[0-9]|2[0-2]|X|Y|MT|M)"
@@ -70,6 +71,15 @@ PERSIST = [
     "# Keep the rows in memory, so the summary and the list of bases read them once.",
     'ht = ht.persist("MEMORY_ONLY")',
 ]
+# The same for a figure drawn from the rows the answer reads.
+PERSIST_FIGURE = [
+    "# Keep the rows in memory, so the figure and the answer read them once.",
+    'ht = ht.persist("MEMORY_ONLY")',
+]
+PERSIST_FIGURE_STEP = (
+    'ht.persist("MEMORY_ONLY") keeps these rows in memory, so they are read from the '
+    "bucket once for both the figure and the answer."
+)
 # Module of each public toolbox function, for the imports of recipe code.
 FUNCTION_MODULES = {name: f.__module__ for name, f in public_functions().items()}
 TRANSCRIPT_FIELDS = (
@@ -669,26 +679,72 @@ def _output(
     return _Part(code=code, steps=[step]), caveats, shape
 
 
-def _variants_plot(gene: str, title: str) -> _Part:
+def _variants_plot(
+    title: str, gene: Optional[str] = None, region: Optional[str] = None
+) -> _Part:
     """
-    Render the figure of a gene's kept variants.
+    Render the figure of a gene's or a region's kept variants.
 
-    :param gene: Gene symbol, already validated.
     :param title: Title of the figure (no quotes or backslashes).
+    :param gene: Gene symbol, already validated.
+    :param region: Region "chr1:start-end", already normalized.
     :return: Part.
     """
-    return _Part(
-        code=_call(
-            "figure", "plot_variants", ["ht", f'gene="{gene}"', f'title="{title}"']
-        ),
-        steps=[
+    if gene:
+        where = f'gene="{gene}"'
+        step = (
             f"plot_variants(ht, gene={gene!r}) reads each kept variant's position, "
             f"adj AF, and consequence category (the most severe in {gene}'s "
             f"transcripts) and draws them along {gene}'s exons, introns shortened, "
-            "AF on a log scale (the figure). Variants with AF 0 are counted in a "
-            "note, not drawn."
+        )
+    else:
+        where = f'region="{region}"'
+        step = (
+            f"plot_variants(ht, region={region!r}) reads each kept variant's "
+            "position, adj AF, and consequence category (the most severe in any "
+            "transcript) and draws them across the region, to scale, "
+        )
+    return _Part(
+        code=_call("figure", "plot_variants", ["ht", where, f'title="{title}"']),
+        steps=[
+            step + "AF on a log scale (the figure). Variants with AF 0 are counted "
+            "in a note, not drawn."
         ],
         functions=["plot_variants"],
+    )
+
+
+def _counts_plot(listed: str, title: str) -> _Part:
+    """
+    Render the figure of the kept variants of each listed gene or region.
+
+    :param listed: "gene_symbols" (with a `genes` list) or "regions" (with a
+        `regions` list).
+    :param title: Title of the figure (no quotes or backslashes).
+    :return: Part.
+    """
+    items, noun = (
+        ("genes", "gene") if listed == "gene_symbols" else ("regions", "region")
+    )
+    category = (
+        "the most severe in that gene's transcripts"
+        if listed == "gene_symbols"
+        else "the most severe in any transcript"
+    )
+    return _Part(
+        code=_call(
+            "figure",
+            "plot_variant_counts",
+            ["ht", f'by="{listed}"', f"groups={items}", f'title="{title}"'],
+        ),
+        steps=[
+            f"plot_variant_counts(ht, by={listed!r}, groups={items}) counts the kept "
+            f"variants of each listed {noun} by consequence category ({category}) "
+            "in one pass and draws them as bars, longest first, a listed "
+            f"{noun} without variants as 0 (the figure). A variant in two listed "
+            f"{noun}s counts in both bars."
+        ],
+        functions=["plot_variant_counts"],
     )
 
 
@@ -772,7 +828,11 @@ def _call(target: str, func: str, args: Sequence[str]) -> List[str]:
 
 
 def _variant_block(
-    data_type: str, ancestry: bool, transcripts: bool, many: bool = False
+    data_type: str,
+    ancestry: bool,
+    transcripts: bool,
+    many: bool = False,
+    persist: bool = False,
 ) -> Dict[str, List[str]]:
     """
     Render the code and steps for one data type of the variant lookup.
@@ -781,6 +841,8 @@ def _variant_block(
     :param ancestry: Whether to add frequencies by genetic ancestry group.
     :param transcripts: Whether to add per-transcript VEP and LOFTEE annotations.
     :param many: Whether to read a list of variants (get_variants) instead of one.
+    :param persist: Whether to keep the rows in memory (for a figure as well as the
+        answer).
     :return: Dict with 'code' lines and 'steps'.
     """
     version = release_version(data_type)
@@ -807,6 +869,7 @@ def _variant_block(
                 f'version="{version}"',
             ],
         ),
+        *(PERSIST_FIGURE if persist else []),
         f'adj = {freq}[{index}["adj"]]',
         f'xy = {freq}[{index}["XY_adj"]]',
         f"{data_type} = ht.select(",
@@ -869,6 +932,7 @@ def _variant_block(
             f"version={version!r}) reads the {where} from the public bucket and keeps "
             "the one row whose locus and alleles match the variant."
         ),
+        *([PERSIST_FIGURE_STEP] if persist else []),
     ]
     if data_type == "joint":
         steps += [
@@ -969,7 +1033,9 @@ def lookup_variant(
     steps = []
     outputs = []
     for dt in data_types:
-        block = _variant_block(dt, ancestry, transcripts and dt == vep_from)
+        block = _variant_block(
+            dt, ancestry, transcripts and dt == vep_from, persist=plot
+        )
         lines += block["code"]
         if plot:
             lines += _call(f"{dt}_groups", "get_frequencies_by_group", ["ht=ht"])
@@ -1142,7 +1208,7 @@ def gene_variants(
             loftee,
             _max_af_filter(max_af, data_type),
             (
-                _variants_plot(gene, f"{gene} ({data_type} v{version})")
+                _variants_plot(f"{gene} ({data_type} v{version})", gene=gene)
                 if plot
                 else _Part()
             ),
@@ -1197,6 +1263,7 @@ def region_variants(
     columns: Optional[Sequence[str]] = None,
     group_by: Optional[Union[str, Sequence[str]]] = None,
     aggregates: Optional[Sequence[str]] = None,
+    plot: bool = False,
 ) -> Recipe:
     """
     Build the toolbox code that lists the variants in a region with optional filters.
@@ -1217,6 +1284,8 @@ def region_variants(
     :param aggregates: Aggregations of each group, or of all the variants without
         group_by, each "NAME:COLUMN", e.g. ["sum:freq[adj].AF",
         "mean:in_silico_predictors.cadd.phred"]; not with columns.
+    :param plot: Whether to add a figure of the kept variants across the region
+        (plot_variants).
     :return: Recipe.
     """
     contig, start, end = normalize_region(region)
@@ -1241,6 +1310,11 @@ def region_variants(
             ),
             _consequence_filter(chosen, pass_only, data_type),
             _max_af_filter(max_af, data_type),
+            (
+                _variants_plot(f"{region} ({data_type} v{version})", region=region)
+                if plot
+                else _Part()
+            ),
         ]
     )
     out, out_caveats, shape = _output(
@@ -1255,6 +1329,7 @@ def region_variants(
             "max_af": max_af,
             "pass_only": pass_only,
             "data_type": data_type,
+            "plot": plot,
             **shape,
         },
         code="\n".join(lines) + "\n",
@@ -1296,14 +1371,15 @@ def gene_constraint(
             *_imports(functions),
             "",
             *_call("ht", "get_gene_constraint", [f'"{gene}"', f'version="{version}"']),
-            *(["figure = plot_gene_constraint(ht)"] if plot else []),
+            *(PERSIST_FIGURE + ["figure = plot_gene_constraint(ht)"] if plot else []),
             *out.code,
         ]
     )
     plot_steps = (
         [
+            PERSIST_FIGURE_STEP,
             "plot_gene_constraint(ht) draws the synonymous, missense, and pLoF "
-            "obs/exp with their 95% CIs, and LOEUF (the figure)."
+            "obs/exp with their 95% CIs, and LOEUF (the figure).",
         ]
         if plot
         else []
@@ -1347,6 +1423,7 @@ def lookup_variants(
     data_types: Sequence[str] = DATA_TYPES,
     ancestry: bool = False,
     transcripts: bool = False,
+    plot: bool = False,
 ) -> Recipe:
     """
     Build the toolbox code that looks up a list of variants.
@@ -1355,19 +1432,25 @@ def lookup_variants(
     :param data_types: Any of "exomes", "genomes", "joint". Default is all three.
     :param ancestry: Whether to add frequencies by genetic ancestry group.
     :param transcripts: Whether to add per-transcript VEP and LOFTEE annotations.
+    :param plot: Whether to add a figure of each variant's AF, one marker per data
+        type (plot_variant_frequencies); up to 40 variants.
     :return: Recipe.
     """
     ids = _check_list(variants, normalize_variant, "variants", MAX_VARIANTS)
     data_types = [d for d in DATA_TYPES if d in set(data_types)]
     if not data_types:
         raise ValueError(f"data_types must include one of {DATA_TYPES}")
-    lines = ["import hail as hl"]
-    if ancestry and data_types != ["joint"]:
-        lines.append(
-            "from gnomad_toolbox.filtering.frequency import get_ancestry_callstats"
+    if plot and len(ids) > MAX_VARIANT_ROWS:
+        raise ValueError(
+            f"plot draws up to {MAX_VARIANT_ROWS} variants, one row each, and "
+            f"{len(ids):,} are listed; list fewer, or leave plot off"
         )
-    lines += [
-        "from gnomad_toolbox.filtering.variant import get_variants",
+    functions = ["get_variants"]
+    if ancestry and data_types != ["joint"]:
+        functions.append("get_ancestry_callstats")
+    if plot:
+        functions.append("plot_variant_frequencies")
+    lines = _imports(functions, hail=True) + [
         "",
         *_list_lines("variants", ids),
         "",
@@ -1376,12 +1459,23 @@ def lookup_variants(
     steps = []
     outputs = []
     for dt in data_types:
-        block = _variant_block(dt, ancestry, transcripts and dt == vep_from, many=True)
+        block = _variant_block(
+            dt, ancestry, transcripts and dt == vep_from, many=True, persist=plot
+        )
         lines += block["code"] + [""]
         steps += block["steps"]
         outputs.append(dt)
         if ancestry:
             outputs.append(f"{dt}_by_ancestry")
+    if plot:
+        tables = ", ".join(f'"{dt}": {dt}' for dt in data_types)
+        lines += _call("figure", "plot_variant_frequencies", [f"{{{tables}}}"])
+        lines += [""]
+        steps.append(
+            "plot_variant_frequencies draws each listed variant's adj AF on a log "
+            "scale, one row per variant in genome order and one marker per data type "
+            "(the figure); a variant not in a table has no marker for it."
+        )
     if len(outputs) == 1:
         lines.append(f'result = {{"{outputs[0]}": {outputs[0]}}}')
     else:
@@ -1393,6 +1487,7 @@ def lookup_variants(
             "data_types": data_types,
             "ancestry": ancestry,
             "transcripts": transcripts,
+            "plot": plot,
         },
         code="\n".join(lines) + "\n",
         steps=steps,
@@ -1446,6 +1541,7 @@ def gene_list_variants(
     columns: Optional[Sequence[str]] = None,
     group_by: Optional[Union[str, Sequence[str]]] = None,
     aggregates: Optional[Sequence[str]] = None,
+    plot: bool = False,
 ) -> Recipe:
     """
     Build the toolbox code that lists the variants of several genes.
@@ -1467,6 +1563,8 @@ def gene_list_variants(
         "gene_symbols" counts per listed gene. Not with columns.
     :param aggregates: Aggregations of each group, or of all the variants without
         group_by, each "NAME:COLUMN", e.g. ["sum:freq[adj].AF"]; not with columns.
+    :param plot: Whether to add a figure of each gene's variant count by
+        consequence category (plot_variant_counts).
     :return: Recipe.
     """
     genes = _check_list(genes, check_gene, "genes", MAX_GENES)
@@ -1521,6 +1619,13 @@ def gene_list_variants(
             ),
             loftee,
             _max_af_filter(max_af, data_type),
+            (
+                _counts_plot(
+                    "gene_symbols", f"Variants per gene ({data_type} v{version})"
+                )
+                if plot
+                else _Part()
+            ),
         ]
     )
     out, out_caveats, shape = _output(
@@ -1551,6 +1656,7 @@ def gene_list_variants(
             "max_af": max_af,
             "pass_only": pass_only,
             "data_type": data_type,
+            "plot": plot,
             **shape,
         },
         code="\n".join(lines) + "\n",
@@ -1581,6 +1687,7 @@ def region_list_variants(
     columns: Optional[Sequence[str]] = None,
     group_by: Optional[Union[str, Sequence[str]]] = None,
     aggregates: Optional[Sequence[str]] = None,
+    plot: bool = False,
 ) -> Recipe:
     """
     Build the toolbox code that lists the variants in several regions.
@@ -1598,6 +1705,8 @@ def region_list_variants(
         "regions" counts per listed region. Not with columns.
     :param aggregates: Aggregations of each group, or of all the variants without
         group_by, each "NAME:COLUMN", e.g. ["sum:freq[adj].AF"]; not with columns.
+    :param plot: Whether to add a figure of each region's variant count by
+        consequence category (plot_variant_counts).
     :return: Recipe.
     """
     spans = _check_list(regions, normalize_region, "regions", MAX_REGIONS)
@@ -1641,6 +1750,11 @@ def region_list_variants(
             locate,
             _consequence_filter(chosen, pass_only, data_type),
             _max_af_filter(max_af, data_type),
+            (
+                _counts_plot("regions", f"Variants per region ({data_type} v{version})")
+                if plot
+                else _Part()
+            ),
         ]
     )
     out, out_caveats, shape = _output(
@@ -1668,6 +1782,7 @@ def region_list_variants(
             "max_af": max_af,
             "pass_only": pass_only,
             "data_type": data_type,
+            "plot": plot,
             **shape,
         },
         code="\n".join(lines) + "\n",
@@ -1686,7 +1801,7 @@ def region_list_variants(
 
 
 def gene_list_constraint(
-    genes: Sequence[str], columns: Optional[Sequence[str]] = None
+    genes: Sequence[str], columns: Optional[Sequence[str]] = None, plot: bool = False
 ) -> Recipe:
     """
     Build the toolbox code for the constraint metrics of several genes.
@@ -1694,27 +1809,43 @@ def gene_list_constraint(
     :param genes: GENCODE gene symbols.
     :param columns: Columns of the constraint table to show, by ID (see
         columns.describe_columns). Default: as gene_constraint.
+    :param plot: Whether to add a figure of the o/e ratios and their CIs
+        (plot_gene_constraint; past 40 transcripts, pLoF o/e ranked by LOEUF).
     :return: Recipe.
     """
     genes = _check_list(genes, check_gene, "genes", MAX_CONSTRAINT_GENES)
     version = release_version("exomes")
     constraint = VARIANT_DATA[version]["dataset_versions"]["constraint"]
     out, _, _ = _output("constraint", columns, None)
+    functions = ["get_gene_constraint"] + (["plot_gene_constraint"] if plot else [])
     code = "\n".join(
         [
-            "from gnomad_toolbox.filtering.constraint import get_gene_constraint",
+            *_imports(functions),
             "",
             *_list_lines("genes", genes),
             "",
             *_call("ht", "get_gene_constraint", ["genes", f'version="{version}"']),
+            *(PERSIST_FIGURE + ["figure = plot_gene_constraint(ht)"] if plot else []),
             *out.code,
         ]
+    )
+    plot_steps = (
+        [
+            PERSIST_FIGURE_STEP,
+            "plot_gene_constraint(ht) draws each transcript's synonymous, missense, "
+            f"and pLoF obs/exp with their 95% CIs while there are {MAX_FOREST_ROWS} "
+            "or fewer; more, each transcript's pLoF o/e and CI ranked by LOEUF, most "
+            "constrained first (the figure).",
+        ]
+        if plot
+        else []
     )
     return Recipe(
         name="gene_list_constraint",
         query={
             "genes": genes,
             "columns": check_columns("constraint", columns) if columns else None,
+            "plot": plot,
         },
         code=code + "\n",
         steps=[
@@ -1725,6 +1856,7 @@ def gene_list_constraint(
             "LOEUF is lof.oe_ci.upper (lower = more constrained; < 0.45 if a cutoff "
             "is needed), pLI is lof.pLI, missense Z is mis.z_score, and obs/exp/oe "
             "are the observed and expected counts and their ratio.",
+            *plot_steps,
             *out.steps,
         ],
         filters_applied=[
@@ -2157,7 +2289,7 @@ def region_coverage(
     version = VARIANT_DATA[variant_version]["dataset_versions"]["coverage"][data_type]
     kind, value = gene_or_region(where)
     locate = _locate(where, ["ht=ht"], "bases", "")
-    figure_args = ["ht"] + ([f'gene="{value}"'] if kind == "gene" else [])
+    figure_args = ["ht", f'{kind}="{value}"']
     figure_args.append(f'title="{value} ({data_type} coverage v{version})"')
     lines = [
         *_imports(
@@ -2213,7 +2345,7 @@ def region_coverage(
                     + (
                         f" along {value}'s exons, introns shortened,"
                         if kind == "gene"
-                        else ","
+                        else " across the region, to scale,"
                     )
                     + " shading bases below 20 reads (the figure)."
                 ]

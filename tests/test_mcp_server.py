@@ -211,16 +211,31 @@ def test_run_toolbox_code_trims_printed_output(monkeypatch) -> None:
     assert out["stdout"] == printed[-mcp_server.MAX_STDOUT :]
 
 
-def test_plot_code_and_list_errors() -> None:
-    """With plot, the code has the plot call; a list cannot be plotted."""
+def test_plot_code() -> None:
+    """With plot, the code has the plot call, for one item or a list."""
     out = mcp_server.gene_constraint("PCSK9", plot=True, code_only=True)
     assert "figure = plot_gene_constraint(ht)" in out["code"]
     out = mcp_server.lookup_variant("1-55051215-G-GA", plot=True, code_only=True)
     assert "figure = plot_frequencies_by_group(" in out["code"]
     out = mcp_server.gene_variants("PCSK9", plot=True, code_only=True)
     assert 'figure = plot_variants(ht, gene="PCSK9"' in out["code"]
-    with pytest.raises(ToolError, match="plot draws one variant or gene"):
-        mcp_server.gene_constraint(["PCSK9", "LDLR"], plot=True, code_only=True)
+    out = mcp_server.region_variants("1-55039447-55045000", plot=True, code_only=True)
+    assert 'region="chr1:55039447-55045000"' in out["code"]
+    out = mcp_server.gene_constraint(["PCSK9", "LDLR"], plot=True, code_only=True)
+    assert "figure = plot_gene_constraint(ht)" in out["code"]
+    out = mcp_server.gene_variants(["PCSK9", "LDLR"], plot=True, code_only=True)
+    assert 'by="gene_symbols", groups=genes' in out["code"]
+    out = mcp_server.region_variants(
+        ["1-55039447-55045000", "19-11089462-11133820"], plot=True, code_only=True
+    )
+    assert 'by="regions", groups=regions' in out["code"]
+    out = mcp_server.lookup_variant(
+        ["1-55051215-G-GA", "X-31241164-C-T"], plot=True, code_only=True
+    )
+    assert "figure = plot_variant_frequencies(" in out["code"]
+    many = [f"1-{55051215 + i}-G-A" for i in range(41)]
+    with pytest.raises(ToolError, match="plot draws up to 40 variants"):
+        mcp_server.lookup_variant(many, plot=True, code_only=True)
 
 
 def test_figure_is_returned_as_an_image(monkeypatch) -> None:

@@ -389,6 +389,8 @@ gnomad-toolbox constraint PCSK9 --code-only           # print the code, no Java 
 gnomad-toolbox constraint PCSK9 --plot pcsk9.pdf      # and draw a figure
 gnomad-toolbox coverage PCSK9 --plot pcsk9_depth.png  # read depth along the gene
 gnomad-toolbox region 1-55039447-55064852 --plof      # both ends included
+gnomad-toolbox region 1-55039447-55045000 --plot region.png  # variants to scale
+gnomad-toolbox gene PCSK9 LDLR APOB --plof --plot counts.png  # bars per gene
 gnomad-toolbox variant 1-55051215-G-GA X-31241164-C-T # several at once
 gnomad-toolbox variant --file my_variants.vcf         # or a list from a file
 gnomad-toolbox gene --file genes.txt --plof --group-by gene_symbols
@@ -450,7 +452,7 @@ place of `gnomad-toolbox`.
 
 ### Plots
 
-`gnomad_toolbox.plotting` draws four figures from the Tables toolbox functions return.
+`gnomad_toolbox.plotting` draws six figures from the Tables toolbox functions return.
 Each reads only the fields it draws, refuses to collect more than `max_rows` rows (so
 it never reads a whole release table), and returns a matplotlib `Figure` without
 writing anything:
@@ -458,8 +460,10 @@ writing anything:
 | Function | Takes | Draws |
 |----------|-------|-------|
 | `plot_frequencies_by_group` | `get_frequencies_by_group` for one variant, or a dict of up to three (exomes, genomes, joint) | adj AF in each genetic ancestry group, log scale, one marker per table |
-| `plot_gene_constraint` | `get_gene_constraint` (one gene or a list) | synonymous, missense, and pLoF o/e with 95% CIs, and LOEUF |
-| `plot_variants` | a variant Table narrowed to a gene or region, with any filters | each variant's adj AF by position, coloured by consequence, along the gene's exons with introns shortened |
+| `plot_variant_frequencies` | up to 40 variants (e.g. `get_variants`), or a dict of up to three tables | each variant's adj AF, log scale, in genome order, one marker per table |
+| `plot_gene_constraint` | `get_gene_constraint` (one gene or a list) | synonymous, missense, and pLoF o/e with 95% CIs, and LOEUF; past 40 transcripts, each pLoF o/e and CI ranked by LOEUF |
+| `plot_variants` | a variant Table narrowed to a gene or region, with any filters | each variant's adj AF by position, coloured by consequence: along the gene's exons with introns shortened (`gene=`), or across the region to scale (`region=`) |
+| `plot_variant_counts` | a variant Table of several genes (`filter_by_gene_symbols`) or regions (`filter_by_regions`), with any filters | each gene's or region's variant count as a bar split by consequence, counted in one pass |
 | `plot_coverage` | the coverage Table narrowed to a gene or region | mean depth (or `median_approx`, `over_N`) at each base, shading bases below a cutoff |
 
 ```python
@@ -471,12 +475,15 @@ fig = plot_variants(ht, gene="PCSK9")  # shown inline in a notebook
 fig.savefig("pcsk9_variants.png", dpi=200, bbox_inches="tight")
 ```
 
-`--plot FILE` on `variant`, `gene`, `constraint`, and `coverage` adds the plot call to
-the code shown and writes the figure (`.png`, `.svg`, or `.pdf`); `run FILE --plot
-FILE` writes the figure your code assigns to `figure`. The MCP tools take `plot=True`
-and return the figure as a PNG image after the JSON, and the web page has a "figure
-of" checkbox on the same four questions. A plot adds a few seconds: one more read of
-the rows it draws (about 8 s for a variant in all three tables).
+`--plot FILE` on `variant`, `gene`, `region`, `constraint`, and `coverage` adds the plot
+call to the code shown and writes the figure (`.png`, `.svg`, or `.pdf`), for one entry
+or a list (a list of variants up to 40); `run FILE --plot FILE` writes the figure your
+code assigns to `figure`. The MCP recipe tools take `plot=True` and return the figure
+as a PNG image after the JSON, and the web page has a "figure of" checkbox on the same
+questions. A figure adds about 1 to 5 s: lookups and constraint keep their rows in
+memory (`ht.persist`) so the figure and the answer read them once; variant lists of
+genes and regions read them a second time (persisting their full rows could take
+gigabytes for 100 genes).
 
 ### Use it in a browser
 

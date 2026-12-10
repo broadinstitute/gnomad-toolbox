@@ -15,6 +15,7 @@ colours stay apart under colour-vision deficiency, and their markers differ too.
 
 import io
 import math
+import re
 from typing import Any, Dict, List, Optional, Sequence, Tuple, Union
 
 import hail as hl
@@ -28,7 +29,7 @@ from matplotlib.axes import Axes
 from matplotlib.figure import Figure
 from matplotlib.lines import Line2D
 from matplotlib.patches import Rectangle
-from matplotlib.ticker import FixedLocator, MaxNLocator
+from matplotlib.ticker import FixedLocator, MaxNLocator, StrMethodFormatter
 
 from gnomad_toolbox.filtering.frequency import _frequency_fields
 from gnomad_toolbox.filtering.variant import _gene_regions
@@ -69,6 +70,17 @@ SERIES = [(BLUE, "o"), (ORANGE, "D"), (INK, "s")]
 DATA_TYPE_SERIES = {"exomes": SERIES[0], "genomes": SERIES[1], "joint": SERIES[2]}
 # Rows a get_frequencies_by_group Table has for one variant, with room to spare.
 MAX_GROUP_ROWS = 200
+# Variants plot_variant_frequencies draws, one row each.
+MAX_VARIANT_ROWS = 40
+# Genes or regions plot_variant_counts draws, one bar each.
+MAX_GROUPS = 100
+# Transcripts plot_gene_constraint draws one row each; more are ranked by LOEUF.
+MAX_FOREST_ROWS = 40
+# Tables with at most this many partitions (e.g. narrowed to genes or regions) are
+# read in one pass; bigger ones with take(), which stops after max_rows + 1 rows.
+MAX_ONE_PASS_PARTITIONS = 200
+# What one value of each list field names, e.g. a gene of "gene_symbols".
+GROUP_NOUNS = {"gene_symbols": "gene", "regions": "region"}
 # Labels of coverage Table fields.
 METRIC_LABELS = {
     "mean": "mean depth (reads)",
@@ -177,7 +189,7 @@ def _note(ax: Axes, text: str, pad: float = 10) -> None:
     )
 
 
-def _legend(ax: Axes, handles: List[Line2D], ncol: int) -> None:
+def _legend(ax: Axes, handles: List[Union[Line2D, Rectangle]], ncol: int) -> None:
     """
     Put a frameless legend in one row above the axes.
 
@@ -250,8 +262,18 @@ def _collect(ht: hl.Table, max_rows: int, what: str, function: str) -> list:
     :param function: Name of the plot function, for the error.
     :return: Rows.
     """
-    rows = ht.take(max_rows + 1)
-    if len(rows) > max_rows:
+    if ht.n_partitions() <= MAX_ONE_PASS_PARTITIONS:
+        # One pass counts and keeps the rows: much faster than take() on a filtered
+        # Table, whose rounds over more and more partitions each read them again.
+        out = ht.aggregate(
+            hl.struct(n=hl.agg.count(), rows=hl.agg.take(ht.row, max_rows))
+        )
+        n, rows = out.n, out.rows
+    else:
+        # A big Table is read only as far as max_rows + 1 rows.
+        rows = ht.take(max_rows + 1)
+        n = len(rows)
+    if n > max_rows:
         raise ValueError(
             f"{function} draws up to {max_rows:,} {what}, and this Table has more. "
             f"Narrow it first (e.g. to a gene, a consequence category, or a "
@@ -378,12 +400,133 @@ def plot_frequencies_by_group(
             "The Table has no rows: the variant is not in this release table."
         )
     data = pd.concat(parts, ignore_index=True)
+    data["key"] = data["gen_anc"].fillna("")
     series = [label for label in tables if label not in absent]
     styles = {
         label: DATA_TYPE_SERIES.get(label, SERIES[i]) for i, label in enumerate(tables)
     }
     note = f"not in {', '.join(absent)}" if absent and absent != [""] else ""
-    return _draw_frequencies(data, series, styles, title or next(iter(variants)), note)
+    return _draw_frequencies(
+        data, series, styles, title or _named(next(iter(variants)), series), note
+    )
+
+
+def _named(title: str, series: List[str]) -> str:
+    """
+    Add the name of a figure's only series (e.g. its data type) to its title.
+
+    :param title: Title.
+    :param series: Names of the series drawn.
+    :return: Title, e.g. "1-55051215-G-GA (exomes)".
+    """
+    return f"{title} ({series[0]})" if len(series) == 1 and series[0] else title
+
+
+def _variant_sort_key(variant: str) -> Tuple[int, int, str]:
+    """
+    Order variant IDs along the genome: chromosomes 1-22, X, Y, M, then positions.
+
+    :param variant: Variant ID, e.g. "1-55051215-G-GA".
+    :return: Sort key.
+    """
+    contig, position, rest = variant.split("-", 2)
+    contig = contig[3:] if contig.lower().startswith("chr") else contig
+    rank = {"X": 23, "Y": 24, "M": 25, "MT": 25}
+    number = int(contig) if contig.isdigit() else rank.get(contig.upper(), 26)
+    return number, int(position), rest
+
+
+def _variant_rows(ht: hl.Table, label: str, max_rows: int) -> pd.DataFrame:
+    """
+    Read each variant's adj AC, AN, and AF from a variant Table.
+
+    :param ht: Table keyed by locus and alleles: with AC, AN, and AF fields (e.g. a
+        lookup's selected rows), or a release Table (its adj freq entry).
+    :param label: Name of the series, e.g. "exomes".
+    :param max_rows: Most variants to read.
+    :return: One row per variant: series, key (the variant ID), AC, AN, AF.
+    """
+    function = "plot_variant_frequencies"
+    _require_fields(ht, function, ["locus", "alleles"])
+    if all(f in ht.row for f in ("AC", "AN", "AF")):
+        fields = ht.select("AC", "AN", "AF")
+    else:
+        root, meta, _ = _frequency_fields(ht, function)
+        adj = root.freq[meta.freq_index_dict["adj"]]
+        fields = ht.select(AC=adj.AC, AN=adj.AN, AF=adj.AF)
+    rows = _collect(fields, max_rows, "variants", function)
+    return pd.DataFrame(
+        [
+            {
+                "series": label,
+                "key": _variant_id(r.locus, r.alleles),
+                "AC": r.AC,
+                "AN": r.AN,
+                "AF": r.AF,
+            }
+            for r in rows
+        ],
+        columns=["series", "key", "AC", "AN", "AF"],
+    )
+
+
+def plot_variant_frequencies(
+    ht: Union[hl.Table, Dict[str, hl.Table]],
+    title: Optional[str] = None,
+    max_rows: int = MAX_VARIANT_ROWS,
+) -> Figure:
+    """
+    Plot the allele frequency of each of a few variants.
+
+    Takes a variant Table of up to `max_rows` variants (e.g. from get_variants), or a
+    dict of up to three by name, e.g. {"exomes": ..., "genomes": ..., "joint": ...}.
+    Each variant is a row, in genome order: its adj AF on a log scale, one marker per
+    Table. Variants with AF 0 sit in the "0" column on the left; a variant missing
+    from a Table has no marker for it. A Table's AC, AN, and AF fields are drawn if
+    it has them (e.g. a lookup's selected rows), else the adj entry of its freq.
+
+    Example::
+
+        ht = get_variants(["1-55051215-G-GA", "1-55039870-G-A"], data_type="exomes")
+        fig = plot_variant_frequencies(ht)
+
+    :param ht: Variant Table, or a dict of them by name.
+    :param title: Optional title. Default is the number of variants.
+    :param max_rows: Most variants to draw. Default is 40.
+    :return: Figure.
+    """
+    tables = ht if isinstance(ht, dict) else {"": ht}
+    if not 1 <= len(tables) <= len(SERIES):
+        raise ValueError(
+            f"plot_variant_frequencies draws 1 to {len(SERIES)} Tables, not "
+            f"{len(tables)}."
+        )
+    parts = [_variant_rows(table, label, max_rows) for label, table in tables.items()]
+    parts = [part for part in parts if len(part)]
+    if not parts:
+        raise ValueError("The Tables have no rows: none of the variants are in them.")
+    data = pd.concat(parts, ignore_index=True)
+    order = sorted(set(data["key"]), key=_variant_sort_key)
+    if len(order) > max_rows:
+        raise ValueError(
+            f"plot_variant_frequencies draws up to {max_rows:,} variants, and the "
+            f"Tables have {len(order):,}; plot fewer, or raise max_rows."
+        )
+    found = set(data["series"])
+    series = [label for label in tables if label in found]
+    absent = [label for label in tables if label not in found]
+    styles = {
+        label: DATA_TYPE_SERIES.get(label, SERIES[i]) for i, label in enumerate(tables)
+    }
+    noun = "variant" if len(order) == 1 else "variants"
+    return _draw_frequencies(
+        data,
+        series,
+        styles,
+        title or _named(f"{len(order):,} {noun}", series),
+        f"none in {', '.join(absent)}" if absent else "",
+        order=order,
+    )
 
 
 def _draw_frequencies(
@@ -392,19 +535,21 @@ def _draw_frequencies(
     styles: Dict[str, Tuple[str, str]],
     title: str,
     note: str = "",
+    order: Optional[List[str]] = None,
 ) -> Figure:
     """
-    Draw the allele frequency of each genetic ancestry group.
+    Draw allele frequencies, one row per genetic ancestry group or per variant.
 
-    :param data: Rows with series, gen_anc (None for all samples), AC, AN, and AF.
+    :param data: Rows with series, key, AC, AN, and AF. The key is a genetic ancestry
+        group ("" for all samples) or, with `order`, a variant ID.
     :param series: Names of the series, in legend order ("" for a single Table).
     :param styles: Colour and marker of each series.
     :param title: Title.
     :param note: Optional note for the top right.
+    :param order: Variant IDs in row order; None for genetic ancestry groups (all
+        samples first, then from the highest AF to the lowest).
     :return: Figure.
     """
-    data = data.copy()
-    data["key"] = data["gen_anc"].fillna("")
     shown = data[data["AF"].notna()]
     positive = shown.loc[shown["AF"] > 0, "AF"]
     low = 10 ** math.floor(math.log10(positive.min())) if len(positive) else 1e-4
@@ -412,21 +557,32 @@ def _draw_frequencies(
     high = min(max(high, low * 10), 1.0)
     zero = low / 10**0.9
 
-    # All samples first, then the groups from the highest AF to the lowest.
-    order = shown.groupby("key")["AF"].max().reset_index()
-    order["all"] = order["key"] == ""
-    order = order.sort_values(["all", "AF", "key"], ascending=[False, False, True])
-    keys = list(order["key"])
+    if order is None:
+        # All samples first, then the groups from the highest AF to the lowest.
+        groups = shown.groupby("key")["AF"].max().reset_index()
+        groups["all"] = groups["key"] == ""
+        groups = groups.sort_values(
+            ["all", "AF", "key"], ascending=[False, False, True]
+        )
+        keys = list(groups["key"])
+    else:
+        present = set(shown["key"])
+        keys = [k for k in order if k in present]
     one = len(series) == 1
+    # One Table's rows also give their counts, while there are few rows.
+    detail = one and len(keys) <= 20
 
     def row_label(key: str) -> str:
-        name = "All samples" if key == "" else GEN_ANC_NAMES.get(key, key)
-        if not one:
+        if order is None:
+            name = "All samples" if key == "" else GEN_ANC_NAMES.get(key, key)
+        else:
+            name = key if len(key) <= 30 else f"{key[:27]}..."
+        if not detail:
             return name
         row = shown[shown["key"] == key].iloc[0]
         return f"{name}\n{int(row.AC):,} of {int(row.AN):,} alleles"
 
-    row_height = 0.62 if one else 0.5
+    row_height = 0.62 if detail else 0.36 if one else 0.5
     with rc_context(_style()):
         fig = Figure(
             figsize=(9, 1.5 + row_height * len(keys) + (0 if one else 0.3)),
@@ -451,7 +607,7 @@ def _draw_frequencies(
                 zorder=3,
             )
         overall = shown[shown["key"] == ""]
-        if one and len(overall) and overall["AF"].iloc[0] > 0:
+        if one and order is None and len(overall) and overall["AF"].iloc[0] > 0:
             ax.axvline(overall["AF"].iloc[0], color=AXIS, linewidth=1, zorder=1)
         ax.set_xscale("log")
         ax.set_xlim(zero / 10**0.45, high * 10**0.25)
@@ -473,17 +629,20 @@ def _draw_frequencies(
 
 
 def plot_gene_constraint(
-    ht: hl.Table, title: Optional[str] = None, max_rows: int = 40
+    ht: hl.Table, title: Optional[str] = None, max_rows: int = 2000
 ) -> Figure:
     """
     Plot genes' observed / expected ratios with their 95% confidence intervals.
 
-    Takes the Table that get_gene_constraint returns (one gene or a list). Each
-    transcript has three marks, synonymous, missense, and pLoF o/e, each with its
-    95% CI; the line at 1 is as many variants as expected. The pLoF CI's upper end
-    is LOEUF, written beside it. One transcript is drawn as three rows with the
-    observed and expected counts; several as one row each. Transcripts with
-    constraint flags say so (do not interpret their constraint).
+    Takes the Table that get_gene_constraint returns (one gene or a list). Up to 40
+    transcripts: each has three marks, synonymous, missense, and pLoF o/e, each with
+    its 95% CI; the line at 1 is as many variants as expected. The pLoF CI's upper
+    end is LOEUF, written beside it. One transcript is drawn as three rows with the
+    observed and expected counts; several as one row each. More than 40: each
+    transcript's pLoF o/e and CI is a vertical line, ranked by LOEUF (the top of
+    the line) from most to least constrained, named below while there are 60 or
+    fewer. Transcripts with constraint flags say so (do not interpret their
+    constraint).
 
     Example::
 
@@ -492,7 +651,7 @@ def plot_gene_constraint(
     :param ht: Table from get_gene_constraint.
     :param title: Optional title. Default is the gene (and, for one transcript, the
         transcript).
-    :param max_rows: Most transcripts to draw. Default is 40.
+    :param max_rows: Most transcripts to draw. Default is 2,000.
     :return: Figure.
     """
     function = "plot_gene_constraint"
@@ -538,6 +697,8 @@ def plot_gene_constraint(
             for r in rows
         ]
     )
+    if len(data) > MAX_FOREST_ROWS:
+        return _draw_constraint_ranked(data, title)
     return _draw_constraint(data, title)
 
 
@@ -687,6 +848,136 @@ def _draw_constraint(data: pd.DataFrame, title: Optional[str]) -> Figure:
     return fig
 
 
+def _draw_constraint_ranked(data: pd.DataFrame, title: Optional[str]) -> Figure:
+    """
+    Draw many transcripts' pLoF o/e and 95% CI, ranked by LOEUF.
+
+    Up to 150 transcripts, each CI is a vertical line with o/e on it; more, the CIs
+    are one band, its top edge the LOEUF curve, with o/e as dots.
+
+    :param data: One row per transcript, as for _draw_constraint.
+    :param title: Optional title.
+    :return: Figure.
+    """
+    data = data.assign(flagged=data["constraint_flags"].map(bool))
+    shown = data[data["lof_upper"].notna()].sort_values(
+        ["lof_upper", "gene"], kind="stable"
+    )
+    n = len(shown)
+    if not n:
+        raise ValueError("No transcript has a LOEUF (pLoF o/e CI) to rank.")
+    right = min(max(1.5, shown["lof_upper"].max() * 1.05), 3.0)
+    clipped = int((shown["lof_upper"] > right).sum())
+    genes = list(dict.fromkeys(data["gene"]))
+    title = title or f"{len(genes):,} genes ranked by LOEUF"
+    x = np.arange(n)
+    flagged = shown["flagged"].to_numpy()
+    lower = shown["lof_lower"].to_numpy(dtype=float)
+    upper = shown["lof_upper"].clip(upper=right).to_numpy(dtype=float)
+    oe = shown["lof_oe"].clip(upper=right).to_numpy(dtype=float)
+    band = n > 150
+
+    with rc_context(_style()):
+        fig = Figure(figsize=(12, 5.6), layout="constrained")
+        ax = fig.add_subplot()
+        ax.axhline(1, color=AXIS, linewidth=1, zorder=1)
+        if band:
+            ax.fill_between(
+                x, lower, upper, color=AQUA, alpha=0.2, linewidth=0, step="mid"
+            )
+            ax.plot(x, upper, color=AQUA, linewidth=1.5, drawstyle="steps-mid")
+        for keep, color in ((~flagged, AQUA), (flagged, MUTED)):
+            if not keep.any():
+                continue
+            if not band:
+                ax.vlines(
+                    x[keep],
+                    lower[keep],
+                    upper[keep],
+                    color=color,
+                    linewidth=2.0 if n <= 80 else 1.2,
+                    zorder=2,
+                )
+            ax.scatter(
+                x[keep],
+                oe[keep],
+                s=30 if n <= 80 else 12 if not band else 6,
+                marker="D" if not band else "o",
+                color=color,
+                edgecolors=SURFACE,
+                linewidths=0.5 if not band else 0,
+                zorder=3,
+            )
+        ax.set_ylim(0, right * 1.04)
+        pad = n * 0.01 + 0.6
+        ax.set_xlim(-pad, n - 1 + pad)
+        ax.set_ylabel("pLoF observed / expected")
+        if n <= 60:
+            duplicated = shown["gene"].duplicated(keep=False)
+            labels = [
+                f"{g} {t}" if d else g
+                for g, t, d in zip(shown["gene"], shown["transcript"], duplicated)
+            ]
+            ax.set_xticks(x, labels, rotation=90, fontsize=BASE_SIZE - 4)
+            ax.set_xlabel("ranked by LOEUF, the top of each CI (most constrained left)")
+        else:
+            ranks = [
+                max(int(v), 1)
+                for v in MaxNLocator(6, integer=True).tick_values(1, n)
+                if 0 <= v <= n
+            ]
+            ranks = sorted(set(ranks))
+            ax.set_xticks([r - 1 for r in ranks], [f"{r:,}" for r in ranks])
+            ax.set_xlabel("rank by LOEUF, the top of each CI (most constrained left)")
+        _finish(ax, grid="y")
+        if band:
+            handles = [
+                Rectangle(
+                    (0, 0), 1, 1, facecolor=AQUA, alpha=0.2, linewidth=0, label="95% CI"
+                ),
+                _marker(AQUA, "", "LOEUF", line=True),
+                _marker(AQUA, "o", "o/e"),
+            ]
+        else:
+            handles = [_marker(AQUA, "D", "o/e (95% CI)", line=True)]
+        if flagged.any():
+            handles.append(
+                _marker(
+                    MUTED, "o" if band else "D", "constraint flags: do not interpret"
+                )
+            )
+        _legend(ax, handles, len(handles))
+        _title(ax, title, pad=34)
+        notes = [f"median LOEUF {shown['lof_upper'].median():.2f}"]
+        if len(data) > n:
+            notes.append(f"{len(data) - n:,} without LOEUF not drawn")
+        if clipped:
+            notes.append(
+                f"{clipped:,} CI{'s' if clipped > 1 else ''} past {right:.1f} "
+                f"end{'' if clipped > 1 else 's'} at the edge"
+            )
+        _note(ax, "\n".join(notes), pad=34)
+    return fig
+
+
+def _category_of(most_severe: hl.StringExpression) -> hl.StringExpression:
+    """
+    Map a most severe consequence to its filter_by_consequence_category category.
+
+    :param most_severe: VEP consequence term (missing gives "other").
+    :return: "plof", "missense", "synonymous", or "other".
+    """
+    category = {
+        **{c: "plof" for c in PLOF_CSQS},
+        **{c: "missense" for c in MISSENSE_CSQS},
+        **{c: "synonymous" for c in SYNONYMOUS_CSQS},
+    }
+    return hl.or_else(
+        hl.literal(category, dtype=hl.tdict(hl.tstr, hl.tstr)).get(most_severe),
+        "other",
+    )
+
+
 def _consequence_category(ht: hl.Table, gene: Optional[str]) -> hl.StringExpression:
     """
     Give each variant the consequence category of filter_by_consequence_category.
@@ -707,15 +998,7 @@ def _consequence_category(ht: hl.Table, gene: Optional[str]) -> hl.StringExpress
                 lambda c: in_gene.contains(c.gene_symbol)
             ).flatmap(lambda c: c.consequence_terms)
         )
-    category = {
-        **{c: "plof" for c in PLOF_CSQS},
-        **{c: "missense" for c in MISSENSE_CSQS},
-        **{c: "synonymous" for c in SYNONYMOUS_CSQS},
-    }
-    return hl.or_else(
-        hl.literal(category, dtype=hl.tdict(hl.tstr, hl.tstr)).get(most_severe),
-        "other",
-    )
+    return _category_of(most_severe)
 
 
 class _Track:
@@ -820,19 +1103,56 @@ def _gene_model(
     return symbol, ranges, boxes
 
 
+def _parse_region(region: str, ht: hl.Table) -> Tuple[str, int, int]:
+    """
+    Read a region, naming its contig as the Table's reference genome does.
+
+    :param region: Region, both ends included, e.g. "chr1:55039447-55064852",
+        "1:55039447-55064852", or "1-55039447-55064852" (commas allowed).
+    :param ht: Table keyed by locus.
+    :return: Contig (e.g. "chr1" for GRCh38), first and last position.
+    """
+    match = re.fullmatch(
+        r"(?:chr)?(\d{1,2}|X|Y|MT?)[:-]([\d,]+)-([\d,]+)",
+        region.strip().replace(" ", ""),
+        flags=re.IGNORECASE,
+    )
+    if not match:
+        raise ValueError(
+            f"Give the region as contig:start-end, e.g. chr1:55039447-55064852, not "
+            f"{region!r}."
+        )
+    name, start, end = match.groups()
+    start, end = int(start.replace(",", "")), int(end.replace(",", ""))
+    if start > end:
+        raise ValueError(f"The region {region!r} starts after it ends.")
+    name = name.upper()
+    if get_reference_genome(ht.locus).name == "GRCh38":
+        contig = "chrM" if name.startswith("M") else f"chr{name}"
+    else:
+        contig = "MT" if name.startswith("M") else name
+    return contig, start, end
+
+
 def _track_for(
     contigs: pd.Series,
     positions: pd.Series,
     model: Optional[Tuple[str, Dict[str, list], Dict[str, list]]],
+    span: Optional[Tuple[str, int, int]] = None,
 ) -> Tuple[str, _Track, list]:
     """
     Choose the contig to draw and lay out its axis.
 
     :param contigs: Contig of each row.
     :param positions: Position of each row.
-    :param model: Gene model from _gene_model, or None for the rows' own span.
+    :param model: Gene model from _gene_model, or None for the region or the rows'
+        own span.
+    :param span: Region to draw (contig, first, last), or None.
     :return: The contig, its track, and the gene's boxes on it.
     """
+    if span is not None:
+        contig, start, end = span
+        return contig, _Track([(start, end)]), []
     if model is None:
         if contigs.nunique() > 1:
             raise ValueError("The rows are on several contigs; plot one region.")
@@ -927,6 +1247,7 @@ def _x_axis(ax: Axes, track: _Track, contig: str, gene: Optional[str]) -> None:
 def plot_variants(
     ht: hl.Table,
     gene: Optional[str] = None,
+    region: Optional[str] = None,
     exon_padding_bp: int = 75,
     title: Optional[str] = None,
     max_rows: int = 100_000,
@@ -935,12 +1256,14 @@ def plot_variants(
     Plot variants along a gene or region by allele frequency and consequence.
 
     Takes a variant Table already narrowed to a gene (e.g. from filter_by_gene_symbol)
-    or a region, with any other filters. Each variant is a mark: its position across,
-    its adj AF up (log scale), and its consequence category in colour and shape.
-    With `gene`, the axis is the gene's exons padded by `exon_padding_bp`, with each
-    intron shortened to one short gap, the category is the most severe consequence in
-    the gene's transcripts (as on the browser gene page), and the gene's exons are
-    drawn below. Variants with AF 0 (no high-quality carrier) are counted in a note,
+    or a region (e.g. from filter_by_intervals), with any other filters. Each variant
+    is a mark: its position across, its adj AF up (log scale), and its consequence
+    category in colour and shape. With `gene`, the axis is the gene's exons padded
+    by `exon_padding_bp`, with each intron shortened to one short gap, the category
+    is the most severe consequence in the gene's transcripts (as on the browser gene
+    page), and the gene's exons are drawn below. With `region`, the axis is the
+    region to scale, and the category is the most severe consequence in any
+    transcript. Variants with AF 0 (no high-quality carrier) are counted in a note,
     not drawn.
 
     Example::
@@ -948,9 +1271,14 @@ def plot_variants(
         ht = filter_by_gene_symbol("PCSK9", data_type="exomes")
         fig = plot_variants(ht, gene="PCSK9")
 
+        ht = filter_by_intervals("chr1:55039000-55040001", data_type="exomes")
+        fig = plot_variants(ht, region="chr1:55039000-55040000")
+
     :param ht: Exomes or genomes variant Table (the joint Table has no VEP).
-    :param gene: Optional gene symbol whose exons to draw. Default is None (the rows'
-        own span, to scale).
+    :param gene: Optional gene symbol whose exons to draw. Default is None.
+    :param region: Optional region to draw, both ends included, e.g.
+        "chr1:55039000-55040000"; not with `gene`. Default is None (without `gene`,
+        the rows' own span, to scale).
     :param exon_padding_bp: Base pairs around each exon to draw, as in
         filter_by_gene_symbol. Default is 75.
     :param title: Optional title. Default is the gene or region.
@@ -958,7 +1286,10 @@ def plot_variants(
     :return: Figure.
     """
     function = "plot_variants"
+    if gene and region:
+        raise ValueError("Give plot_variants a gene or a region, not both.")
     _require_fields(ht, function, ["vep"])
+    span = _parse_region(region, ht) if region else None
     root, meta, _ = _frequency_fields(ht, function)
     rows = _collect(
         ht.select(
@@ -980,7 +1311,7 @@ def plot_variants(
         }
     )
     model = _gene_model(ht, gene, exon_padding_bp) if gene else None
-    return _draw_variants(data, model, exon_padding_bp, title)
+    return _draw_variants(data, model, exon_padding_bp, title, span)
 
 
 def _draw_variants(
@@ -988,26 +1319,34 @@ def _draw_variants(
     model: Optional[Tuple[str, Dict[str, list], Dict[str, list]]],
     exon_padding_bp: int,
     title: Optional[str],
+    span: Optional[Tuple[str, int, int]] = None,
 ) -> Figure:
     """
     Draw variants by position and allele frequency, coloured by consequence.
 
     :param data: One row per variant: contig, position, AF, category.
-    :param model: Gene model from _gene_model, or None for the rows' own span.
+    :param model: Gene model from _gene_model, or None for the region or the rows'
+        own span.
     :param exon_padding_bp: Padding of the gene's exons, for the note.
     :param title: Optional title.
+    :param span: Region to draw (contig, first, last), or None.
     :return: Figure.
     """
     gene = model[0] if model else None
-    contig, track, boxes = _track_for(data["contig"], data["position"], model)
+    contig, track, boxes = _track_for(data["contig"], data["position"], model, span)
+    # Rows on another contig are outside a region (a gene's other contig is its
+    # second pseudoautosomal copy, not drawn).
+    elsewhere = int((data["contig"] != contig).sum()) if span else 0
     data = data[data["contig"] == contig].assign(x=lambda d: track.x(d["position"]))
-    outside = int(data["x"].isna().sum())
-    zero = int((data["AF"].fillna(0) <= 0).sum())
+    outside = int(data["x"].isna().sum()) + elsewhere
+    zero = int((data.loc[data["x"].notna(), "AF"].fillna(0) <= 0).sum())
     shown = data[data["x"].notna() & (data["AF"] > 0)]
+    if span:
+        where = f"{contig}:{span[1]:,}-{span[2]:,}"
+    else:
+        where = f"{contig}:{data['position'].min():,}-{data['position'].max():,}"
     if title is None:
-        title = (
-            gene or f"{contig}:{data['position'].min():,}-{data['position'].max():,}"
-        )
+        title = gene or where
 
     with rc_context(_style()):
         fig, ax, strip = _gene_figure(gene)
@@ -1027,8 +1366,9 @@ def _draw_variants(
                 linewidths=0 if other else 0.5,
                 zorder=2 if other else 3,
             )
+        drawn = data[data["x"].notna()]
         for category, (color, marker, label) in CATEGORIES.items():
-            n = int((data["category"] == category).sum())
+            n = int((drawn["category"] == category).sum())
             if n:
                 handles.append(_marker(color, marker, f"{label} ({n:,})"))
         ax.set_yscale("log")
@@ -1047,7 +1387,9 @@ def _draw_variants(
         notes = []
         if zero:
             notes.append(f"{zero:,} with AF 0 (no adj carrier) not drawn")
-        if outside:
+        if outside and span:
+            notes.append(f"{outside:,} outside {where} not drawn")
+        elif outside:
             notes.append(
                 f"{outside:,} more than {exon_padding_bp} bp from {gene}'s exons not "
                 "drawn"
@@ -1060,9 +1402,216 @@ def _draw_variants(
     return fig
 
 
+def plot_variant_counts(
+    ht: hl.Table,
+    by: str = "gene_symbols",
+    groups: Optional[Sequence[str]] = None,
+    title: Optional[str] = None,
+    max_groups: int = MAX_GROUPS,
+) -> Figure:
+    """
+    Plot how many variants each of several genes or regions has, by consequence.
+
+    Takes a variant Table of several genes (from filter_by_gene_symbols) or regions
+    (from filter_by_regions), with any other filters, and counts its variants in one
+    pass, without collecting them. Each gene or region is a bar split by consequence
+    category, longest first: for genes, the most severe consequence in that gene's
+    transcripts (as on the browser gene page); otherwise in any transcript. A
+    variant in two of them counts in both bars, and a note says how many do.
+
+    Example::
+
+        genes = ["PCSK9", "LDLR", "APOB"]
+        ht = filter_by_gene_symbols(genes, data_type="exomes")
+        fig = plot_variant_counts(ht, by="gene_symbols", groups=genes)
+
+    :param ht: Exomes or genomes variant Table (the joint Table has no VEP).
+    :param by: Field naming each variant's genes or regions: "gene_symbols" (the
+        default, from filter_by_gene_symbols), "regions" (from filter_by_regions), or
+        another field of strings, or of arrays or sets of strings.
+    :param groups: Optional genes or regions to draw, matched in any case; those with
+        no variants get an empty bar. Default is None (those the variants are in).
+    :param title: Optional title. Default is "Variants per gene" (or region).
+    :param max_groups: Most bars to draw. Default is 100.
+    :return: Figure.
+    """
+    function = "plot_variant_counts"
+    _require_fields(ht, function, ["vep", by])
+    field = ht[by]
+    if field.dtype == hl.tstr:
+        values = hl.or_else(hl.array([field]), hl.empty_array(hl.tstr))
+    elif field.dtype in (hl.tarray(hl.tstr), hl.tset(hl.tstr)):
+        values = hl.or_else(hl.array(field), hl.empty_array(hl.tstr))
+    else:
+        raise ValueError(
+            f"{function} counts by a field of strings, or of arrays or sets of "
+            f"strings; {by} is {field.dtype}."
+        )
+    values = values.filter(hl.is_defined)
+
+    def category(group: hl.StringExpression) -> hl.StringExpression:
+        if by != "gene_symbols":
+            return _category_of(ht.vep.most_severe_consequence)
+        return _category_of(
+            get_most_severe_consequence_expr(
+                ht.vep.transcript_consequences.filter(
+                    lambda c: c.gene_symbol == group
+                ).flatmap(lambda c: c.consequence_terms)
+            )
+        )
+
+    counts = ht.aggregate(
+        hl.struct(
+            variants=hl.agg.count(),
+            several=hl.agg.count_where(hl.len(values) > 1),
+            none=hl.agg.count_where(hl.len(values) == 0),
+            by_group=hl.agg.explode(
+                lambda g: hl.agg.counter(hl.tuple([g, category(g)])), values
+            ),
+        )
+    )
+    data = pd.DataFrame(
+        [(g, c, n) for (g, c), n in counts.by_group.items()],
+        columns=["group", "category", "n"],
+    )
+    found = sorted(set(data["group"]))
+    if groups is not None:
+        # Draw the listed groups, named as the Table names them where it has them.
+        by_lower = {g.lower(): g for g in found}
+        names = list(dict.fromkeys(by_lower.get(g.lower(), g) for g in groups))
+    else:
+        names = found
+    if len(names) > max_groups:
+        raise ValueError(
+            f"{function} draws up to {max_groups:,} bars, and there are "
+            f"{len(names):,}; list fewer, or raise max_groups."
+        )
+    if not names:
+        raise ValueError("The Table has no rows to count.")
+    return _draw_counts(
+        data[data["group"].isin(names)],
+        names,
+        GROUP_NOUNS.get(by, by),
+        counts.variants,
+        counts.several,
+        counts.none,
+        title,
+    )
+
+
+def _draw_counts(
+    data: pd.DataFrame,
+    names: List[str],
+    noun: str,
+    variants: int,
+    several: int,
+    none: int,
+    title: Optional[str],
+) -> Figure:
+    """
+    Draw each group's variant count as a horizontal bar split by consequence.
+
+    :param data: Rows with group, category, and n (variants).
+    :param names: Groups to draw, including those without variants.
+    :param noun: What a group is, e.g. "gene".
+    :param variants: Number of variants in the Table.
+    :param several: Number of variants in more than one group.
+    :param none: Number of variants in no group.
+    :param title: Optional title.
+    :return: Figure.
+    """
+    table = pd.DataFrame(0, index=names, columns=list(CATEGORIES))
+    for row in data.itertuples():
+        table.loc[row.group, row.category] += row.n
+    table["total"] = table.sum(axis=1)
+    # Longest bar on top; ties keep the listed order.
+    table["listed"] = range(len(table))
+    table = table.sort_values(["total", "listed"], ascending=[False, True])
+    present = [c for c in CATEGORIES if table[c].sum() > 0]
+    n = len(table)
+    longest = max(int(table["total"].max()), 1)
+    title = title or f"Variants per {noun}"
+    notes = [f"{variants:,} variants"]
+    if several:
+        notes.append(f"{several:,} in more than one {noun}, counted in each")
+    if none:
+        notes.append(f"{none:,} in no {noun}, not drawn")
+    # Wide enough for the title and the note side by side above the bars, beside
+    # long labels (e.g. regions): about 0.13, 0.085, and 0.095 inches a character.
+    width = max(
+        10.0,
+        0.13 * len(title)
+        + 0.085 * max(len(line) for line in notes)
+        + 0.095 * max(len(str(name)) for name in names)
+        + 1.4,
+    )
+
+    with rc_context(_style()):
+        fig = Figure(
+            figsize=(width, 1.7 + 0.36 * n + (0.3 if len(present) > 1 else 0)),
+            layout="constrained",
+        )
+        ax = fig.add_subplot()
+        y = np.arange(n)
+        left = np.zeros(n)
+        for category in present:
+            color, _, _ = CATEGORIES[category]
+            width = table[category].to_numpy(dtype=float)
+            ax.barh(
+                y,
+                width,
+                left=left,
+                height=0.66,
+                color=color,
+                edgecolor=SURFACE,
+                linewidth=1,
+                zorder=2,
+            )
+            left += width
+        for i, total in enumerate(table["total"]):
+            ax.text(
+                total + longest * 0.01,
+                i,
+                f"{int(total):,}",
+                va="center",
+                ha="left",
+                fontsize=BASE_SIZE - 3,
+                color=SECONDARY,
+            )
+        ax.set_xlim(0, longest * 1.1)
+        ax.set_yticks(y, list(table.index))
+        ax.set_ylim(n - 0.5, -0.5)
+        # One category is named on the axis instead of in a legend.
+        what = CATEGORIES[present[0]][2] + " " if len(present) == 1 else ""
+        ax.set_xlabel(f"{what}variants")
+        ax.xaxis.set_major_locator(MaxNLocator(6, integer=True))
+        ax.xaxis.set_major_formatter(StrMethodFormatter("{x:,.0f}"))
+        _finish(ax, grid="x")
+        ax.tick_params(axis="y", length=0)
+        pad = 10
+        if len(present) > 1:
+            handles = [
+                Rectangle(
+                    (0, 0),
+                    1,
+                    1,
+                    facecolor=CATEGORIES[c][0],
+                    linewidth=0,
+                    label=CATEGORIES[c][2],
+                )
+                for c in present
+            ]
+            _legend(ax, handles, len(handles))
+            pad = 34
+        _title(ax, title, pad=pad)
+        _note(ax, "\n".join(notes), pad=pad)
+    return fig
+
+
 def plot_coverage(
     ht: hl.Table,
     gene: Optional[str] = None,
+    region: Optional[str] = None,
     metric: str = "mean",
     cutoff: Optional[float] = 20,
     exon_padding_bp: int = 75,
@@ -1077,8 +1626,8 @@ def plot_coverage(
     base. The line is `metric` at each base; bases below `cutoff` are shaded, and a
     note counts them. With `gene`, the axis is the gene's exons padded by
     `exon_padding_bp`, each intron shortened to one short gap, with the exons drawn
-    below; bases there without a row (outside the regions with coverage data) are
-    gaps, counted in the note.
+    below; with `region`, the axis is the region to scale. Bases there without a row
+    (outside the regions with coverage data) are gaps, counted in the note.
 
     Example::
 
@@ -1087,8 +1636,10 @@ def plot_coverage(
         fig = plot_coverage(ht, gene="PCSK9")
 
     :param ht: Coverage Table, one row per base.
-    :param gene: Optional gene symbol whose exons to draw. Default is None (the rows'
-        own span, to scale).
+    :param gene: Optional gene symbol whose exons to draw. Default is None.
+    :param region: Optional region to draw, both ends included, e.g.
+        "chr1:55039000-55040000"; not with `gene`. Default is None (without `gene`,
+        the rows' own span, to scale).
     :param metric: Field to draw: "mean" (mean depth, the default), "median_approx",
         or "over_N" (the fraction of samples with at least N reads, e.g. "over_20").
     :param cutoff: Bases with `metric` below this are shaded, in the metric's units
@@ -1101,7 +1652,10 @@ def plot_coverage(
     :return: Figure.
     """
     function = "plot_coverage"
+    if gene and region:
+        raise ValueError("Give plot_coverage a gene or a region, not both.")
     _require_fields(ht, function, [metric])
+    span = _parse_region(region, ht) if region else None
     rows = _collect(
         ht.select(value=hl.float64(ht[metric])), max_rows, "bases", function
     )
@@ -1115,7 +1669,7 @@ def plot_coverage(
         }
     )
     model = _gene_model(ht, gene, exon_padding_bp) if gene else None
-    return _draw_coverage(data, model, metric, cutoff, title)
+    return _draw_coverage(data, model, metric, cutoff, title, span)
 
 
 def _metric_label(metric: str) -> str:
@@ -1136,19 +1690,22 @@ def _draw_coverage(
     metric: str,
     cutoff: Optional[float],
     title: Optional[str],
+    span: Optional[Tuple[str, int, int]] = None,
 ) -> Figure:
     """
     Draw a coverage metric along the bases, shading those below a cutoff.
 
     :param data: One row per base: contig, position, value.
-    :param model: Gene model from _gene_model, or None for the rows' own span.
+    :param model: Gene model from _gene_model, or None for the region or the rows'
+        own span.
     :param metric: Name of the metric, for the axis label.
     :param cutoff: Shade bases below this; None for no shading.
     :param title: Optional title.
+    :param span: Region to draw (contig, first, last), or None.
     :return: Figure.
     """
     gene = model[0] if model else None
-    contig, track, boxes = _track_for(data["contig"], data["position"], model)
+    contig, track, boxes = _track_for(data["contig"], data["position"], model, span)
     on_contig = data[data["contig"] == contig]
     values = dict(zip(on_contig["position"], on_contig["value"]))
     xs, ys = [], []
