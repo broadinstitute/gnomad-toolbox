@@ -362,6 +362,12 @@ podman run --rm -v gnomad-toolbox-cache:/cache gnomad-toolbox variant 1-55051215
 > **Note:** The connector install script fetches connector 4.x, which needs Java 17.
 > With Java 11, `gnomad-toolbox doctor` prints the command to install a 3.1.x jar.
 
+Both options keep Hail's log, cached answers, and the GENCODE rows of genes already
+looked up in a cache directory: `$GNOMAD_TOOLBOX_CACHE_DIR`, else
+`~/.cache/gnomad-toolbox` (`/cache` in the image). The local Hail session's Java heap
+is half the computer's (or container machine's) memory, from 1 to 4 GB; set
+`GNOMAD_TOOLBOX_DRIVER_MEMORY` (e.g. `8g`) to change it.
+
 ### Ask questions
 
 ```commandline
@@ -481,7 +487,7 @@ docker/open-ui.sh          # image: starts it in Podman and opens the page
   running it, and "Edit in Your code" copies a recipe's code to Your code to change it.
   Changing the question marks the answer shown as out of date.
 - While a question runs, the page shows what Hail is doing (starting Hail, running
-  the code, reading the first rows, counting the rows) and, for each Spark job, a bar
+  the code, reading the rows) and, for each Spark job, a bar
   of the partitions done with an estimate of the time left. A long question runs
   several jobs, so the bar starts again for each. Cancel stops the Spark job (and any
   question waiting for it), so the next question starts right away.

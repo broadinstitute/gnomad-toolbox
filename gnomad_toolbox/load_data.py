@@ -1,11 +1,14 @@
 """Functions to import gnomAD data."""
 
-from typing import Callable, Optional, Union
+import json
+import os
+from typing import Callable, Dict, List, Optional, Tuple, Union
 
 import gnomad.resources.grch37 as grch37_res
 import gnomad.resources.grch38 as grch38_res
 import hail as hl
 from gnomad.resources.resource_utils import VersionedTableResource
+from gnomad.utils.filtering import filter_gencode_ht
 
 DATA_TYPES = ["exomes", "genomes", "joint"]
 PEXT_DATA_TYPES = ["base_level", "annotation_level"]
@@ -141,6 +144,11 @@ SUPPORTED_REFERENCE_DATA = {
         },
     },
 }
+# GENCODE features that locate a gene's variants (see filter_by_gene_symbol).
+GENCODE_FEATURES = ["gene", "CDS", "UTR", "exon"]
+# GENCODE rows already read, by GENCODE version and gene symbol, as
+# [feature, contig, first, last] (both ends included); see get_gencode_features.
+_GENCODE_ROWS: Dict[str, Dict[str, List[list]]] = {}
 
 
 class GnomADSession:
@@ -423,3 +431,137 @@ def get_compatible_dataset_versions(
         return dataset_version[data_type]
 
     return dataset_version
+
+
+def cache_dir() -> str:
+    """
+    Return the directory for the toolbox's local caches, Hail's temporary files and log.
+
+    :return: ``$GNOMAD_TOOLBOX_CACHE_DIR``, or ``~/.cache/gnomad-toolbox``.
+    """
+    path = os.environ.get("GNOMAD_TOOLBOX_CACHE_DIR") or os.path.join(
+        os.path.expanduser("~"), ".cache", "gnomad-toolbox"
+    )
+    os.makedirs(path, exist_ok=True)
+    return path
+
+
+def _closed_range(interval: hl.Interval) -> Tuple[int, int]:
+    """
+    Return the first and last position an interval of loci contains.
+
+    :param interval: Interval of loci.
+    :return: First and last position.
+    """
+    first = interval.start.position + (0 if interval.includes_start else 1)
+    last = interval.end.position - (0 if interval.includes_end else 1)
+    return first, last
+
+
+def _read_json(path: str) -> Dict[str, list]:
+    """
+    Read a JSON cache file.
+
+    :param path: File path.
+    :return: Its contents, or an empty dict if it is missing or unreadable.
+    """
+    try:
+        with open(path, encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return {}
+
+
+def _write_json(path: str, data: Dict[str, list]) -> None:
+    """
+    Write a JSON cache file in one step, so readers never see half of it.
+
+    A cache that cannot be written is skipped: it only saves time.
+
+    :param path: File path.
+    :param data: Contents.
+    :return: None.
+    """
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        tmp = f"{path}.{os.getpid()}.tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(data, f)
+        os.replace(tmp, path)
+    except OSError:
+        pass
+
+
+def get_gencode_features(
+    genes: Union[str, List[str]],
+    version: Optional[str] = None,
+    use_latest: bool = False,
+) -> List[hl.Struct]:
+    """
+    Get the GENCODE gene, CDS, UTR, and exon rows of genes, reading GENCODE only once.
+
+    Finding a gene in the GENCODE Table (about 3 million rows) takes seconds, so the
+    rows found are kept for each GENCODE version, in memory and in
+    ``gencode/<version>.json`` under :func:`cache_dir`. The first request for a gene
+    reads GENCODE once for all the requested genes not yet kept; later requests read
+    nothing. Genes with no rows are kept too, so they are not looked up again. A
+    GENCODE version never changes, so the cache never needs refreshing.
+
+    Gene symbols are matched in upper case, as `filter_gencode_ht` matches them.
+
+    :param genes: GENCODE gene symbol, or a list of them.
+    :param version: Optional GENCODE version, e.g. "v39". Default is the version
+        paired with the session's gnomAD version.
+    :param use_latest: If True and `version` is not given, use the latest GENCODE
+        version paired with the session's gnomAD version (e.g. v49 instead of v39 for
+        gnomAD v4.1.1). Default is False.
+    :return: Rows with 'gene', 'feature', and 'interval' (both ends included).
+    """
+    symbols = sorted(
+        {g.upper() for g in ([genes] if isinstance(genes, str) else genes)}
+    )
+    version = version or get_compatible_dataset_versions(
+        "gencode", use_latest=use_latest
+    )
+    versions = SUPPORTED_REFERENCE_DATA["gencode"]["versions"]
+    if version not in versions:
+        raise ValueError(
+            f"GENCODE version {version} is not supported. Supported versions: "
+            f"{', '.join(versions)}"
+        )
+    build = versions[version]["reference_genome"]
+
+    path = os.path.join(cache_dir(), "gencode", f"{version}.json")
+    kept = _GENCODE_ROWS.get(version)
+    if kept is None:
+        kept = _GENCODE_ROWS[version] = _read_json(path)
+    missing = [g for g in symbols if g not in kept]
+    if missing:
+        ht = filter_gencode_ht(
+            gencode_ht=_get_dataset(dataset="gencode", version=version),
+            feature=GENCODE_FEATURES,
+            genes=missing,
+        )
+        found: Dict[str, List[list]] = {g: [] for g in missing}
+        for row in ht.select(gene=ht.gene_name, feature=ht.feature).collect():
+            first, last = _closed_range(row.interval)
+            found[row.gene].append(
+                [row.feature, row.interval.start.contig, first, last]
+            )
+        kept.update(found)
+        # Keep genes another process added to the file since it was read.
+        _write_json(path, {**_read_json(path), **kept})
+
+    return [
+        hl.Struct(
+            gene=gene,
+            feature=feature,
+            interval=hl.Interval(
+                hl.Locus(contig, first, build),
+                hl.Locus(contig, last, build),
+                includes_end=True,
+            ),
+        )
+        for gene in symbols
+        for feature, contig, first, last in kept[gene]
+    ]

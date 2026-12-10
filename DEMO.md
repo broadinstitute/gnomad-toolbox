@@ -228,7 +228,7 @@ question stamps the answer "Out of date".
   aggregation" adds sum of `freq[adj].AF` and mean of
   `in_silico_predictors.cadd.phred` (the column list for each aggregation holds only
   the values it applies to). Tick "rerun even if cached" and run it: while it runs,
-  the page names the step ("Running the code", "Reading the first rows") and shows a
+  the page names the step ("Running the code", "Reading the rows") and shows a
   bar of the Spark job's partitions with the time left. The answer (39-56 s) has 4
   rows, e.g. frameshift_variant / PASS: 67 variants, sum_AF 0.0002207, mean CADD
   26.29. Set "Group by" back to "Nothing" with the aggregations kept: one row over
@@ -441,9 +441,9 @@ main and are not fixed here unless noted.
    version option. `gnomad-toolbox doctor` detects the mismatch from the jar's class
    files and prints the command for 3.1.24; the container image installs 3.1.24.
 2. **`get_single_variant` needs `chr`-prefixed IDs on GRCh38.** `"1-55051215-G-GA"`
-   raises "Contig '1' is not in the reference genome 'GRCh38'". It also runs
-   `ht.count()` only to log a warning, which is an extra pass over the data. The
-   recipes normalize IDs.
+   raises "Contig '1' is not in the reference genome 'GRCh38'". The recipes normalize
+   IDs. It also ran `ht.count()` only to log a warning, an extra pass over the data;
+   that count is removed on this branch (see 14).
 3. **`get_gnomad_release("coverage")` without a version** raises `TypeError:
    unhashable type: 'dict'`, because the compatible coverage version is a per-data-type
    dict. `version="4.1.1"` raises a ValueError; only `version="4.0"` works.
@@ -496,6 +496,29 @@ main and are not fixed here unless noted.
     inclusion of files), shipped only in 2.7.2+. The pin was added in `306daf7` to avoid
     a notebook 403 error, and the launcher uses classic notebook extensions, so lifting
     it needs a test of the launcher. Left as is on this branch.
+14. **Fixed on this branch: reads that cost more than the data.** On a laptop, time
+    goes to requests to the bucket and to Hail jobs, not to bytes. Measured on PCSK9
+    and nearby genes (same rows before and after):
+    - `filter_by_gene_symbol` read all of GENCODE (3 million rows) five times per gene:
+      gnomad_methods' `filter_by_intervals` counts and collects an interval
+      expression, twice, plus a count per feature type. GENCODE rows are now read
+      once per gene for every function (`get_gencode_features`) and kept in
+      `<cache dir>/gencode/<version>.json`. PCSK9: 32.5 s before, 5.5-6.9 s after.
+    - `hl.filter_intervals` looks up each interval in the index separately (about 3
+      requests each, one after another). Nearby ranges (under 20 kb apart) are now
+      read as one span and then filtered exactly with a binary search, which Hail
+      cannot split back into one lookup per range. 21 variants in one gene: 15.4 s
+      before, 2.4-2.8 s after; 3 genes: 22.5 s before, 6.6-8.0 s after; HC LOFTEE in
+      2 genes: 8.3 s before, 3.8-4.0 s after.
+    - `get_single_variant` no longer counts the row before returning it, and
+      `get_ancestry_callstats` and `annotate_an_percent` evaluate their globals once
+      (they ran 3 and 2 Hail jobs).
+    - The code runner counts and reads a keyed table of up to 100 fields in one
+      aggregation (`hl.agg.take` ordered by key, as `take()` returns rows), where it
+      ran `take()` and then `count()`; it reads each release table's metadata once per
+      process; and the session's Java heap is half the memory, from 1 to 4 GB
+      (Spark's default 1 GB made collecting a gene's full rows about 3 times slower;
+      set `GNOMAD_TOOLBOX_DRIVER_MEMORY` to change it).
 
 ## Known limitations
 

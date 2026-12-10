@@ -49,6 +49,22 @@ FUNCTION_NOTES: Dict[str, Dict[str, Any]] = {
         "applies": [],
         "does_not_apply": [],
     },
+    "cache_dir": {
+        "does": (
+            "Returns the directory of the toolbox's local caches (e.g. GENCODE rows "
+            "already read), Hail's temporary files and log."
+        ),
+        "applies": [],
+        "does_not_apply": [],
+    },
+    "get_gencode_features": {
+        "does": (
+            "Returns the GENCODE gene, CDS, UTR, and exon rows of genes; GENCODE is "
+            "read once per gene, then the rows come from a local cache."
+        ),
+        "applies": ["Gene symbols matched in upper case."],
+        "does_not_apply": [],
+    },
     "get_single_variant": {
         "does": "Filters the variant Table to one locus and allele pair.",
         "applies": ["Locus and alleles equal the requested variant."],

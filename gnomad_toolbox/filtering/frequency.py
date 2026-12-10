@@ -3,7 +3,6 @@
 from typing import List, Union
 
 import hail as hl
-from gnomad.utils.filtering import filter_arrays_by_meta
 
 from gnomad_toolbox.filtering.variant import get_single_variant
 from gnomad_toolbox.load_data import _get_dataset
@@ -31,42 +30,32 @@ def get_ancestry_callstats(
     if one_anc:
         gen_ancs = [gen_ancs]
 
-    # Format gen_ancs to lowercase and filter arrays by metadata.
+    # Format gen_ancs to lowercase and find each group's adj entry in the frequency
+    # metadata, evaluated once (an evaluation is a Hail job of its own).
     gen_ancs = [gen_anc.lower() for gen_anc in gen_ancs]
-    gen_anc_label = (
-        "gen_anc" if any(["gen_anc" in m for m in hl.eval(ht.freq_meta)]) else "pop"
-    )
-    items_to_filter = {gen_anc_label: gen_ancs, "group": ["adj"]}
-    freq_meta, array_exprs = filter_arrays_by_meta(
-        ht.freq_meta,
-        {
-            **{a: ht[a] for a in ["freq"]},
-            "freq_meta_sample_count": ht.index_globals().freq_meta_sample_count,
-        },
-        items_to_filter=items_to_filter,
-        keep=True,
-        combine_operator="and",
-        exact_match=True,
-    )
-    ht = ht.select(
-        "filters",
-        **{
-            m[gen_anc_label]: array_exprs["freq"][i]
-            for i, m in enumerate(hl.eval(freq_meta))
-        },
-    )
+    freq_meta = hl.eval(ht.freq_meta)
+    gen_anc_label = "gen_anc" if any("gen_anc" in m for m in freq_meta) else "pop"
+    found = {
+        m[gen_anc_label]: i
+        for i, m in enumerate(freq_meta)
+        if set(m) == {gen_anc_label, "group"}
+        and m["group"] == "adj"
+        and m[gen_anc_label] in gen_ancs
+    }
+    missing = [g for g in gen_ancs if g not in found]
+    if missing:
+        raise ValueError(
+            f"No adj frequencies for genetic ancestry group(s) {', '.join(missing)} "
+            "in this Table."
+        )
+    ht = ht.select("filters", **{g: ht.freq[i] for g, i in found.items()})
 
     # Select a subset of the globals.
-    sample_count = array_exprs["freq_meta_sample_count"]
+    sample_count = ht.freq_meta_sample_count
     if one_anc:
-        sample_count = sample_count[0]
+        sample_count = sample_count[found[gen_ancs[0]]]
     else:
-        sample_count = hl.struct(
-            **{
-                m[gen_anc_label]: sample_count[i]
-                for i, m in enumerate(hl.eval(freq_meta))
-            }
-        )
+        sample_count = hl.struct(**{g: sample_count[i] for g, i in found.items()})
     ht = ht.select_globals("date", "version", sample_count=sample_count)
 
     return ht

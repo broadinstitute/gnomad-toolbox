@@ -14,6 +14,7 @@ from urllib.parse import unquote, urlparse
 import hail as hl
 
 from gnomad_toolbox.assistant.environment import check_runtime
+from gnomad_toolbox.load_data import cache_dir
 
 _INITIALIZED = False
 # The session is local, so nothing needs to reach Spark from the network: no Spark
@@ -26,17 +27,26 @@ LOCAL_SPARK_CONF = {
 }
 
 
-def cache_dir() -> str:
+def driver_memory(environ: Optional[Mapping[str, str]] = None) -> str:
     """
-    Return the directory for Hail's temporary files, its log, and cached tool outputs.
+    Choose the Java heap of the local session.
 
-    :return: ``$GNOMAD_TOOLBOX_CACHE_DIR``, or ``~/.cache/gnomad-toolbox``.
+    Spark's default heap (1 GB) makes collecting a gene's full rows about 3 times
+    slower than 4 GB. The heap is only taken as it is used, but a container's
+    machine may have little memory (Podman's has 2 GB by default), so the default is
+    half the memory, between 1 and 4 GB.
+
+    :param environ: Environment to read (default ``os.environ``).
+    :return: ``$GNOMAD_TOOLBOX_DRIVER_MEMORY`` (e.g. "8g"), else the default, e.g. "4g".
     """
-    path = os.environ.get("GNOMAD_TOOLBOX_CACHE_DIR") or os.path.join(
-        os.path.expanduser("~"), ".cache", "gnomad-toolbox"
-    )
-    os.makedirs(path, exist_ok=True)
-    return path
+    environ = os.environ if environ is None else environ
+    if environ.get("GNOMAD_TOOLBOX_DRIVER_MEMORY"):
+        return environ["GNOMAD_TOOLBOX_DRIVER_MEMORY"]
+    try:
+        total = os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES")
+    except (AttributeError, OSError, ValueError):
+        return "4g"
+    return f"{max(1, min(4, total // 2**31))}g"
 
 
 def gcs_spark_conf(environ: Optional[Mapping[str, str]] = None) -> Dict[str, str]:
@@ -86,7 +96,11 @@ def init_hail(master: str = "local[*]") -> None:
         backend="spark",
         master=master,
         quiet=True,
-        spark_conf={**gcs_spark_conf(), **LOCAL_SPARK_CONF},
+        spark_conf={
+            **gcs_spark_conf(),
+            **LOCAL_SPARK_CONF,
+            "spark.driver.memory": driver_memory(),
+        },
         tmp_dir=os.path.join(root, "hail-tmp"),
         local_tmpdir=os.path.join(root, "hail-tmp"),
         log=os.path.join(root, "hail.log"),

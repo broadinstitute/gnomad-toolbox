@@ -77,6 +77,24 @@ def test_init_hail_keeps_spark_local(monkeypatch, tmp_path) -> None:
     assert conf["spark.ui.enabled"] == "false"
     assert conf["spark.driver.bindAddress"] == conf["spark.driver.host"] == "127.0.0.1"
     assert conf["spark.hadoop.fs.gs.auth.type"] == "UNAUTHENTICATED"
+    assert conf["spark.driver.memory"] == session.driver_memory({})
+
+
+@pytest.mark.parametrize(
+    "gib,environ,heap",
+    [
+        (16, {}, "4g"),
+        (6, {}, "3g"),
+        (2, {}, "1g"),
+        (1, {}, "1g"),
+        (16, {"GNOMAD_TOOLBOX_DRIVER_MEMORY": "8g"}, "8g"),
+    ],
+)
+def test_driver_memory(monkeypatch, gib, environ, heap) -> None:
+    """The heap is half the memory, from 1 to 4 GB, unless the environment sets it."""
+    pages = {"SC_PAGE_SIZE": 4096, "SC_PHYS_PAGES": gib * 2**30 // 4096}
+    monkeypatch.setattr(session.os, "sysconf", pages.__getitem__)
+    assert session.driver_memory(environ) == heap
 
 
 def test_check_code_accepts_toolbox_code() -> None:
@@ -209,6 +227,51 @@ def test_collect_names_each_step(monkeypatch) -> None:
     steps.clear()
     collect(hl.literal(1), 5)
     assert steps == [("", "computing the result")]
+
+
+def test_collect_reads_narrow_tables_in_one_pass(monkeypatch) -> None:
+    """Keyed tables of a few fields are counted and read in one aggregation."""
+    ht = release_table("exomes")
+    narrow = ht.select(AC=ht.freq[0].AC)
+    aggregated = []
+
+    def aggregate(self, expr, **kwargs):
+        aggregated.append(str(expr._ir))
+        return hl.Struct(n=3, rows=[hl.Struct(AC=1), hl.Struct(AC=2)])
+
+    monkeypatch.setattr(hl.Table, "aggregate", aggregate)
+    monkeypatch.setattr(hl.Table, "take", lambda self, n: pytest.fail("take"))
+    monkeypatch.setattr(hl.Table, "count", lambda self: pytest.fail("count"))
+    out = collect(narrow, 2)
+    assert out == {"n_rows": 3, "rows": [{"AC": 1}, {"AC": 2}], "truncated": True}
+    assert "TakeBy" in aggregated[0]
+
+    # Wide rows (a whole release row) and unkeyed (sorted) rows: take, then count.
+    monkeypatch.setattr(hl.Table, "aggregate", lambda *a, **k: pytest.fail("agg"))
+    monkeypatch.setattr(hl.Table, "take", lambda self, n: [hl.Struct(AC=1)] * n)
+    monkeypatch.setattr(hl.Table, "count", lambda self: 9)
+    for table in (ht, narrow.key_by()):
+        assert collect(table, 2) == {
+            "n_rows": 9,
+            "rows": [{"AC": 1}] * 2,
+            "truncated": True,
+        }
+
+
+def test_record_reads_reads_each_table_once(monkeypatch) -> None:
+    """A table is read once per process; every read is still recorded."""
+    reads = []
+    monkeypatch.setattr(
+        hl, "read_table", lambda path, *a, **k: reads.append(path) or object()
+    )
+    paths = []
+    with runner.record_reads(paths):
+        first, again = hl.read_table("x"), hl.read_table("x")
+        hl.read_table("x", _intervals=[])
+    with runner.record_reads(paths):
+        later = hl.read_table("x")
+    assert first is again is later
+    assert reads == ["x", "x"] and paths == ["x"] * 4
 
 
 class _FakeSpark:

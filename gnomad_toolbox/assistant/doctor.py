@@ -23,7 +23,7 @@ from gnomad_toolbox.assistant.environment import (
     spark_home,
 )
 from gnomad_toolbox.assistant.runner import run_code
-from gnomad_toolbox.assistant.session import cache_dir
+from gnomad_toolbox.load_data import cache_dir
 
 # A small file of the exomes release table, read over HTTPS like the connector does.
 BUCKET_PROBE = (

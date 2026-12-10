@@ -3,14 +3,18 @@
 from typing import List, Optional, Union
 
 import hail as hl
-from gnomad.utils.filtering import filter_gencode_ht
 from gnomad.utils.vep import (
     LOF_CSQ_SET,
     filter_vep_transcript_csqs,
     filter_vep_transcript_csqs_expr,
 )
 
-from gnomad_toolbox.load_data import _get_dataset, get_compatible_dataset_versions
+from gnomad_toolbox.filtering.variant import _filter_to_ranges, _interval_ranges
+from gnomad_toolbox.load_data import (
+    _get_dataset,
+    get_compatible_dataset_versions,
+    get_gencode_features,
+)
 
 
 def filter_by_consequence_category(
@@ -119,15 +123,16 @@ def get_gene_intervals(
         versions starting at v4.1.1. Default is False.
     :return: List of GENCODE intervals for the specified gene.
     """
-    # Load the Hail Table if not provided.
-    ht = _get_dataset(dataset="gencode", version=gencode_version, use_latest=use_latest)
     if isinstance(gene_symbol, str):
         gene_symbol = gene_symbol.upper()
     else:
         gene_symbol = [g.upper() for g in gene_symbol]
 
-    intervals = filter_gencode_ht(gencode_ht=ht, feature="gene", genes=gene_symbol)
-    intervals = intervals.interval.collect()
+    # GENCODE is read once per gene, then kept in a local cache.
+    features = get_gencode_features(
+        gene_symbol, version=gencode_version, use_latest=use_latest
+    )
+    intervals = [f.interval for f in features if f.feature == "gene"]
 
     if not intervals:
         raise ValueError(f"No interval found for gene: {gene_symbol}")
@@ -171,8 +176,11 @@ def filter_to_high_confidence_loftee(
         gencode_version = get_compatible_dataset_versions(
             "gencode", version, use_latest=use_latest
         )
-        ht = hl.filter_intervals(
-            ht, get_gene_intervals(genes, gencode_version=gencode_version)
+        ht = _filter_to_ranges(
+            ht,
+            _interval_ranges(
+                get_gene_intervals(genes, gencode_version=gencode_version)
+            ),
         )
 
     return filter_vep_transcript_csqs(

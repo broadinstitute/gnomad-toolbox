@@ -4,6 +4,7 @@ from typing import List, Optional, Union
 
 import hail as hl
 
+from gnomad_toolbox.filtering.variant import _filter_to_ranges, _interval_ranges
 from gnomad_toolbox.filtering.vep import (
     filter_to_high_confidence_loftee,
     get_gene_intervals,
@@ -83,9 +84,11 @@ def get_observed_plofs_for_gene_constraint(
     # Get gene intervals and filter tables.
     # Always use the default GENCODE version for constraint analysis.
     gencode_version = get_compatible_dataset_versions("gencode", version)
-    intervals = get_gene_intervals(gene_symbol, gencode_version=gencode_version)
-    variant_ht = hl.filter_intervals(variant_ht, intervals)
-    coverage_ht = hl.filter_intervals(coverage_ht, intervals)
+    ranges = _interval_ranges(
+        get_gene_intervals(gene_symbol, gencode_version=gencode_version)
+    )
+    variant_ht = _filter_to_ranges(variant_ht, ranges)
+    coverage_ht = _filter_to_ranges(coverage_ht, ranges)
     if cov_field == "AN_percent":
         coverage_ht = annotate_an_percent(coverage_ht)
 
@@ -126,8 +129,8 @@ def annotate_an_percent(ht: hl.Table) -> hl.Table:
         ``strata_meta`` global and the ``strata_sample_count`` global.
     :return: Table with ``AN_percent`` added.
     """
-    meta = hl.eval(ht.strata_meta)
-    sample_count = hl.eval(ht.strata_sample_count)
+    # One evaluation for both globals.
+    meta, sample_count = hl.eval(hl.tuple([ht.strata_meta, ht.strata_sample_count]))
     adj_idx = meta.index({"group": "adj"})
     n_xx = sample_count[meta.index({"group": "adj", "sex": "XX"})]
     n_xy = sample_count[meta.index({"group": "adj", "sex": "XY"})]

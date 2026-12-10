@@ -291,7 +291,7 @@ On a fresh answer the bars grow upward over 700ms, staggered by 60ms.
 
 **Waiting state.** Five 7px `--qbar` "reading" bars, 44px tall, rise in turn (1.4s loop, staggered by 0.15s). Beside them, in a column that may shrink to the screen:
 - "Running in Hail… N s" at 22px tabular ("Stopping… N s" after Cancel);
-- the step Hail is on, 16px `--ink` (e.g. "Starting Hail", "Reading the first rows", "Table 2 of 3 (genomes): counting the rows"; "Spark is cancelling the job." after Cancel);
+- the step Hail is on, 16px `--ink` (e.g. "Starting Hail", "Reading the rows", "Table 2 of 3 (genomes): reading the rows"; "Spark is cancelling the job." after Cancel);
 - while a Spark job runs, a progress bar: an 8px track, 360px wide at most, `--panel` with a 1px `--rule` border, filled with `--qbar` (width eased over 450ms, still with reduced motion), and beside it in 14px tabular `--ink-2` "Spark job: N of M partitions · about T left" ("estimating the time left" until a partition is done, "almost done" under a second). The bar is a `role="progressbar"` with `aria-valuenow`, and it starts again for each job;
 - a note, and a Cancel button ("Stopping…" and disabled once pressed).
 

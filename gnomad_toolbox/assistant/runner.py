@@ -32,7 +32,8 @@ import hail as hl
 
 from gnomad_toolbox.assistant.environment import SetupError
 from gnomad_toolbox.assistant.functions import notes_for, toolbox_calls
-from gnomad_toolbox.assistant.session import cache_dir, init_hail, spark_context
+from gnomad_toolbox.assistant.session import init_hail, spark_context
+from gnomad_toolbox.load_data import cache_dir
 
 ALLOWED_IMPORTS = {"hail", "gnomad_toolbox", "gnomad", "math", "collections", "typing"}
 FORBIDDEN_NAMES = {
@@ -79,6 +80,13 @@ JVM_ROUTES = {
 FORBIDDEN_ATTRS = {"stop", "init", "fs"} | JVM_ROUTES | FORBIDDEN_MODULES
 FORBIDDEN_ATTR_WORDS = ("write", "export", "checkpoint", "hadoop_", "copy_log")
 CACHE_VERSION = 1
+# Tables with keyed rows of at most this many scalar fields are counted and read in
+# one pass. Wider rows (e.g. a whole release row, with VEP) are read in two: one pass
+# over every row would decode all their fields.
+ONE_PASS_MAX_FIELDS = 100
+# Release tables already read, by path. Tables are immutable, and reading one's
+# metadata takes about a second, so later runs reuse them.
+_TABLES: Dict[str, hl.Table] = {}
 # Printed output kept per run: enough for the schema of the largest release table.
 MAX_STDOUT = 100_000
 _RUN_LOCK = threading.Lock()
@@ -231,6 +239,22 @@ def to_json(value: Any) -> Any:
     return str(value)
 
 
+def _leaf_count(dtype: hl.HailType) -> int:
+    """
+    Count the scalar fields of a type, inside structs, tuples, and collections.
+
+    :param dtype: Hail type.
+    :return: Number of scalar fields (1 for a scalar).
+    """
+    if isinstance(dtype, (hl.tstruct, hl.ttuple)):
+        return sum(_leaf_count(t) for t in dtype.types)
+    if isinstance(dtype, (hl.tarray, hl.tset)):
+        return _leaf_count(dtype.element_type)
+    if isinstance(dtype, hl.tdict):
+        return _leaf_count(dtype.key_type) + _leaf_count(dtype.value_type)
+    return 1
+
+
 def _step(label: str, what: str) -> None:
     """Say what the run is doing, e.g. "Table 2 of 3 (genomes): counting the rows"."""
     _RUNS.set_step(f"{label}: {what}" if label else what[0].upper() + what[1:])
@@ -247,14 +271,27 @@ def collect(value: Any, limit: int, label: str = "") -> Any:
     :return: JSON-serializable data.
     """
     if isinstance(value, hl.Table):
-        # One pass when the Table fits in the limit; count() only when it does not.
-        _step(label, "reading the first rows")
-        rows = value.take(limit + 1)
-        if len(rows) <= limit:
-            n_rows = len(rows)
+        if len(value.key) and _leaf_count(value.row.dtype) <= ONE_PASS_MAX_FIELDS:
+            # One pass counts the rows and keeps the first ones in key order (as
+            # take() returns them), instead of reading the rows again to count them.
+            _step(label, "reading the rows")
+            out = value.aggregate(
+                hl.struct(
+                    n=hl.agg.count(),
+                    rows=hl.agg.take(value.row, limit, ordering=value.key),
+                )
+            )
+            n_rows, rows = out.n, out.rows
         else:
-            _step(label, "counting the rows")
-            n_rows = value.count()
+            # Unkeyed (e.g. sorted) or wide rows: take() reads only the first rows,
+            # and count() only when there are more, decoding none of their fields.
+            _step(label, "reading the first rows")
+            rows = value.take(limit + 1)
+            if len(rows) <= limit:
+                n_rows = len(rows)
+            else:
+                _step(label, "counting the rows")
+                n_rows = value.count()
         return {
             "n_rows": n_rows,
             "rows": [to_json(r) for r in rows[:limit]],
@@ -287,6 +324,8 @@ def record_reads(paths: List[str]):
     """
     Record every path passed to ``hl.read_table`` while the block runs.
 
+    A table read with no other arguments is read once per process and reused.
+
     :param paths: List that receives the paths.
     :return: Context manager.
     """
@@ -294,7 +333,11 @@ def record_reads(paths: List[str]):
 
     def read_table(path, *args, **kwargs):
         paths.append(path)
-        return original(path, *args, **kwargs)
+        if args or kwargs:
+            return original(path, *args, **kwargs)
+        if path not in _TABLES:
+            _TABLES[path] = original(path)
+        return _TABLES[path]
 
     hl.read_table = read_table
     try:
@@ -414,7 +457,7 @@ def run_code(code: str, limit: int = 50, use_cache: bool = True) -> Dict[str, An
                 "ok": False,
                 **({"cancelled": True} if stopped else {}),
                 "error": CANCELLED if stopped else _short_error(e),
-                "tables_read": paths,
+                "tables_read": sorted(set(paths)),
                 "runtime_s": round(time.time() - start, 1),
             }
         finally:

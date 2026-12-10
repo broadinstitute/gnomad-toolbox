@@ -4,11 +4,139 @@ from typing import Dict, List, Optional, Tuple, Union
 
 import hail as hl
 from gnomad.utils.filtering import filter_by_intervals as interval_filter
-from gnomad.utils.filtering import filter_gencode_ht
 from gnomad.utils.parse import parse_variant
 from gnomad.utils.reference_genome import get_reference_genome
 
-from gnomad_toolbox.load_data import _get_dataset
+from gnomad_toolbox.load_data import (
+    RESOURCES_BY_BUILD,
+    _closed_range,
+    _get_dataset,
+    get_gencode_features,
+)
+
+# Ranges closer together than this are read as one span. hl.filter_intervals looks
+# up each interval in the table's index separately (about 3 requests to the bucket,
+# most of a second); reading the rows of 20 kb of genome between two ranges takes
+# about as long.
+MAX_GAP_BP = 20_000
+
+
+def _merge_ranges(
+    ranges: List[Tuple[int, int]], max_gap_bp: int = 0
+) -> List[Tuple[int, int]]:
+    """
+    Merge closed position ranges that overlap, touch, or are up to `max_gap_bp` apart.
+
+    :param ranges: Closed position ranges (first, last).
+    :param max_gap_bp: Largest number of positions between two ranges that are merged.
+        Default is 0 (merge only ranges that overlap or touch).
+    :return: Sorted, merged ranges.
+    """
+    merged: List[Tuple[int, int]] = []
+    for first, last in sorted(ranges):
+        if merged and first <= merged[-1][1] + max_gap_bp + 1:
+            merged[-1] = (merged[-1][0], max(last, merged[-1][1]))
+        else:
+            merged.append((first, last))
+    return merged
+
+
+def _interval_ranges(
+    intervals: List[hl.Interval],
+) -> Dict[str, List[Tuple[int, int]]]:
+    """
+    Convert intervals of loci to closed position ranges by contig.
+
+    :param intervals: Intervals of loci.
+    :return: Closed position ranges (first, last) by contig.
+    """
+    ranges: Dict[str, List[Tuple[int, int]]] = {}
+    for interval in intervals:
+        ranges.setdefault(interval.start.contig, []).append(_closed_range(interval))
+    return ranges
+
+
+def _filter_to_ranges(
+    ht: hl.Table,
+    ranges: Dict[str, List[Tuple[int, int]]],
+    exact: bool = True,
+    max_gap_bp: int = MAX_GAP_BP,
+) -> hl.Table:
+    """
+    Keep the rows at closed position ranges, reading as little of the table as possible.
+
+    hl.filter_intervals reads only the partitions that the intervals overlap, but
+    looks up each interval in the index separately. Ranges less than `max_gap_bp`
+    apart are therefore read as one span, and the rows between them are then dropped
+    by a binary search of the range starts, which Hail cannot turn back into one
+    lookup per range.
+
+    :param ht: Table keyed by locus (and alleles).
+    :param ranges: Closed position ranges (first, last) by contig.
+    :param exact: Whether to drop the rows between ranges that are read as one span.
+        False when the caller keeps only exact keys itself. Default is True.
+    :param max_gap_bp: Largest gap between ranges that are read as one span. Default
+        is MAX_GAP_BP.
+    :return: Table with the rows in the ranges.
+    """
+    build = get_reference_genome(ht.locus).name
+    wanted = {c: _merge_ranges(r) for c, r in ranges.items() if r}
+    spans = {c: _merge_ranges(r, max_gap_bp) for c, r in wanted.items()}
+    ht = hl.filter_intervals(
+        ht,
+        [
+            hl.Interval(
+                hl.Locus(contig, first, build),
+                hl.Locus(contig, last, build),
+                includes_end=True,
+            )
+            for contig, contig_spans in spans.items()
+            for first, last in contig_spans
+        ],
+    )
+    if not exact or spans == wanted:
+        return ht
+
+    bounds = hl.literal(
+        {c: ([a for a, _ in r], [b for _, b in r]) for c, r in wanted.items()},
+        dtype=hl.tdict(hl.tstr, hl.ttuple(hl.tarray(hl.tint32), hl.tarray(hl.tint32))),
+    ).get(ht.locus.contig)
+    # The last range that starts at or before the position.
+    i = hl.binary_search(bounds[0], ht.locus.position + 1) - 1
+    return ht.filter(hl.if_else(i >= 0, ht.locus.position <= bounds[1][i], False))
+
+
+def _gene_ranges(
+    ht: hl.Table, genes: List[str], exon_padding_bp: int
+) -> Dict[Tuple[str, str], List[Tuple[int, int]]]:
+    """
+    Work out where the variants of genes lie, from GENCODE rows read once.
+
+    The GENCODE version is the default one for the table's reference genome.
+
+    :param ht: Table the genes' variants are taken from.
+    :param genes: Gencode gene symbols.
+    :param exon_padding_bp: Number of base pairs to pad the features.
+    :return: Merged, sorted closed position ranges for each gene and contig.
+    """
+    build = get_reference_genome(ht.locus).name
+    version = RESOURCES_BY_BUILD[build].reference_data.gencode.default_version
+    return _gene_regions(get_gencode_features(genes, version=version), exon_padding_bp)
+
+
+def _by_contig(
+    regions: Dict[Tuple[str, str], List[Tuple[int, int]]],
+) -> Dict[str, List[Tuple[int, int]]]:
+    """
+    Pool the position ranges of several genes by contig.
+
+    :param regions: Closed position ranges for each gene and contig.
+    :return: Closed position ranges by contig.
+    """
+    ranges: Dict[str, List[Tuple[int, int]]] = {}
+    for (_, contig), spans in regions.items():
+        ranges.setdefault(contig, []).extend(spans)
+    return ranges
 
 
 def get_single_variant(
@@ -28,6 +156,8 @@ def get_single_variant(
         One of `variant` or all of `contig`, `position`, `ref`, and `alt` must be
         provided. If `variant` is provided, `contig`, `position`, `ref`, and `alt` are
         ignored.
+
+    If the variant is not in the Table, the returned Table has no rows.
 
     :param variant: Variant string in the format "chr12-235245-A-C" or
         "chr12:235245:A:C". If provided, `contig`, `position`, `ref`, and `alt` are
@@ -57,17 +187,9 @@ def get_single_variant(
         ht, [hl.interval(variant.locus, variant.locus, includes_end=True)]
     )
 
-    # Filter to the variant of interest.
-    ht = ht.filter(ht.alleles == variant.alleles)
-
-    # Check if the variant exists.
-    if ht.count() == 0:
-        hl.utils.warning(
-            f"No variant found at {hl.eval(variant.locus)} with alleles "
-            f"{hl.eval(variant.alleles)}"
-        )
-
-    return ht
+    # Filter to the variant of interest. Nothing is counted here: a count would read
+    # the variant's partition once more before the caller reads it.
+    return ht.filter(ht.alleles == variant.alleles)
 
 
 def filter_by_intervals(
@@ -120,7 +242,7 @@ def filter_by_regions(regions: List[str], **kwargs) -> hl.Table:
     intervals = hl.eval(
         hl.array([hl.parse_locus_interval(f"[{r}]", build) for r in regions])
     )
-    ht = hl.filter_intervals(ht, intervals)
+    ht = _filter_to_ranges(ht, _interval_ranges(intervals))
     listed = hl.literal(
         list(zip(regions, intervals)),
         dtype=hl.tarray(hl.ttuple(hl.tstr, hl.tinterval(hl.tlocus(build)))),
@@ -142,6 +264,9 @@ def filter_by_gene_symbol(gene: str, exon_padding_bp: int = 75, **kwargs) -> hl.
            filters to only variants located in or within 75 base pairs of CDS or
            non-coding exons of a gene.
 
+    The gene's GENCODE rows are read once and then kept in a local cache (see
+    `get_gencode_features`).
+
     :param gene: Gencode gene symbol.
     :param exon_padding_bp: Number of base pairs to pad the intervals. Default is 75bp.
     :param kwargs: Arguments to pass to `_get_dataset`.
@@ -151,35 +276,12 @@ def filter_by_gene_symbol(gene: str, exon_padding_bp: int = 75, **kwargs) -> hl.
     ht = _get_dataset(dataset="variant", **kwargs)
 
     # The gnomAD browser will display variants in CDS regions if present, otherwise UTR,
-    # and finally exons.
-    feature_order = ["CDS", "UTR", "exon"]
-    gencode_ht = filter_gencode_ht(
-        reference_genome=get_reference_genome(ht.locus).name,
-        feature=feature_order + ["gene"],
-        genes=gene,
-    )
-
-    # The 75bp padding only applies to variants in the specified gene interval
-    # (without padding), so we need to filter the gencode HT to only include the gene
-    # of interest first.
-    ht = filter_by_intervals(
-        gencode_ht.filter(gencode_ht.feature == "gene").interval, ht=ht
-    )
-
-    for f in feature_order:
-        filtered_gencode_ht = gencode_ht.filter(gencode_ht.feature == f)
-        filter_count = filtered_gencode_ht.count()
-        if filter_count > 0:
-            break
-
-    if filter_count == 0:
+    # and finally exons, padded but kept within the gene's interval.
+    regions = _gene_ranges(ht, [gene], exon_padding_bp)
+    if not regions:
         raise ValueError(f"No intervals match the gene symbol {gene}")
 
-    ht = filter_by_intervals(
-        filtered_gencode_ht.interval, ht=ht, padding_bp=exon_padding_bp
-    )
-
-    return ht
+    return _filter_to_ranges(ht, _by_contig(regions))
 
 
 def get_variants(
@@ -207,25 +309,14 @@ def get_variants(
     # Parse every variant in one evaluation.
     parsed = hl.eval(hl.array([parse_variant(v, build=build) for v in variants]))
 
-    # Read only the variants' loci, then keep the matching alleles.
-    ht = hl.filter_intervals(
-        ht, [hl.Interval(v.locus, v.locus, includes_end=True) for v in parsed]
-    )
+    # Read only the variants' loci (nearby loci as one span), then keep the variants.
+    loci: Dict[str, List[Tuple[int, int]]] = {}
+    for v in parsed:
+        loci.setdefault(v.locus.contig, []).append((v.locus.position,) * 2)
+    ht = _filter_to_ranges(ht, loci, exact=False)
     keys = hl.literal(parsed, dtype=hl.tarray(ht.key.dtype))
 
     return ht.filter(hl.set(keys).contains(ht.key))
-
-
-def _closed_range(interval: hl.Interval) -> Tuple[int, int]:
-    """
-    Return the first and last position an interval of loci contains.
-
-    :param interval: Interval of loci.
-    :return: First and last position.
-    """
-    first = interval.start.position + (0 if interval.includes_start else 1)
-    last = interval.end.position - (0 if interval.includes_end else 1)
-    return first, last
 
 
 def _gene_regions(
@@ -307,13 +398,7 @@ def filter_by_gene_symbols(
     ht = _get_dataset(dataset="variant", **kwargs)
     build = get_reference_genome(ht.locus).name
 
-    gencode_ht = filter_gencode_ht(
-        reference_genome=build, feature=["CDS", "UTR", "exon", "gene"], genes=genes
-    )
-    features = gencode_ht.select(
-        gene=gencode_ht.gene_name, feature=gencode_ht.feature
-    ).collect()
-    regions = _gene_regions(features, exon_padding_bp)
+    regions = _gene_ranges(ht, genes, exon_padding_bp)
     if not regions:
         raise ValueError(f"No intervals match the gene symbols {', '.join(genes)}")
 
@@ -324,14 +409,7 @@ def filter_by_gene_symbols(
             includes_end=True,
         )
 
-    ht = hl.filter_intervals(
-        ht,
-        [
-            interval(contig, first, last)
-            for (_, contig), spans in regions.items()
-            for first, last in spans
-        ],
-    )
+    ht = _filter_to_ranges(ht, _by_contig(regions))
 
     # Name the genes of each variant: first by each gene's span, then its regions.
     interval_type = hl.tinterval(hl.tlocus(build))

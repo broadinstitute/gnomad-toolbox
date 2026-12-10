@@ -2,14 +2,17 @@
 
 import ast
 import inspect
+import os
 
 import black
 import hail as hl
 import pytest
 from gnomad.resources.resource_utils import GnomadPublicResource
 
+import gnomad_toolbox.filtering.frequency as filtering_frequency
 import gnomad_toolbox.filtering.variant as filtering_variant
 import gnomad_toolbox.filtering.vep as filtering_vep
+import gnomad_toolbox.load_data as load_data
 from evals.hail_grade import (
     _stand_in_hail,
     build_row,
@@ -376,19 +379,17 @@ def stand_in_toolbox(monkeypatch):
     )
     monkeypatch.setattr(
         filtering_variant,
-        "filter_gencode_ht",
-        lambda genes, **kw: _Gencode(
-            [
-                _feature(gene, feature, "chr1", at + start, at + end)
-                for at, gene in zip(range(100_000, 10**8, 100_000), genes)
-                for feature, start, end in [("gene", 0, 5000), ("CDS", 1000, 1100)]
-            ]
-        ),
+        "get_gencode_features",
+        lambda genes, **kw: [
+            _feature(gene, feature, "chr1", at + start, at + end)
+            for at, gene in zip(range(100_000, 10**8, 100_000), genes)
+            for feature, start, end in [("gene", 0, 5000), ("CDS", 1000, 1100)]
+        ],
     )
 
 
 class _Gencode:
-    """Stand-in for the GENCODE rows that filter_by_gene_symbols collects."""
+    """Stand-in for the GENCODE rows that get_gencode_features collects."""
 
     gene_name = feature = None
 
@@ -1316,6 +1317,119 @@ def test_gene_regions() -> None:
     assert filtering_variant._closed_range(open_interval) == (11, 19)
 
 
+def test_gencode_features_are_read_once(monkeypatch) -> None:
+    """GENCODE is read once for the genes not yet kept, then from memory or disk."""
+    rows = _gencode()
+    scans = []
+
+    def filter_gencode_ht(gencode_ht, feature, genes):
+        scans.append(genes)
+        return _Gencode([r for r in rows if r.gene in genes])
+
+    monkeypatch.setattr(load_data, "_get_dataset", lambda **kw: None)
+    monkeypatch.setattr(load_data, "filter_gencode_ht", filter_gencode_ht)
+
+    def features(genes):
+        found = load_data.get_gencode_features(genes, version="v39")
+        return [(r.gene, r.feature, *load_data._closed_range(r.interval)) for r in found]
+
+    assert features("genea") == [
+        (g, f, start, end) for g, f, start, end in GENCODE if g == "GENEA"
+    ]
+    assert scans == [["GENEA"]]
+    assert {g for g, *_ in features(["GENEA", "GENEB", "NOPE"])} == {"GENEA", "GENEB"}
+    assert features(["NOPE"]) == []
+    assert scans == [["GENEA"], ["GENEB", "NOPE"]]
+    # A new process finds the rows in the cache file.
+    monkeypatch.setattr(load_data, "_GENCODE_ROWS", {})
+    assert len(features(["GENEB"])) == 2
+    assert len(scans) == 2
+    assert os.path.exists(os.path.join(load_data.cache_dir(), "gencode", "v39.json"))
+    with pytest.raises(ValueError, match="GENCODE version v1 is not supported"):
+        load_data.get_gencode_features("GENEA", version="v1")
+
+
+def test_merge_ranges() -> None:
+    """Overlapping and touching ranges merge; with a gap, nearby ones do too."""
+    ranges = [(300, 400), (100, 200), (201, 250), (30_000, 30_010)]
+    assert filtering_variant._merge_ranges(ranges) == [
+        (100, 250),
+        (300, 400),
+        (30_000, 30_010),
+    ]
+    assert filtering_variant._merge_ranges(ranges, 20_000) == [(100, 400)] + [
+        (30_000, 30_010)
+    ]
+
+
+@pytest.mark.parametrize(
+    "locus,kept",
+    [
+        ("chr1:99", False),
+        ("chr1:150", True),
+        ("chr1:250", False),
+        ("chr1:300", True),
+        ("chr1:10000", True),
+        ("chr1:10001", False),
+        ("chr2:5", True),
+        ("chr2:6", False),
+    ],
+)
+def test_filter_to_ranges(stand_in_reads, locus, kept) -> None:
+    """Nearby ranges are read as one span, and only the ranges' rows are kept."""
+    ranges = {"chr1": [(100, 200), (300, 400), (10_000, 10_000)], "chr2": [(5, 5)]}
+    with _stand_in_hail("exomes", []):
+        ht = filtering_variant._filter_to_ranges(
+            _get_dataset(data_type="exomes", version="4.1.1"), ranges
+        )
+    spans = [
+        (str(i.start.locus), str(i.end.locus)) for i in ht._tir.child.intervals
+    ]
+    assert spans == [("chr1:100", "chr1:10000"), ("chr2:5", "chr2:5")]
+    assert len(_plan_rows(ht, locus)) == int(kept)
+
+
+def test_get_single_variant_reads_once(stand_in_reads, monkeypatch) -> None:
+    """get_single_variant runs no Hail job: the caller's read is the only one."""
+    monkeypatch.setattr(hl.Table, "count", lambda self: pytest.fail("counted"))
+    with _stand_in_hail("exomes", []):
+        ht = filtering_variant.get_single_variant(
+            "chr1-55051215-G-GA", data_type="exomes", version="4.1.1"
+        )
+    row = build_row("exomes", {})
+    row["locus"] = hl.Locus("chr1", 55051215, "GRCh38")
+    for alleles, kept in ((["G", "GA"], True), (["G", "T"], False)):
+        row["alleles"] = alleles
+        out = evaluate_table(ht._tir, row, release_globals("exomes"))[0]
+        assert len(out) == int(kept)
+
+
+def test_ancestry_callstats_evaluates_once(stand_in_reads) -> None:
+    """The frequency metadata is evaluated once, and unknown groups raise."""
+    evals = []
+    with _stand_in_hail("exomes", []):
+        stand_in_eval = hl.eval
+        # Set by hand: _stand_in_hail restores hl.eval when the block ends.
+        hl.eval = lambda e: evals.append(e) or stand_in_eval(e)
+        try:
+            ht = filtering_frequency.get_ancestry_callstats(
+                ["afr", "NFE"], data_type="exomes", version="4.1.1"
+            )
+            assert len(evals) == 1
+            one = filtering_frequency.get_ancestry_callstats(
+                "afr", data_type="exomes", version="4.1.1"
+            )
+            with pytest.raises(ValueError, match=r"group\(s\) ami"):
+                filtering_frequency.get_ancestry_callstats(
+                    "ami", data_type="exomes", version="4.1.1"
+                )
+        finally:
+            hl.eval = stand_in_eval
+    assert list(ht.row) == ["locus", "alleles", "filters", "afr", "nfe"]
+    assert list(ht.sample_count.dtype) == ["afr", "nfe"]
+    assert one.sample_count.dtype == hl.tint32
+
+
 @pytest.mark.parametrize(
     "locus,genes",
     [
@@ -1334,25 +1448,52 @@ def test_filter_by_gene_symbols(stand_in_reads, monkeypatch, locus, genes) -> No
     rows = _gencode()
     monkeypatch.setattr(
         filtering_variant,
-        "filter_gencode_ht",
-        lambda genes, **kw: _Gencode([r for r in rows if r.gene in genes]),
+        "get_gencode_features",
+        lambda genes, **kw: [r for r in rows if r.gene in genes],
     )
     with _stand_in_hail("exomes", []):
         ht = filtering_variant.filter_by_gene_symbols(
             ["GENEB", "GENEA"], data_type="exomes", version="4.1.1"
         )
+        one = filtering_variant.filter_by_gene_symbol(
+            "GENEA", data_type="exomes", version="4.1.1"
+        )
     out = _plan_rows(ht, locus)
     assert [r["gene_symbols"] for r in out] == ([genes] if genes else [])
+    # One gene keeps the same variants, without naming the gene.
+    one_rows = _plan_rows(one, locus)
+    assert len(one_rows) == int(bool(genes) and "GENEA" in genes)
+    assert all("gene_symbols" not in r for r in one_rows)
+
+
+def test_gene_variants_are_read_as_one_span(stand_in_reads, monkeypatch) -> None:
+    """A gene's nearby coding exons are read as one span, then filtered exactly."""
+    monkeypatch.setattr(
+        filtering_variant,
+        "get_gencode_features",
+        lambda genes, **kw: [r for r in _gencode() if r.gene in genes],
+    )
+    with _stand_in_hail("exomes", []):
+        ht = filtering_variant.filter_by_gene_symbol(
+            "GENEA", data_type="exomes", version="4.1.1"
+        )
+    read = ht._tir.child
+    assert type(read).__name__ == "TableFilterIntervals"
+    assert [(i.start.locus.position, i.end.locus.position) for i in read.intervals] == [
+        (1925, 3175)
+    ]
+    assert len(_plan_rows(ht, "chr1:2500")) == 0
+    assert len(_plan_rows(ht, "chr1:2925")) == 1
 
 
 def test_list_functions_reject(stand_in_reads, monkeypatch) -> None:
     """Empty lists, bad variant IDs, and genes with no GENCODE rows raise."""
-    monkeypatch.setattr(
-        filtering_variant, "filter_gencode_ht", lambda **kw: _Gencode([])
-    )
+    monkeypatch.setattr(filtering_variant, "get_gencode_features", lambda *a, **k: [])
     with _stand_in_hail("exomes", []):
         with pytest.raises(ValueError, match="No intervals match the gene symbols"):
             filtering_variant.filter_by_gene_symbols(["NOPE"])
+        with pytest.raises(ValueError, match="No intervals match the gene symbol "):
+            filtering_variant.filter_by_gene_symbol("NOPE")
         with pytest.raises(ValueError, match="Invalid variant format"):
             filtering_variant.get_variants(["1-2-3"])
         for f in (

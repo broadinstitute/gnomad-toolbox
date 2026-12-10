@@ -20,6 +20,7 @@ Usage (reads ``{"question": {...}, "reply": "..."}`` as JSON on stdin)::
 """
 
 import ast
+import bisect
 import contextlib
 import copy
 import functools
@@ -1069,6 +1070,17 @@ def _array_sort(node, env):
     )
 
 
+def _lower_bound(node, env):
+    if node.on_key:
+        raise Unsupported("LowerBoundOnOrderedCollection on a dict or set")
+    a = _seq(evaluate(node.ordered_collection, env))
+    x = evaluate(node.elem, env)
+    if a is None or x is None:
+        return None
+    # Missing values sort last, so the defined ones are a sorted prefix.
+    return bisect.bisect_left([v for v in a if v is not None], x)
+
+
 _EVAL: Dict[str, Callable] = {
     "I32": lambda n, env: n.x,
     "I64": lambda n, env: n.x,
@@ -1114,6 +1126,7 @@ _EVAL: Dict[str, Callable] = {
         _seq(evaluate(n.a, env))
     ),
     "ToDict": _to_dict,
+    "LowerBoundOnOrderedCollection": _lower_bound,
     "StreamMap": _stream_map,
     "StreamFilter": _stream_filter,
     "StreamFlatMap": _stream_flat_map,
