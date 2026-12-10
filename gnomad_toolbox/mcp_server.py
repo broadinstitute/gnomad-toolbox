@@ -38,10 +38,13 @@ the gnomAD browser or its API.
 How to answer:
 - Prefer a recipe tool: lookup_variant (one variant: frequencies, filters, grpmax,
   FAF, ancestry groups, transcripts), gene_variants (a gene's variants with
-  consequence, LOFTEE, PASS, and AF filters), gene_constraint (LOEUF, pLI, missense
-  Z, obs/exp). Each also takes a list (variants, or genes) and answers for all of
-  them in one run; gene_variants with a list adds gene_symbols to each row and can
-  group_by "gene_symbols" for counts per gene. To show other fields (in silico
+  consequence, LOFTEE, PASS, and AF filters), region_variants (the variants in a
+  GRCh38 region, both ends included, with consequence, PASS, and AF filters),
+  gene_constraint (LOEUF, pLI, missense Z, obs/exp). Each also takes a list
+  (variants, genes, or regions) and answers for all of them in one run;
+  gene_variants and region_variants with a list add gene_symbols or regions to each
+  row and can group_by "gene_symbols" or "regions" for counts per listed gene or
+  region. To show other fields (in silico
   scores, ancestry frequencies, HGVS, ...), count variants per value of one or more
   fields, or aggregate a field over each group or over all the variants (e.g.
   "sum:freq[adj].AF" for a cumulative AF, "mean:in_silico_predictors.cadd.phred"),
@@ -283,6 +286,86 @@ def gene_variants(
 
 
 @tool(READ_ONLY)
+def region_variants(
+    region: Union[str, List[str]],
+    categories: Optional[List[Category]] = None,
+    max_af: Optional[float] = None,
+    pass_only: bool = True,
+    data_type: Literal["exomes", "genomes"] = "exomes",
+    columns: Optional[List[str]] = None,
+    group_by: Optional[Union[str, List[str]]] = None,
+    aggregates: Optional[List[str]] = None,
+    limit: int = 50,
+    code_only: bool = False,
+) -> Dict[str, Any]:
+    """
+    List the variants in a GRCh38 region with gnomad-toolbox code.
+
+    Reads the release sites table and keeps the variants in the region (both ends
+    included), then optionally runs filter_by_consequence_category and
+    filter_by_max_af.
+    answer.n_rows is the number of matching variants; rows holds the first `limit`
+    with adj AC, AN, AF, homozygote count, filters, and most severe consequence (or
+    the chosen columns). With group_by, rows are the groups (one per combination of
+    the columns' values) with n_variants and any aggregates each, largest first;
+    aggregates without group_by give one row over all the variants. For a list of
+    regions, filter_by_regions keeps the variants in any of them and adds regions (the
+    listed regions each variant is in); group_by "regions" counts each region's
+    variants. There is no LOFTEE filter here (it needs a gene; use gene_variants).
+    Returns the exact code, steps, and filters applied and not applied.
+
+    :param region: GRCh38 region, both ends included, e.g. "1-55039447-55064852" or
+        "chr1:55,039,447-55,064,852", up to 1 Mb; or a list of up to 100 regions,
+        10 Mb in all.
+    :param categories: Keep variants with a transcript consequence in any of "plof",
+        "missense" (missense, inframe indels, start/stop lost), "synonymous", "other".
+        Omit for all consequences.
+    :param max_af: Keep variants with adj AF <= max_af in the chosen data type (e.g.
+        0.001); variants with AN = 0 are dropped.
+    :param pass_only: Keep only variants that pass QC in the chosen data type
+        (default True).
+    :param data_type: "exomes" (v4.1.1, default) or "genomes" (v4.1.1). The joint
+        table has no VEP annotations. Exome calls are sparse outside the capture
+        targets, so use genomes for intergenic or intronic regions.
+    :param columns: Column IDs to show instead of the defaults, from
+        list_table_columns, e.g. ["freq[adj]", "in_silico_predictors.cadd.phred"].
+    :param group_by: Column ID(s) to count variants by instead of listing them, e.g.
+        "vep.most_severe_consequence" or ["regions", "filters"] (groupable columns in
+        list_table_columns). Not with columns.
+    :param aggregates: What to compute for each group (or, without group_by, over
+        all the variants), each "NAME:COLUMN", e.g. "sum:freq[adj].AF" or
+        "count_true:region_flags.lcr" (see gene_variants for the names). Not with
+        columns.
+    :param limit: Maximum rows returned (default 50); n_rows is always the total.
+    :param code_only: Return the code and explanation without running it.
+    :return: Dict with answer, code, steps, filters_applied, filters_not_applied,
+        caveats, source, and toolbox_functions.
+    """
+    chosen = set(categories or [])
+    return _respond(
+        lambda: (
+            recipes.region_variants
+            if isinstance(region, str)
+            else recipes.region_list_variants
+        )(
+            region,
+            plof="plof" in chosen,
+            missense="missense" in chosen,
+            synonymous="synonymous" in chosen,
+            other="other" in chosen,
+            max_af=max_af,
+            pass_only=pass_only,
+            data_type=data_type,
+            columns=columns,
+            group_by=group_by,
+            aggregates=aggregates,
+        ),
+        code_only,
+        limit,
+    )
+
+
+@tool(READ_ONLY)
 def gene_constraint(
     gene: Union[str, List[str]],
     columns: Optional[List[str]] = None,
@@ -380,14 +463,15 @@ def list_table_columns(
     ancestry group (e.g. "freq[afr_adj]", "faf[adj]"), grpmax/fafmax, filters, VEP
     fields and per-transcript fields (e.g. "vep.transcript_consequences.hgvsp"), in
     silico predictors, region flags, site metrics, histograms, and constraint
-    metrics. Each has an ID (pass it to gene_variants or gene_constraint), the
-    field name(s) in the answer, its type, a description, whether it can group
-    variants, and the values it gives aggregates (with the aggregations each takes;
-    for a frequency entry, one per field, e.g. "freq[adj].AF"). The key (locus and
-    alleles; gene and transcript) is always shown. No data is read.
+    metrics. Each has an ID (pass it to gene_variants, region_variants, or
+    gene_constraint), the field name(s) in the answer, its type, a description,
+    whether it can group variants, and the values it gives aggregates (with the
+    aggregations each takes; for a frequency entry, one per field, e.g.
+    "freq[adj].AF"). The key (locus and alleles; gene and transcript) is always
+    shown. No data is read.
 
-    :param table: "exomes", "genomes" (gene_variants), "joint" (for reference), or
-        "constraint" (gene_constraint).
+    :param table: "exomes", "genomes" (gene_variants, region_variants), "joint" (for
+        reference), or "constraint" (gene_constraint).
     :param search: Keep columns whose ID, names, or description contain every word,
         e.g. "cadd", "spliceai", "nfe freq", "loeuf".
     :param groupable_only: Keep only the columns group_by accepts.

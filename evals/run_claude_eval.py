@@ -71,6 +71,7 @@ SETS = ["lookup", "hail", "hail_heldout"]
 DATA_TOOLS = [
     "mcp__gnomad-toolbox__lookup_variant",
     "mcp__gnomad-toolbox__gene_variants",
+    "mcp__gnomad-toolbox__region_variants",
     "mcp__gnomad-toolbox__gene_constraint",
     "mcp__gnomad-toolbox__run_toolbox_code",
 ]

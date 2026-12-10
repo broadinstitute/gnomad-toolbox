@@ -531,11 +531,11 @@ the cache once the first run finishes.
 
 The MCP server's tools:
 
-- **Recipes:** `lookup_variant`, `gene_variants` (with `columns`, or `group_by`
-  and `aggregates`),
-  `gene_constraint` (with `columns`). (The web page's other questions are recipes
-  too, in `assistant/recipes.py`, but are not MCP tools yet; an assistant can run the
-  same code with `run_toolbox_code`.)
+- **Recipes:** `lookup_variant`, `gene_variants` and `region_variants` (each with
+  `columns`, or `group_by` and `aggregates`), and `gene_constraint` (with
+  `columns`). Each takes one entry or a list. (The web page's other questions are
+  recipes too, in `assistant/recipes.py`, but are not MCP tools yet; an assistant can
+  run the same code with `run_toolbox_code`.)
 - **Your own code:** `run_toolbox_code`.
 - **Reference:** `list_toolbox_functions`, `list_table_columns`, `explain_field`,
   `describe_datasets`.

@@ -74,11 +74,12 @@ def test_instruction_field_paths_exist() -> None:
 
 
 def test_tools_are_registered() -> None:
-    """The eight tools have descriptions; all but the code runner are read-only."""
+    """The nine tools have descriptions; all but the code runner are read-only."""
     tools = {t.name: t for t in asyncio.run(mcp_server.server.list_tools())}
     assert set(tools) == {
         "lookup_variant",
         "gene_variants",
+        "region_variants",
         "gene_constraint",
         "run_toolbox_code",
         "list_toolbox_functions",
@@ -206,7 +207,69 @@ def test_tools_take_lists() -> None:
     assert "ht = filter_by_gene_symbols(genes, " in out["code"]
     assert 'ht = ht.explode(ht.gene_symbols, name="gene")' in out["code"]
     assert "grouped = ht.group_by(gene=ht.gene)" in out["code"]
+    out = mcp_server.region_variants(
+        ["1-55039447-55064852", "chr19:11,089,462-11,133,820"],
+        categories=["plof"],
+        group_by="regions",
+        code_only=True,
+    )
+    assert "ht = filter_by_regions(regions, " in out["code"]
+    assert 'ht = ht.explode(ht.regions, name="region")' in out["code"]
+    assert out["query"]["regions"] == [
+        "chr1:55039447-55064852",
+        "chr19:11089462-11133820",
+    ]
     out = mcp_server.gene_constraint(["PCSK9", "LDLR"], code_only=True)
     assert 'ht = get_gene_constraint(genes, version="4.1.1")' in out["code"]
     with pytest.raises(ToolError, match="1 of 2 entries are not valid"):
         mcp_server.gene_constraint(["PCSK9", "PCSK9; import os"], code_only=True)
+
+
+def test_region_variants() -> None:
+    """A region's variants, with filters, columns, groups, and aggregations."""
+    out = mcp_server.region_variants(
+        "chr1:55,039,447-55,064,852", categories=["plof"], max_af=0.01, code_only=True
+    )
+    assert out["name"] == "region_variants"
+    assert out["query"]["region"] == "chr1:55039447-55064852"
+    assert 'filter_by_intervals("chr1:55039447-55064853", ' in out["code"]
+    assert "filter_by_consequence_category(plof=True, pass_filters=True" in out["code"]
+    assert "ht = filter_by_max_af(0.01, ht=ht)" in out["code"]
+    assert out["steps"] and out["filters_applied"] and "present_as" in out
+    out = mcp_server.region_variants(
+        "1-55039447-55064852",
+        data_type="genomes",
+        pass_only=False,
+        group_by=["vep.most_severe_consequence", "filters"],
+        aggregates=["max:freq[adj].AF"],
+        code_only=True,
+    )
+    assert 'data_type="genomes"' in out["code"]
+    assert "aggregate(n_variants=hl.agg.count(), max_AF=hl.agg.max(adj.AF))" in (
+        out["code"]
+    )
+    out = mcp_server.region_variants(
+        "1-55039447-55064852",
+        columns=["in_silico_predictors.cadd.phred"],
+        code_only=True,
+    )
+    assert "result = ht.select(cadd_phred=ht.in_silico_predictors.cadd.phred)" in (
+        out["code"]
+    )
+
+
+@pytest.mark.parametrize(
+    "kwargs,error",
+    [
+        ({"region": "PCSK9"}, "not a region"),
+        ({"region": "1-1-2000000"}, "limited to 1,000,000 bp"),
+        ({"region": ["1-1-2", "nope"]}, "1 of 2 entries are not valid"),
+        ({"region": "1-1-2", "data_type": "joint"}, "'exomes' or 'genomes'"),
+        ({"region": "1-1-2", "group_by": "gene_symbols"}, "cannot group"),
+        ({"region": "1-1-2", "aggregates": ["sum:filters"]}, "cannot be aggregated"),
+    ],
+)
+def test_region_variants_rejects(kwargs, error) -> None:
+    """Invalid regions and options become tool errors."""
+    with pytest.raises(ToolError, match=error):
+        mcp_server.region_variants(**kwargs, code_only=True)

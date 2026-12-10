@@ -31,7 +31,7 @@ Nothing has been pushed or published. The earlier browser-API version is kept on
 | Web page | `gnomad_toolbox/assistant/web.py`, `data/ui.html`; `docker/open-ui.sh` | `gnomad-toolbox ui` serves a local page (standard library only) with a form for each recipe (grouped in Variants, Frequency, Constraint, pext, and Coverage menus), a box for your own code, and every notebook example ready to run (`assistant/examples.py`). Each answer shows a table, the code, the steps, the filters applied and not applied, caveats, and the tables read, with links that show the gnomAD browser in a panel docked at the bottom of the page. A History panel keeps each question and its code in the browser (`localStorage`), with "Download .py". Loopback only, a random token in the URL and on every API call, local `Host` only (no DNS rebinding), JSON only, and a per-page script nonce in the CSP. `docker/open-ui.sh` starts it in the image and opens the browser |
 | Setup checks | `gnomad_toolbox/assistant/environment.py`, `doctor.py` | Find the Java Spark will start and its version, and the Java each connector jar needs (from its class files). `init_hail` runs them first, so a missing Java fails with the fix instead of `JAVA_GATEWAY_EXITED`. `gnomad-toolbox doctor` adds the bucket, the cache, `spark-defaults.conf`, and an optional live read |
 | Container image | `Dockerfile`, `docker/` | Java 11, Hail 0.2.135, gcs-connector 3.1.24 (checksum-checked), anonymous reads, non-root user; all 141 Python dependencies pinned to the versions the tests ran with (`docker/lock.py`); `mcp` runs the server, anything else is a CLI command. Builds with Podman, Colima, Apple's `container`, or Docker (no BuildKit-only syntax), for the host CPU. Built here with Podman 6.2.1 (linux/arm64); `doctor --live` passes in the container |
-| MCP server | `gnomad-toolbox-mcp` | 8 tools: `lookup_variant`, `gene_variants`, `gene_constraint`, `run_toolbox_code`, `list_toolbox_functions`, `list_table_columns`, `explain_field`, `describe_datasets`. Its instructions require the code and filters in every answer and list the core Hail pitfalls |
+| MCP server | `gnomad-toolbox-mcp` | 9 tools: `lookup_variant`, `gene_variants`, `region_variants`, `gene_constraint`, `run_toolbox_code`, `list_toolbox_functions`, `list_table_columns`, `explain_field`, `describe_datasets`. Its instructions require the code and filters in every answer and list the core Hail pitfalls |
 | Skill | `.claude/skills/gnomad-data/SKILL.md` | Tool choice, required answer format, dataset table, 16 pitfalls, and a cheat-sheet of each function's default filters |
 | New toolbox functions | `filtering/constraint.py`, `filtering/frequency.py`, `filtering/variant.py`, `filtering/vep.py` | `get_gene_constraint` (MANE Select/canonical Ensembl rows; one gene or a list) and `filter_by_max_af`; for lists, `get_variants`, `filter_by_gene_symbols` (adds `gene_symbols`, the listed genes each variant is in), `filter_by_regions` (both ends included; adds `regions`), and a list for `filter_to_high_confidence_loftee` and `get_gene_intervals` |
 | Evals | `evals/` | 15 lookup questions (answers re-derived with the toolbox), 14 Hail code-writing tasks, and 17 held-out Hail tasks |
@@ -505,8 +505,9 @@ main and are not fixed here unless noted.
 - **Scope.** Whole-table scans (e.g. every PASS variant genome-wide) are too slow on a
   laptop. The tools say so and give the code to run on a cluster.
 - **Recipes** cover eleven question types on the web page, but the MCP server
-  exposes only three of them as tools; everything else goes through
-  `run_toolbox_code`, whose answers depend on the model writing correct Hail.
+  exposes only four of them as tools (variants, genes, regions, constraint);
+  everything else goes through `run_toolbox_code`, whose answers depend on the model
+  writing correct Hail.
 - **Progress and cancel.** The bar follows one Spark job at a time, so it starts
   again for each job of a question, and the time left is the rate so far (it cannot
   see jobs still to come). Work outside Spark jobs (starting Hail, reading table
@@ -515,14 +516,14 @@ main and are not fixed here unless noted.
 - **Aggregations** are the ones listed (no `hl.agg.collect`, `filter`, or
   `explode`-style nesting); a value inside an array, such as a transcript's
   `lof`, cannot be aggregated. Your code can do any of them.
-- **Regions** are capped at 1 Mb on the web page so a question stays quick on a
-  laptop; larger ones go through Your code.
+- **Regions** are capped at 1 Mb on the web page and in `region_variants` so a
+  question stays quick on a laptop; larger ones go through Your code or
+  `run_toolbox_code`.
 - **Lists** are capped at 1,000 variants, 100 genes or regions (10 Mb in all) for
-  variant lists, and 1,000 genes for constraint. The MCP tools take lists of variants
-  and genes, but not regions (no region tool; `run_toolbox_code` with
-  `filter_by_regions`). Gene and region lists show 50 rows by default; "Download .tsv"
-  and the CLI's `--json` have the rows returned, so raise the row limit for all of
-  them.
+  variant lists, and 1,000 genes for constraint. The MCP tools take lists of
+  variants, genes, and regions. Gene and region lists show 50 rows by default;
+  "Download .tsv" and the CLI's `--json` have the rows returned, so raise the row
+  limit for all of them.
 - **The runner's guard is not a sandbox.** It refuses writes, exports, shell-outs,
   non-toolbox imports, and the known routes into the JVM (`spark_context`, `_gateway`,
   `Env`), but it is an AST check, built to catch mistakes. So
