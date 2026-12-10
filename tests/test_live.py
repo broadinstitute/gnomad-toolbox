@@ -33,8 +33,11 @@ from gnomad_toolbox.assistant.runner import CANCELLED, cancel, progress, run_cod
 from gnomad_toolbox.assistant.session import init_hail
 from gnomad_toolbox.filtering.constraint import (
     annotate_an_percent,
+    filter_by_constraint,
+    get_all_gene_constraint,
     get_gene_constraint,
     get_observed_plofs_for_gene_constraint,
+    summarize_gene_list_constraint,
 )
 from gnomad_toolbox.filtering.coverage import (
     find_low_coverage_regions,
@@ -355,3 +358,21 @@ def test_coverage_functions_live() -> None:
     assert (an.bases_callable, an.bases) == (2162, 2251)
     (low,) = find_low_coverage_regions("PCSK9", data_type="exomes").collect()
     assert (str(low.interval), low.bases) == ("[chr1:55051343-55051431]", 89)
+
+
+def test_constraint_functions_live() -> None:
+    """One row per gene, constraint filters, and a gene list summary (v4.1.2)."""
+    init_hail()
+    genes = get_all_gene_constraint()
+    assert genes.count() == 20076
+    (pcsk9,) = genes.filter(genes.gene == "PCSK9").collect()
+    assert (pcsk9.transcript, pcsk9.lof.obs) == ("ENST00000302118", 57)
+    assert pcsk9.lof.oe_ci.upper_bin_decile == 7
+    assert filter_by_constraint(loeuf_decile=0).count() == 1733
+    assert filter_by_constraint(loeuf_decile=0, exclude_flagged=False).count() == 1826
+    assert filter_by_constraint(min_pli=0.9).count() == 3537
+    s = summarize_gene_list_constraint(["pcsk9", "ENSG00000136531", "NOTAGENE"])
+    assert (s.n_genes, s.genes_not_found) == (2, ["NOTAGENE"])
+    assert s.n_background_genes == 17839
+    one = summarize_gene_list_constraint(["PCSK9"]).pooled.lof
+    assert one.oe_ci_upper == pytest.approx(pcsk9.lof.oe_ci.upper, rel=1e-12)

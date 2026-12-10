@@ -607,6 +607,32 @@ main and are not fixed here unless noted.
     attributes, and underscore names unless the code itself creates them as fields
     (and no toolbox, gnomad, or Hail module uses the name); its lists are frozensets.
     It is still a guard against accidents, not a sandbox.
+18. **New toolbox functions (step 3, constraint).** In `filtering/constraint.py`;
+    checked live on constraint v4.1.2:
+    - `get_all_gene_constraint`: one row per gene, the Ensembl MANE Select transcript
+      else the canonical one (20,076 genes; every gene ID has exactly one such row,
+      also in v4.1). It drops the per-ancestry downsampling arrays. The first call
+      reads the release (27 s) and writes a 6 MB local copy under the cache
+      directory. Later calls filter it in 0.1-0.4 s.
+    - `filter_by_constraint`: LOEUF, LOEUF decile, pLI, and missense Z cutoffs. It
+      drops flagged genes by default. Decile 0 has 1,733 genes (1,826 with flagged
+      genes kept). pLI >= 0.9 keeps 3,537 genes.
+    - `summarize_gene_list_constraint`: a gene list's pooled obs/exp with a 90%
+      interval for pLoF, missense, and synonymous variants. It also compares the
+      list's LOEUF and decile-0 share with other genes (Fisher's exact and
+      Mann-Whitney U). Six developmental epilepsy genes plus PCSK9 have a pooled
+      LoF o/e of 0.16 (interval 0.13-0.18). 6 of the 7 are in decile 0, against
+      9.7% of other genes (Fisher p 5e-6).
+    - Finding: LOEUF is the 95th percentile of a Gamma(obs + 1, rate = exp)
+      distribution for all 18,256 genes with a LOEUF (to 1e-14). The two
+      descriptions in constraint.md, a 90% CI bound and a Gamma posterior
+      percentile, are the same number, so that TODO(verify) is closed. The pooled
+      interval uses the same formula.
+    - Finding: the v4.1.2 LOEUF bins come from the ranks: bin = upper_rank x bins //
+      18,256. The `loeuf_percentile_thresholds` global does not reproduce them: its
+      decile cutoffs put 869 genes one decile off (decile 0 would have 1,859 genes,
+      not 1,826). Finding 12 implied the v4.1.2 bins match that global. Use the
+      `upper_bin_*` fields.
 
 ## Known limitations
 
@@ -738,6 +764,5 @@ main and are not fixed here unless noted.
 **TODO(verify)** (skill section 7):
 - Does grpmax exclude `mid`? The docs say yes; gnomad_methods says no.
 - AS_VQSR cutoffs differ between the docs and the HT globals.
-- LOEUF is described two ways in constraint.md.
 - The discrepant-frequency threshold: the browser flags CMH p < 0.001, while the docs
   say stat_union p < 1e-4. 1-55052214-G-T has CMH p 2.8e-5 but stat_union p 0.0033.

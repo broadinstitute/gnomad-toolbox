@@ -303,6 +303,62 @@ FUNCTION_NOTES: Dict[str, Dict[str, Any]] = {
         ],
         "does_not_apply": [],
     },
+    "get_all_gene_constraint": {
+        "does": (
+            "Constraint metrics of every gene, one row per gene (20,076 in v4.1.2; "
+            "18,256 with a LOEUF), with the same field paths as get_gene_constraint. "
+            "The first call reads the release (about 30 s) and keeps a local copy; "
+            "later calls take about a second."
+        ),
+        "applies": [
+            "Each gene's Ensembl MANE Select transcript, else its canonical "
+            "transcript (RefSeq and other transcripts dropped).",
+        ],
+        "does_not_apply": [
+            "No flag or metric filter (flagged genes and genes without a LOEUF are "
+            "kept).",
+            "Leaves out gen_anc_obs and gen_anc_exp (counts by genetic ancestry "
+            "group at each downsampling); use get_gene_constraint for those.",
+        ],
+    },
+    "filter_by_constraint": {
+        "does": (
+            "Genes that reach every cutoff given: max_loeuf, loeuf_decile (0 = most "
+            "constrained 10%, LOEUF up to 0.36 in v4.1.2), min_pli, min_mis_z. A "
+            "gene with no value for a metric with a cutoff is dropped."
+        ),
+        "applies": [
+            "Drops genes with constraint_flags by default (exclude_flagged=True).",
+            "One row per gene (get_all_gene_constraint) unless ht is given.",
+        ],
+        "does_not_apply": [
+            "Deciles are the release's lof.oe_ci.upper_bin_decile, not cutoffs "
+            "from the loeuf_percentile_thresholds global (which put 869 genes one "
+            "decile off).",
+        ],
+    },
+    "summarize_gene_list_constraint": {
+        "does": (
+            "How constrained a gene list is: pooled obs, exp, o/e and 90% CI for "
+            "lof, mis, and syn (pooled.lof.oe_ci_upper is the list's LOEUF); median "
+            "LOEUF and share in LOEUF decile 0 against the background, with "
+            "Fisher's exact and Mann-Whitney U p-values (two-sided). Returns a "
+            "Struct."
+        ),
+        "applies": [
+            "Genes by symbol (any case) or Ensembl gene ID; each gene's MANE Select "
+            "or canonical row.",
+            "Drops genes with constraint_flags from the list and the background by "
+            "default (exclude_flagged=True).",
+            "Background: all other genes, or the background genes given (never the "
+            "listed genes).",
+        ],
+        "does_not_apply": [
+            "Genes without a LOEUF are left out of the LOEUF comparison (they still "
+            "add to the pooled counts).",
+            "No multiple-testing correction.",
+        ],
+    },
     "get_allele_number_at_sites": {
         "does": (
             "Allele number at sites (loci or variant IDs), whether or not gnomAD has "

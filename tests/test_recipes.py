@@ -11,6 +11,7 @@ import pytest
 from gnomad.resources.resource_utils import GnomadPublicResource
 from hail import ir
 
+import gnomad_toolbox.filtering.constraint as filtering_constraint
 import gnomad_toolbox.filtering.coverage as filtering_coverage
 import gnomad_toolbox.filtering.frequency as filtering_frequency
 import gnomad_toolbox.filtering.pext as filtering_pext
@@ -18,6 +19,7 @@ import gnomad_toolbox.filtering.variant as filtering_variant
 import gnomad_toolbox.filtering.vep as filtering_vep
 import gnomad_toolbox.load_data as load_data
 from evals.hail_grade import (
+    _from_json,
     _stand_in_hail,
     _to_hail,
     build_row,
@@ -2213,3 +2215,191 @@ def test_site_ranges_and_absence_rejects() -> None:
     assert ranges == {"chr1": [(100, 100), (200, 200)], "chrX": [(5, 5)]}
     with pytest.raises(ValueError, match="confidence must be between 0 and 1"):
         filtering_coverage.summarize_variant_absence("1-100-G-A", confidence=95)
+
+
+def _constraint_row(ht: hl.Table, **values) -> dict:
+    """
+    Build a stand-in constraint row with the given values; other fields are missing.
+
+    :param ht: Stand-in constraint table.
+    :param values: Field values, as JSON (nested structs may list only some fields).
+    :return: Row for evaluate_table.
+    """
+
+    def full(value, dtype):
+        if isinstance(dtype, hl.tstruct):
+            return {k: full((value or {}).get(k), dtype[k]) for k in dtype}
+        return value
+
+    return full(_from_json(values, ht.row.dtype), ht.row.dtype)
+
+
+@pytest.mark.parametrize(
+    "transcript,canonical,mane,kept",
+    [
+        ("ENST00000302118", True, True, True),
+        ("ENST00000999999", True, False, True),
+        ("ENST00000999999", False, False, False),
+        ("NM_174936.4", True, True, False),
+    ],
+)
+def test_all_gene_constraint_rows(transcript, canonical, mane, kept) -> None:
+    """One row per gene (Ensembl MANE Select or canonical), without downsamplings."""
+    ht = constraint_stand_in()
+    t = filtering_constraint.get_all_gene_constraint(constraint_ht=ht)
+    for metric in ("lof", "mis", "syn", "lof_hc_lc"):
+        assert "obs" in t[metric] and "gen_anc_obs" not in t[metric]
+        assert "gen_anc_exp" not in t[metric]
+    assert list(t.key) == list(ht.key)
+    row = _constraint_row(
+        ht,
+        gene="PCSK9",
+        transcript=transcript,
+        canonical=canonical,
+        mane_select=mane,
+        lof={"obs": 57, "oe_ci": {"upper": 1.14}},
+    )
+    rows, _ = evaluate_table(t._tir, row, {})
+    assert len(rows) == kept
+    if kept:
+        assert rows[0]["lof"]["obs"] == 57
+        assert rows[0]["lof"]["oe_ci"]["upper"] == 1.14
+
+
+def test_read_cached_table(tmp_path, monkeypatch) -> None:
+    """The cache is written once, by renaming, and a failed write returns the Table."""
+    monkeypatch.setenv("GNOMAD_TOOLBOX_CACHE_DIR", str(tmp_path))
+    monkeypatch.setattr(hl, "read_table", lambda path: ("read", path))
+    made = []
+
+    class Written:
+        def naive_coalesce(self, n):
+            return self
+
+        def write(self, path, overwrite=False):
+            os.makedirs(path)
+            open(os.path.join(path, "_SUCCESS"), "w").close()
+
+    def make():
+        made.append(1)
+        return Written()
+
+    path = str(tmp_path / "constraint" / "x.ht")
+    for _ in range(2):
+        assert load_data._read_cached_table("constraint/x.ht", make) == ("read", path)
+    assert len(made) == 1
+    assert os.listdir(tmp_path / "constraint") == ["x.ht"]
+
+    class Unwritable(Written):
+        def write(self, path, overwrite=False):
+            raise OSError("read-only")
+
+    table = Unwritable()
+    assert load_data._read_cached_table("constraint/y.ht", lambda: table) is table
+    assert os.listdir(tmp_path / "constraint") == ["x.ht"]
+
+
+@pytest.mark.parametrize(
+    "kwargs,kept",
+    [
+        ({}, True),
+        ({"loeuf_decile": 0}, True),
+        ({"loeuf_decile": [1, 2]}, False),
+        ({"max_loeuf": 0.3}, True),
+        ({"max_loeuf": 0.2}, False),
+        ({"min_pli": 0.9}, True),
+        ({"min_pli": 0.99}, False),
+        ({"loeuf_decile": 0, "min_pli": 0.99}, False),
+        # A gene with no value for a metric with a cutoff is dropped.
+        ({"min_mis_z": 3.09}, False),
+    ],
+)
+def test_filter_by_constraint(kwargs, kept) -> None:
+    """Genes pass when they reach every cutoff given."""
+    ht = constraint_stand_in()
+    row = _constraint_row(
+        ht,
+        gene="GENEA",
+        transcript="ENST00000000001",
+        constraint_flags=[],
+        lof={"pLI": 0.95, "oe_ci": {"upper": 0.25, "upper_bin_decile": 0}},
+    )
+    t = filtering_constraint.filter_by_constraint(**kwargs, ht=ht)
+    assert len(evaluate_table(t._tir, row, {})[0]) == kept
+
+
+def test_filter_by_constraint_flags_and_rejects() -> None:
+    """Flagged genes are dropped by default; deciles and pLI are checked."""
+    ht = constraint_stand_in()
+    row = _constraint_row(ht, gene="GENEA", constraint_flags=["outlier_syn"])
+    for exclude, kept in [(True, 0), (False, 1)]:
+        t = filtering_constraint.filter_by_constraint(exclude_flagged=exclude, ht=ht)
+        assert len(evaluate_table(t._tir, row, {})[0]) == kept
+    for bad in (10, -1, [], [0.5], 0.5, "0"):
+        with pytest.raises(ValueError, match="loeuf_decile must be a decile"):
+            filtering_constraint.filter_by_constraint(loeuf_decile=bad, ht=ht)
+    with pytest.raises(ValueError, match="min_pli must be between 0 and 1"):
+        filtering_constraint.filter_by_constraint(min_pli=90, ht=ht)
+    with pytest.raises(ValueError, match="at least one gene"):
+        filtering_constraint.summarize_gene_list_constraint([], ht=ht)
+
+
+def _gene_row(gene, gene_id, loeuf, decile, flags=(), lof=(5, 10.0)) -> hl.Struct:
+    """Build a collected row for the gene list summary."""
+    return hl.Struct(
+        gene=gene,
+        gene_id=gene_id,
+        constraint_flags=set(flags),
+        loeuf=loeuf,
+        loeuf_decile=decile,
+        lof_obs=lof[0],
+        lof_exp=lof[1],
+        mis_obs=80,
+        mis_exp=100.0,
+        syn_obs=30,
+        syn_exp=30.0,
+    )
+
+
+GENE_ROWS = [
+    _gene_row("A", "ENSG1", 0.2, 0),
+    _gene_row("B", "ENSG2", 0.3, 0),
+    _gene_row("C", "ENSG3", 1.2, 7, flags=["outlier_syn"]),
+    _gene_row("D", "ENSG4", 0.9, 5),
+    _gene_row("E", "ENSG5", 1.5, 9),
+    _gene_row(None, "ENSG6", None, None, lof=(None, None)),
+]
+
+
+def test_gene_list_constraint_stats() -> None:
+    """Genes match by symbol or ID; flagged genes and the list leave the background."""
+    s = filtering_constraint._gene_list_stats(
+        GENE_ROWS, ["a", "ensg2.3", "c", "ENSG6", "ZZZ"], None, True
+    )
+    assert (s.n_genes, s.genes_not_found, s.flagged_genes) == (3, ["ZZZ"], ["C"])
+    assert (s.n_background_genes, s.background_genes_not_found) == (2, [])
+    # ENSG6 has no expected pLoFs: it adds to the missense and synonymous sums only.
+    assert (s.pooled.lof.obs, s.pooled.lof.exp, s.pooled.lof.oe) == (10, 20.0, 0.5)
+    assert (s.pooled.mis.obs, s.pooled.mis.exp) == (240, 300.0)
+    loeuf = s.loeuf
+    assert (loeuf.n_genes, loeuf.median, loeuf.n_top_decile) == (2, 0.25, 2)
+    assert (loeuf.background_n_genes, loeuf.background_median) == (2, 1.2)
+    assert loeuf.background_fraction_top_decile == 0
+    assert loeuf.top_decile_p == pytest.approx(1 / 3)
+
+    s = filtering_constraint._gene_list_stats(
+        GENE_ROWS, ["A", "B"], ["A", "C", "D", "NOPE"], False
+    )
+    assert (s.n_background_genes, s.background_genes_not_found) == (2, ["NOPE"])
+    assert s.loeuf.background_median == pytest.approx(1.05)
+
+    s = filtering_constraint._gene_list_stats(GENE_ROWS, ["ZZZ"], None, True)
+    assert s.n_genes == 0 and s.loeuf.median is None and s.loeuf.loeuf_p is None
+
+
+def test_pooled_oe_matches_loeuf() -> None:
+    """The pooled interval for one gene is its release LOEUF (PCSK9, v4.1.2)."""
+    oe = filtering_constraint._pooled_oe(57, 62.116009290752274)
+    assert oe.oe_ci_upper == pytest.approx(1.1441346736692857, rel=1e-12)
+    assert oe.oe_ci_lower == pytest.approx(0.7416265467075939, rel=1e-12)
+    assert filtering_constraint._pooled_oe(0, 0.0).oe is None

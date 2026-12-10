@@ -61,7 +61,10 @@ How to answer:
   for coverage: get_allele_number_at_sites, summarize_variant_absence (how common
   an absent variant could be), summarize_gene_coverage (depth),
   summarize_gene_allele_number (AN_percent, the constraint metric), and
-  find_low_coverage_regions.
+  find_low_coverage_regions; for constraint across genes: get_all_gene_constraint
+  (one row per gene), filter_by_constraint (LOEUF, LOEUF decile, pLI, missense Z
+  cutoffs), and summarize_gene_list_constraint (a gene list's pooled obs/exp and
+  LOEUF, and its LOEUF compared with other genes).
 - Every answer must contain: the answer with its data type (exomes, genomes, or
   joint) and gnomAD version; the exact `code` from the tool result in a ```python
   block, unchanged; what each step does; the filters applied and the filters NOT

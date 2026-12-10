@@ -2,6 +2,8 @@
 
 import json
 import os
+import shutil
+import uuid
 from typing import Callable, Dict, List, Optional, Tuple, Union
 
 import gnomad.resources.grch37 as grch37_res
@@ -104,8 +106,10 @@ CONSTRAINT_DATA = {
         "af_cutoff": 0.001,
     },
     # The same metrics as v4.1.1, but the LOEUF percentile, decile, and sextile
-    # (lof.oe_ci.upper_bin_percentile, _decile, _sextile) are recomputed to match the
-    # release's loeuf_percentile_thresholds, and 24 LOEUF ranks changed.
+    # (lof.oe_ci.upper_bin_percentile, _decile, _sextile) are recomputed, and 24 LOEUF
+    # ranks changed. Each bin is upper_rank * bins // 18,256, the number of Ensembl
+    # MANE Select or canonical transcripts with a LOEUF. The loeuf_percentile_thresholds
+    # global does not give these bins: its deciles differ by one for 869 genes.
     "4.1.2": {
         "reference_genome": "GRCh38",
         "exome_coverage_field": "AN_percent",
@@ -575,6 +579,41 @@ def _write_json(path: str, data: Dict[str, list]) -> None:
         os.replace(tmp, path)
     except OSError:
         pass
+
+
+def _read_cached_table(name: str, make: Callable[[], hl.Table]) -> hl.Table:
+    """
+    Read a Table kept in the local cache, writing it there first if it is missing.
+
+    This is for small Tables made from release Tables, which never change: the first
+    call writes the Table from `make` to `name` under :func:`cache_dir`, and later
+    calls read that local copy. The Table is written to a temporary path and then
+    renamed, so a write that stops partway is never read. If the cache cannot be
+    written, the Table from `make` is returned instead.
+
+    :param name: Path of the Table under the cache directory, e.g.
+        "constraint/4.1.2.genes.ht".
+    :param make: Function that returns the Table to keep.
+    :return: The cached Table.
+    """
+    path = os.path.join(cache_dir(), name)
+    done = os.path.join(path, "_SUCCESS")
+    if not os.path.exists(done):
+        ht = make()
+        # A name of its own, as other threads or processes may write the Table too.
+        tmp = f"{path}.{uuid.uuid4().hex}.tmp"
+        try:
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            # One partition per core, instead of one per release Table partition,
+            # so reading the copy opens a few files.
+            ht.naive_coalesce(os.cpu_count() or 1).write(tmp)
+            os.replace(tmp, path)
+        except OSError:
+            # Another thread or process may have written the Table first.
+            shutil.rmtree(tmp, ignore_errors=True)
+            if not os.path.exists(done):
+                return ht
+    return hl.read_table(path)
 
 
 def get_gencode_features(

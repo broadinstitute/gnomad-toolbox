@@ -652,11 +652,19 @@ FIELD_DOCS: Dict[str, Dict[str, Any]] = {
         ),
         "hail": (
             "constraint HT: ht.lof.oe_ci.upper (percentile: "
-            "ht.lof.oe_ci.upper_bin_percentile)"
+            "ht.lof.oe_ci.upper_bin_percentile; decile, 0 = most constrained: "
+            "ht.lof.oe_ci.upper_bin_decile)"
         ),
         "pitfalls": [
-            "constraint.md describes v4.1.1 LOEUF both as the upper bound of a 90% CI "
-            "and as the 95th percentile of a Bayesian Gamma posterior. TODO(verify).",
+            "LOEUF is the 95th percentile of a Gamma(obs + 1, rate = exp) "
+            "distribution, which is also the upper end of a 90% interval; the two "
+            "descriptions in constraint.md agree (checked for all 18,256 v4.1.2 "
+            "genes with a LOEUF).",
+            "For deciles and percentiles use the upper_bin_* fields: the "
+            "loeuf_percentile_thresholds global puts 869 v4.1.2 genes one decile "
+            "off.",
+            "For many genes, filter_by_constraint and get_all_gene_constraint read "
+            "a local one-row-per-gene copy (about a second after the first call).",
         ],
         "sources": [
             f"{HELP}/constraint.md#L43-L71",
