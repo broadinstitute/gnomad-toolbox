@@ -1,20 +1,54 @@
 """Functions to filter gnomAD sites HT by VEP annotations."""
 
-from typing import List, Optional, Union
+from typing import Dict, List, Optional, Tuple, Union
 
 import hail as hl
+from gnomad.utils.reference_genome import get_reference_genome
 from gnomad.utils.vep import (
     LOF_CSQ_SET,
     filter_vep_transcript_csqs,
     filter_vep_transcript_csqs_expr,
+    get_most_severe_consequence_expr,
 )
 
 from gnomad_toolbox.filtering.variant import _filter_to_ranges, _interval_ranges
 from gnomad_toolbox.load_data import (
+    RESOURCES_BY_BUILD,
     _get_dataset,
+    _require_fields,
     get_compatible_dataset_versions,
     get_gencode_features,
 )
+
+# VEP gives a transcript's upstream and downstream consequences to variants up to
+# this far from it.
+VEP_DISTANCE_BP = 5000
+
+
+def _gene_names_and_ranges(
+    ht: hl.Table, genes: List[str], padding_bp: int = 0
+) -> Tuple[List[str], Dict[str, List[Tuple[int, int]]]]:
+    """
+    Look up genes in the GENCODE version of a table's VEP annotations.
+
+    :param ht: Table keyed by locus, annotated with VEP.
+    :param genes: Gene symbols, in any case.
+    :param padding_bp: Number of base pairs to add on each side of the genes.
+    :return: The genes' GENCODE symbols (as VEP names them, e.g. "C1orf112"), and
+        their padded closed position ranges by contig.
+    """
+    rg = get_reference_genome(ht.locus)
+    version = RESOURCES_BY_BUILD[rg.name].reference_data.gencode.default_version
+    features = [
+        f for f in get_gencode_features(genes, version=version) if f.feature == "gene"
+    ]
+    ranges: Dict[str, List[Tuple[int, int]]] = {}
+    for contig, spans in _interval_ranges([f.interval for f in features]).items():
+        ranges[contig] = [
+            (max(1, first - padding_bp), min(rg.lengths[contig], last + padding_bp))
+            for first, last in spans
+        ]
+    return sorted({f.gene for f in features}), ranges
 
 
 def filter_by_consequence_category(
@@ -23,6 +57,7 @@ def filter_by_consequence_category(
     synonymous: bool = False,
     other: bool = False,
     pass_filters: bool = True,
+    gene_symbol: Optional[Union[str, List[str]]] = None,
     **kwargs,
 ) -> hl.Table:
     """
@@ -56,11 +91,20 @@ def filter_by_consequence_category(
 
             - All other consequences not included in the above categories.
 
+    A variant's category is that of its most severe consequence. Without
+    `gene_symbol`, that is the most severe consequence in any transcript of any gene
+    (`vep.most_severe_consequence`, which can also be regulatory or intergenic). With
+    `gene_symbol`, it is the most severe consequence in the transcripts of the
+    gene(s), as on the gnomAD browser's gene pages, and only variants up to 5 kb from
+    the gene(s) are read (VEP's distance for upstream and downstream consequences).
+
     :param plof: Whether to include pLoF variants.
     :param missense: Whether to include missense variants.
     :param synonymous: Whether to include synonymous variants.
     :param other: Whether to include other variants.
     :param pass_filters: Boolean if the variants pass the filters.
+    :param gene_symbol: Optional gene symbol (any case), or list of them, whose
+        transcripts give each variant's category. Default is None (all transcripts).
     :param kwargs: Arguments to pass to `_get_dataset`.
     :return: Table with variants with the specified consequences.
     """
@@ -71,6 +115,7 @@ def filter_by_consequence_category(
 
     # Load the Hail Table if not provided
     ht = _get_dataset(dataset="variant", **kwargs)
+    _require_fields(ht, "filter_by_consequence_category", ["vep", "filters"])
 
     lof_csqs = list(LOF_CSQ_SET) + ["transcript_ablation"]
     missense_csqs = [
@@ -91,14 +136,38 @@ def filter_by_consequence_category(
 
     filter_expr = None
 
-    if csqs:
-        filter_expr = filter_vep_transcript_csqs_expr(ht.vep, csqs=csqs)
-
-    if other:
-        other_expr = filter_vep_transcript_csqs_expr(
-            ht.vep, csqs=other_csqs, keep_csqs=False
+    if gene_symbol is not None:
+        genes = [gene_symbol] if isinstance(gene_symbol, str) else list(gene_symbol)
+        names, ranges = _gene_names_and_ranges(ht, genes, VEP_DISTANCE_BP)
+        ht = _filter_to_ranges(ht, ranges)
+        in_genes = hl.literal(set(names), dtype=hl.tset(hl.tstr))
+        most_severe = get_most_severe_consequence_expr(
+            ht.vep.transcript_consequences.filter(
+                lambda c: in_genes.contains(c.gene_symbol)
+            ).flatmap(lambda c: c.consequence_terms)
         )
-        filter_expr = other_expr if filter_expr is None else (filter_expr | other_expr)
+        if csqs:
+            filter_expr = hl.literal(set(csqs)).contains(most_severe)
+        if other:
+            other_expr = hl.is_defined(most_severe) & ~hl.literal(
+                set(other_csqs)
+            ).contains(most_severe)
+            filter_expr = (
+                other_expr if filter_expr is None else (filter_expr | other_expr)
+            )
+        # A variant with no consequence in the genes is in no category.
+        filter_expr = hl.coalesce(filter_expr, False)
+    else:
+        if csqs:
+            filter_expr = filter_vep_transcript_csqs_expr(ht.vep, csqs=csqs)
+
+        if other:
+            other_expr = filter_vep_transcript_csqs_expr(
+                ht.vep, csqs=other_csqs, keep_csqs=False
+            )
+            filter_expr = (
+                other_expr if filter_expr is None else (filter_expr | other_expr)
+            )
 
     if pass_filters:
         pass_expr = hl.len(ht.filters) == 0
@@ -152,7 +221,8 @@ def filter_to_high_confidence_loftee(
     """
     Filter gnomAD variants to high-confidence LOFTEE variants for a gene.
 
-    :param gene_symbol: Optional gene symbol, or list of gene symbols, to filter by.
+    :param gene_symbol: Optional gene symbol (any case), or list of gene symbols, to
+        filter by.
     :param no_lof_flags: Whether to exclude variants with LOFTEE flags. Default is
         False.
     :param mane_select_only: Whether to include only MANE Select transcripts. Default
@@ -176,12 +246,14 @@ def filter_to_high_confidence_loftee(
         gencode_version = get_compatible_dataset_versions(
             "gencode", version, use_latest=use_latest
         )
-        ht = _filter_to_ranges(
-            ht,
-            _interval_ranges(
-                get_gene_intervals(genes, gencode_version=gencode_version)
-            ),
-        )
+        features = [
+            f
+            for f in get_gencode_features(genes, version=gencode_version)
+            if f.feature == "gene"
+        ]
+        ht = _filter_to_ranges(ht, _interval_ranges([f.interval for f in features]))
+        # VEP names genes as GENCODE does (e.g. "C1orf112"), whatever case was given.
+        genes = sorted({f.gene for f in features}) or genes
 
     return filter_vep_transcript_csqs(
         ht,

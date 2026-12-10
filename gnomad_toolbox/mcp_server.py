@@ -77,9 +77,11 @@ Pitfalls (check before writing code or answering; the gnomad-data skill has more
   `ht.joint_globals.freq_index_dict`, `ht.exomes.freq` with
   `ht.exomes_globals.freq_index_dict`, `ht.genomes.freq` with
   `ht.genomes_globals.freq_index_dict`; the same for `faf_index_dict`. QC filters
-  are `ht.exomes.filters` and `ht.genomes.filters`. get_ancestry_callstats,
-  filter_by_max_af, filter_by_consequence_category and get_variant_count_by_freq_bin
-  need a top-level `freq` or `vep` and fail on joint.
+  are `ht.exomes.filters` and `ht.genomes.filters`, missing when the variant is not
+  in that data type (so `hl.len(ht.exomes.filters) == 0` drops genome-only
+  variants; use `hl.is_missing(f) | (hl.len(f) == 0)`). filter_by_max_af,
+  filter_by_consequence_category and get_variant_count_by_freq_bin need a top-level
+  `freq` or `vep` and fail on joint; get_ancestry_callstats reads `ht.joint.freq`.
 - Nesting differs. Exomes: `ht.grpmax.gnomad`, `ht.fafmax.gnomad.faf95_max` (also a
   `non_ukb` subset). Genomes: `ht.grpmax`, `ht.fafmax.faf95_max`. Joint:
   `ht.joint.grpmax`, `ht.joint.fafmax.faf95_max`.
@@ -89,9 +91,10 @@ Pitfalls (check before writing code or answering; the gnomad-data skill has more
 - QC: get_single_variant and filter_by_gene_symbol do not filter on PASS;
   filter_by_consequence_category keeps PASS only by default. A variant can PASS in
   genomes and fail in exomes, and the joint AF still includes the failing data type.
-- filter_by_consequence_category keeps a variant if any transcript, in any gene, is
-  in the category. filter_to_high_confidence_loftee keeps HC in any transcript of
-  the gene; pass `mane_select_only=True` or `canonical_only=True` to require that
+- filter_by_consequence_category uses a variant's most severe consequence in any
+  gene; pass `gene_symbol=` to use only that gene's transcripts, as the browser gene
+  page does. filter_to_high_confidence_loftee keeps HC in any transcript of the
+  gene; pass `mane_select_only=True` or `canonical_only=True` to require that
   transcript.
 - No row is not AF = 0: check AN, the `outside_*_region` and `not_called_in_*`
   region flags, the build (GRCh38), and the variant ID.
@@ -374,7 +377,7 @@ def gene_constraint(
     """
     Get a gene's constraint metrics with gnomad-toolbox code (get_gene_constraint).
 
-    Reads the gnomAD v4.1.1 constraint table and returns the Ensembl MANE Select and
+    Reads the gnomAD v4.1.2 constraint table and returns the Ensembl MANE Select and
     canonical transcript rows: LOEUF (lof.oe_ci.upper; lower = more constrained) and
     its percentile, pLI, pLoF/missense obs, exp, and o/e, missense and synonymous Z,
     and constraint_flags (do not interpret flagged rows).

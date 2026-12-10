@@ -8,8 +8,10 @@ import black
 import hail as hl
 import pytest
 from gnomad.resources.resource_utils import GnomadPublicResource
+from hail import ir
 
 import gnomad_toolbox.filtering.frequency as filtering_frequency
+import gnomad_toolbox.filtering.pext as filtering_pext
 import gnomad_toolbox.filtering.variant as filtering_variant
 import gnomad_toolbox.filtering.vep as filtering_vep
 import gnomad_toolbox.load_data as load_data
@@ -21,6 +23,7 @@ from evals.hail_grade import (
     init_hail,
     release_globals,
 )
+from gnomad_toolbox.analysis.general import get_variant_count_by_freq_bin
 from gnomad_toolbox.assistant.columns import DEFAULT_COLUMNS
 from gnomad_toolbox.assistant.functions import public_functions, toolbox_calls
 from gnomad_toolbox.assistant.recipes import RECIPES as ALL_RECIPES
@@ -352,8 +355,8 @@ def test_freq_bin_counts_rejects(kwargs) -> None:
 
 def test_gene_only_steps() -> None:
     """Base-level pext keeps only the gene's rows when asked about a gene."""
-    assert 'ht.filter(ht.gene_symbol == "PCSK9")' in region_pext("PCSK9").code
-    assert "gene_symbol ==" not in region_pext("1-100-200").code
+    assert 'ht.filter(ht.gene_symbol.upper() == "PCSK9")' in region_pext("pcsk9").code
+    assert "gene_symbol.upper() ==" not in region_pext("1-100-200").code
     exome_flags = region_allele_number("PCSK9").code
     assert "outside_ukb_capture_region" in exome_flags
     assert "outside_" not in region_allele_number("PCSK9", "genomes").code
@@ -377,30 +380,50 @@ def stand_in_toolbox(monkeypatch):
         "filter_by_gene_symbol",
         lambda gene, exon_padding_bp=75, **kw: _get_dataset(dataset="variant", **kw),
     )
-    monkeypatch.setattr(
-        filtering_variant,
-        "get_gencode_features",
-        lambda genes, **kw: [
-            _feature(gene, feature, "chr1", at + start, at + end)
+
+    def gencode_features(genes, **kw):
+        genes = [genes] if isinstance(genes, str) else genes
+        return [
+            _feature(gene.upper(), feature, "chr1", at + start, at + end)
             for at, gene in zip(range(100_000, 10**8, 100_000), genes)
             for feature, start, end in [("gene", 0, 5000), ("CDS", 1000, 1100)]
-        ],
+        ]
+
+    monkeypatch.setattr(filtering_variant, "get_gencode_features", gencode_features)
+    monkeypatch.setattr(filtering_vep, "get_gencode_features", gencode_features)
+
+
+def _gencode_table(rows: list, monkeypatch) -> hl.Table:
+    """
+    Return a stand-in GENCODE Table whose collect runs its plan on `rows`.
+
+    :param rows: GENCODE rows (gene, feature, interval); `gene` is the gene_name.
+    :param monkeypatch: Patches hl.Table.collect.
+    :return: Table with the GENCODE row fields used.
+    """
+    row_type = hl.tstruct(
+        interval=hl.tinterval(hl.tlocus("GRCh38")), gene_name=hl.tstr, feature=hl.tstr
+    )
+    reader = ir.TableNativeReader("gencode.ht", None, False)
+    ht = hl.Table(
+        ir.TableRead(
+            reader, _assert_type=hl.ttable(hl.tstruct(), row_type, ["interval"])
+        )
     )
 
+    def collect(table: hl.Table) -> list:
+        return [
+            hl.Struct(**out)
+            for r in rows
+            for out in evaluate_table(
+                table._tir,
+                {"interval": r.interval, "gene_name": r.gene, "feature": r.feature},
+                {},
+            )[0]
+        ]
 
-class _Gencode:
-    """Stand-in for the GENCODE rows that get_gencode_features collects."""
-
-    gene_name = feature = None
-
-    def __init__(self, rows) -> None:
-        self.rows = rows
-
-    def select(self, **fields) -> "_Gencode":
-        return self
-
-    def collect(self) -> list:
-        return self.rows
+    monkeypatch.setattr(hl.Table, "collect", collect)
+    return ht
 
 
 def _feature(gene: str, feature: str, contig: str, start: int, end: int) -> hl.Struct:
@@ -898,7 +921,7 @@ def test_constraint_summary_without_loeuf() -> None:
            "mis_z": 1.236046}
     s = summarize(gene_constraint("PCSK9", columns=["mis.z_score"]), _table(row))
     assert (s["label"], s["value"]) == ("Transcript", "ENST00000302118")
-    assert s["text"] == "PCSK9: ENST00000302118 (MANE Select), constraint v4.1.1."
+    assert s["text"] == "PCSK9: ENST00000302118 (MANE Select), constraint v4.1.2."
 
 
 def test_freq_bin_summary_orders_bins() -> None:
@@ -959,6 +982,21 @@ def test_region_summaries() -> None:
     assert an["value"] == "1,343,103" and "(91.2% of possible alleles)" in an["text"]
     empty = summarize(region_pext("PCSK9"), {"summary": {"bases": 0}, "bases": _table()})
     assert empty["value"] == "None"
+    # A region names its bases with no row; pext counts only bases with a score.
+    region = summarize(region_coverage("1-100-1099"), {"summary": {
+        "bases_requested": 1000, "bases": 880, "mean_depth": 30.0,
+        "median_depth": 30.0, "mean_fraction_over_20": 0.9}, "bases": _table()})
+    assert "120 of 1,000 bases have no data" in region["text"]
+    assert "bases_requested=1000," in region_coverage("1-100-1099").code
+    assert "bases_requested" not in region_coverage("PCSK9").code
+    pext = summarize(region_pext("PCSK9"), {"summary": {
+        "bases": 10, "bases_without_score": 4, "mean_exp_prop_mean": 0.5,
+        "min_exp_prop_mean": 0.1, "max_exp_prop_mean": 0.9}, "bases": _table()})
+    assert "over 6 bases of PCSK9 with a score" in pext["text"]
+    nan_only = summarize(region_pext("PCSK9"), {"summary": {
+        "bases": 3, "bases_without_score": 3, "mean_exp_prop_mean": None},
+        "bases": _table()})
+    assert nan_only["value"] == "None"
 
 
 def test_summary_of_an_unexpected_shape_is_none() -> None:
@@ -1215,7 +1253,7 @@ def test_gene_list_constraint_summary() -> None:
          "loeuf": 0.523, "constraint_flags": ["no_exp_lof"]},
     ))
     assert s["text"] == (
-        "Constraint for 2 of 3 listed genes (constraint v4.1.1, MANE Select or "
+        "Constraint for 2 of 3 listed genes (constraint v4.1.2, MANE Select or "
         "canonical). Lowest LOEUF: LDLR 0.52. Flagged, do not interpret: LDLR. No "
         "row for NOTAGENE (check aliases and case)."
     )
@@ -1319,15 +1357,14 @@ def test_gene_regions() -> None:
 
 def test_gencode_features_are_read_once(monkeypatch) -> None:
     """GENCODE is read once for the genes not yet kept, then from memory or disk."""
-    rows = _gencode()
+    rows = _gencode() + [_feature("C1orf112", "gene", "chr1", 20_000, 21_000)]
     scans = []
 
-    def filter_gencode_ht(gencode_ht, feature, genes):
-        scans.append(genes)
-        return _Gencode([r for r in rows if r.gene in genes])
+    def gencode(dataset, version):
+        scans.append(version)
+        return _gencode_table(rows, monkeypatch)
 
-    monkeypatch.setattr(load_data, "_get_dataset", lambda **kw: None)
-    monkeypatch.setattr(load_data, "filter_gencode_ht", filter_gencode_ht)
+    monkeypatch.setattr(load_data, "_get_dataset", gencode)
 
     def features(genes):
         found = load_data.get_gencode_features(genes, version="v39")
@@ -1336,15 +1373,27 @@ def test_gencode_features_are_read_once(monkeypatch) -> None:
     assert features("genea") == [
         (g, f, start, end) for g, f, start, end in GENCODE if g == "GENEA"
     ]
-    assert scans == [["GENEA"]]
+    assert len(scans) == 1
     assert {g for g, *_ in features(["GENEA", "GENEB", "NOPE"])} == {"GENEA", "GENEB"}
     assert features(["NOPE"]) == []
-    assert scans == [["GENEA"], ["GENEB", "NOPE"]]
-    # A new process finds the rows in the cache file.
-    monkeypatch.setattr(load_data, "_GENCODE_ROWS", {})
-    assert len(features(["GENEB"])) == 2
     assert len(scans) == 2
-    assert os.path.exists(os.path.join(load_data.cache_dir(), "gencode", "v39.json"))
+    # Symbols match in any case, and rows give the GENCODE symbol.
+    assert features(["c1ORF112"]) == [("C1orf112", "gene", 20_000, 21_000)]
+    assert len(scans) == 3
+    # A new process finds the rows in the cache file, which holds only rows read
+    # from GENCODE, not other changes to the rows kept in memory.
+    load_data._GENCODE_ROWS["v39"]["FAKE"] = [["FAKE", "gene", "chr1", 1, 2]]
+    assert features(["FAKE"]) == [("FAKE", "gene", 1, 2)]
+    monkeypatch.setattr(load_data, "_GENCODE_ROWS", {})
+    assert len(features(["GENEB", "C1ORF112"])) == 3
+    assert len(scans) == 3
+    path = os.path.join(load_data.cache_dir(), "gencode", "v39.json")
+    assert "FAKE" not in load_data._read_json(path)
+    # Rows from an older cache, without the symbol, are read again.
+    load_data._write_json(path, {"GENEA": [["gene", "chr1", 1000, 5000]]})
+    monkeypatch.setattr(load_data, "_GENCODE_ROWS", {})
+    assert len(features(["GENEA"])) == 4
+    assert len(scans) == 4
     with pytest.raises(ValueError, match="GENCODE version v1 is not supported"):
         load_data.get_gencode_features("GENEA", version="v1")
 
@@ -1430,6 +1479,30 @@ def test_ancestry_callstats_evaluates_once(stand_in_reads) -> None:
     assert one.sample_count.dtype == hl.tint32
 
 
+def test_ancestry_callstats_subsets_and_joint(stand_in_reads) -> None:
+    """Subsets (hgdp, tgp, non_ukb) have their own groups; joint uses joint.freq."""
+    with _stand_in_hail("genomes", []):
+        ht = filtering_frequency.get_ancestry_callstats(
+            ["yri", "CEU"], subset="tgp", data_type="genomes", version="4.1.1"
+        )
+        with pytest.raises(ValueError, match="hgdp subset of this Table. Groups: adygei"):
+            filtering_frequency.get_ancestry_callstats(
+                "afr", subset="hgdp", data_type="genomes", version="4.1.1"
+            )
+    assert list(ht.row) == ["locus", "alleles", "filters", "yri", "ceu"]
+    assert list(ht.sample_count.dtype) == ["yri", "ceu"]
+    with _stand_in_hail("joint", []):
+        joint = filtering_frequency.get_ancestry_callstats(
+            "afr", data_type="joint", version="4.1"
+        )
+    assert list(joint.row) == [
+        "locus", "alleles", "exomes_filters", "genomes_filters", "afr"
+    ]
+    row = build_row("joint", {"joint.freq": [{"AC": 1}] * 200})
+    out = evaluate_table(joint._tir, row, release_globals("joint"))[0]
+    assert out[0]["afr"]["AC"] == 1
+
+
 @pytest.mark.parametrize(
     "locus,genes",
     [
@@ -1486,6 +1559,51 @@ def test_gene_variants_are_read_as_one_span(stand_in_reads, monkeypatch) -> None
     assert len(_plan_rows(ht, "chr1:2925")) == 1
 
 
+@pytest.mark.parametrize(
+    "kwargs,path",
+    [
+        ({"data_type": "joint"}, "release/4.1/ht/joint/gnomad.joint.v4.1.sites.ht"),
+        ({"dataset": "coverage"}, "release/4.0/coverage/exomes/"),
+        (
+            {"dataset": "coverage", "data_type": "genomes"},
+            "release/3.0.1/coverage/genomes/",
+        ),
+        ({"dataset": "coverage", "version": "4.0"}, "release/4.0/coverage/exomes/"),
+        ({"dataset": "constraint"}, "release/4.1.2/constraint/"),
+        ({"dataset": "constraint", "version": "4.1.1"}, "release/4.1.1/constraint/"),
+    ],
+)
+def test_default_versions(stand_in_reads, monkeypatch, kwargs, path) -> None:
+    """Joint, coverage, and constraint load without a version."""
+    read = []
+    monkeypatch.setattr(hl, "read_table", lambda p, *a, **k: read.append(p))
+    load_data.get_gnomad_release(**kwargs)
+    assert path in read[0]
+
+
+def test_pext_for_variant_takes_its_data_type(monkeypatch) -> None:
+    """data_type="annotation_level" is accepted; base level is explained."""
+    calls = []
+    monkeypatch.setattr(
+        filtering_pext, "get_single_variant", lambda **kw: calls.append(kw)
+    )
+    filtering_pext.get_pext_for_variant(
+        "chr1-55039870-G-A", data_type="annotation_level", version="v10"
+    )
+    assert calls[0]["data_type"] == "annotation_level"
+    assert calls[0]["version"] == "v10"
+    with pytest.raises(ValueError, match="annotation-level pext Table"):
+        filtering_pext.get_pext_for_variant("chr1-1-A-G", data_type="base_level")
+
+
+def test_missing_data_type_is_explained(stand_in_reads) -> None:
+    """A dataset whose data types differ from the session's asks for one."""
+    with pytest.raises(ValueError, match="pext dataset needs a data_type: one of"):
+        load_data.get_gnomad_release("pext")
+    with pytest.raises(ValueError, match="coverage is not available for joint"):
+        load_data.get_gnomad_release("coverage", data_type="joint")
+
+
 def test_list_functions_reject(stand_in_reads, monkeypatch) -> None:
     """Empty lists, bad variant IDs, and genes with no GENCODE rows raise."""
     monkeypatch.setattr(filtering_variant, "get_gencode_features", lambda *a, **k: [])
@@ -1523,22 +1641,104 @@ def test_get_variants_reads_only_the_listed_loci(stand_in_reads) -> None:
 
 
 def test_loftee_takes_a_gene_list(stand_in_toolbox, monkeypatch) -> None:
-    """filter_to_high_confidence_loftee keeps HC in any listed gene, in upper case."""
+    """filter_to_high_confidence_loftee keeps HC in any listed gene, in any case."""
     asked = []
-    monkeypatch.setattr(
-        filtering_vep,
-        "get_gene_intervals",
-        lambda genes, **kw: asked.append(genes) or [],
-    )
+
+    def gencode_features(genes, **kw):
+        asked.append(genes)
+        return [_feature(g, "gene", "chr1", 100, 200) for g in ("C1orf112", "LDLR")]
+
+    monkeypatch.setattr(filtering_vep, "get_gencode_features", gencode_features)
     with _stand_in_hail("exomes", []):
         ht = filtering_vep.filter_to_high_confidence_loftee(
-            gene_symbol=["pcsk9", "LDLR"], data_type="exomes", version="4.1.1"
+            gene_symbol=["c1ORF112", "LDLR"], data_type="exomes", version="4.1.1"
         )
-    assert asked == [["PCSK9", "LDLR"]]
-    for gene, kept in (("LDLR", True), ("APOB", False)):
+    assert asked == [["C1ORF112", "LDLR"]]
+    for gene, kept in (("LDLR", True), ("C1orf112", True), ("APOB", False)):
         csq = {"gene_symbol": gene, "transcript_id": "ENST00000558518",
                "biotype": "protein_coding", "consequence_terms": ["stop_gained"],
                "lof": "HC", "canonical": 1}
         row = build_row("exomes", {"vep.transcript_consequences": [csq]})
         rows = evaluate_table(ht._tir, row, release_globals("exomes"))[0]
         assert len(rows) == int(kept)
+
+
+@pytest.mark.parametrize(
+    "gene,categories,kept",
+    [
+        (None, {"plof": True}, True),
+        (None, {"missense": True}, False),
+        ("genea", {"missense": True}, True),
+        ("GENEA", {"plof": True}, False),
+        ("GENEB", {"plof": True}, True),
+        (["GENEA", "GENEB"], {"plof": True}, True),
+        ("GENEA", {"other": True}, False),
+        ("GENEC", {"other": True}, False),
+        ("GENEC", {"plof": True, "other": True}, False),
+    ],
+)
+def test_consequence_category_in_a_gene(
+    stand_in_toolbox, gene, categories, kept
+) -> None:
+    """With a gene, the category is the most severe consequence in its transcripts."""
+    with _stand_in_hail("exomes", []):
+        ht = filtering_vep.filter_by_consequence_category(
+            **categories, gene_symbol=gene, data_type="exomes", version="4.1.1"
+        )
+    csqs = [
+        {"gene_symbol": "GENEA", "consequence_terms": ["missense_variant"]},
+        {"gene_symbol": "GENEA", "consequence_terms": ["intron_variant"]},
+        {"gene_symbol": "GENEB", "consequence_terms": ["stop_gained"]},
+    ]
+    row = build_row(
+        "exomes",
+        {
+            "vep.transcript_consequences": csqs,
+            "vep.most_severe_consequence": "stop_gained",
+        },
+    )
+    # In GENEA's span (the stand-in GENCODE puts gene i at i x 100 kb).
+    row["locus"] = hl.Locus("chr1", 100_500, "GRCh38")
+    row["alleles"] = ["A", "T"]
+    rows = evaluate_table(ht._tir, row, release_globals("exomes"))[0]
+    assert len(rows) == int(kept)
+
+
+def test_gene_names_and_ranges(stand_in_reads, monkeypatch) -> None:
+    """Genes give their GENCODE symbols and padded spans, kept inside the contig."""
+    monkeypatch.setattr(
+        filtering_vep,
+        "get_gencode_features",
+        lambda genes, **kw: [
+            _feature("C1orf112", "gene", "chr1", 3000, 248_955_000),
+            _feature("C1orf112", "CDS", "chr1", 4000, 5000),
+        ],
+    )
+    with _stand_in_hail("exomes", []):
+        ht = _get_dataset(dataset="variant", data_type="exomes", version="4.1.1")
+    names, ranges = filtering_vep._gene_names_and_ranges(ht, ["c1orf112"], 5000)
+    assert names == ["C1orf112"]
+    assert ranges == {"chr1": [(1, 248_956_422)]}
+
+
+def test_joint_table_errors_are_clear(stand_in_reads) -> None:
+    """Functions that need top-level freq, filters, or vep explain the joint table."""
+    with _stand_in_hail("joint", []):
+        with pytest.raises(ValueError, match="joint, exomes, and genomes structs"):
+            filtering_vep.filter_by_consequence_category(
+                plof=True, data_type="joint", version="4.1"
+            )
+        for function in (
+            filtering_frequency.filter_by_max_af,
+            get_variant_count_by_freq_bin,
+        ):
+            with pytest.raises(ValueError, match="needs the row field"):
+                function(0.01, data_type="joint")
+        ages = filtering_variant.get_age_distribution(
+            "chr1-55051215-G-GA", data_type="joint"
+        )
+    assert list(ages.row_value) == [
+        "joint_age_distributions",
+        "exomes_age_distributions",
+        "genomes_age_distributions",
+    ]

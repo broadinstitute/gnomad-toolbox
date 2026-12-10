@@ -161,8 +161,8 @@ FIELD_DOCS: Dict[str, Dict[str, Any]] = {
         "definition": (
             "AN varies by site. Its maximum is 2 x the number of samples on autosomes "
             "(exomes v4.1.1: 1,461,894; genomes: 152,430). Low AN means poor coverage "
-            "or calling in that data type. v4.1.1 constraint uses AN as a coverage "
-            "proxy (AN percent)."
+            "or calling in that data type. Constraint v4.1.1 and v4.1.2 use AN as a "
+            "coverage proxy (AN percent)."
         ),
         "hail": "ht.freq[0].AN",
         "pitfalls": [
@@ -337,6 +337,10 @@ FIELD_DOCS: Dict[str, Dict[str, Any]] = {
             "The joint HT has no top-level filters field; it carries each data type's "
             "filters as ht.exomes.filters and ht.genomes.filters (no join needed). "
             "Toolbox functions that read ht.filters therefore fail on the joint HT.",
+            "On the joint HT, ht.exomes.filters is missing for a variant that is not "
+            "in the exomes (and ht.genomes.filters for one not in the genomes), so "
+            "ht.filter(hl.len(ht.exomes.filters) == 0) also drops genome-only "
+            "variants; use hl.is_missing(f) | (hl.len(f) == 0) to keep them.",
             "A variant can PASS in genomes and fail in exomes.",
             "get_single_variant, filter_by_gene_symbol, and "
             "filter_to_high_confidence_loftee do not filter on PASS.",
@@ -395,8 +399,11 @@ FIELD_DOCS: Dict[str, Dict[str, Any]] = {
         "pitfalls": [
             "No QC filters of its own and includes calls from a data type that fails "
             "QC; check ht.exomes.filters and ht.genomes.filters.",
-            "No top-level freq, filters, or vep, so the toolbox's callstats, "
-            "consequence-category, and frequency-bin functions do not work on it.",
+            "ht.exomes.filters / ht.genomes.filters are missing when the variant is "
+            "not in that data type.",
+            "No top-level freq, filters, or vep, so the toolbox's consequence-"
+            "category, max AF, and frequency-bin functions do not work on it "
+            "(get_ancestry_callstats reads ht.joint.freq).",
             "Joint release version (4.1) differs from exome/genome (4.1.1).",
         ],
         "sources": [
@@ -520,10 +527,11 @@ FIELD_DOCS: Dict[str, Dict[str, Any]] = {
         ),
         "hail": "gnomad_toolbox.filtering.vep.filter_by_consequence_category",
         "pitfalls": [
-            "filter_by_consequence_category keeps a variant if any of its transcript "
-            "consequences (any gene, Ensembl or RefSeq) has its most severe "
-            "consequence in the category. The browser gene page uses the most severe "
-            "consequence in the gene, so counts can differ.",
+            "Without gene_symbol, filter_by_consequence_category uses a variant's "
+            "most severe consequence in any transcript of any gene "
+            "(vep.most_severe_consequence). The browser gene page uses the most "
+            "severe consequence in the gene's transcripts; pass gene_symbol=... "
+            "for that.",
             "It also keeps only PASS variants unless pass_filters=False.",
         ],
         "sources": [
@@ -747,7 +755,7 @@ FIELD_DOCS: Dict[str, Dict[str, Any]] = {
         "summary": "Release versions the toolbox loads, per data type.",
         "definition": (
             "GRCh38: exomes and genomes v4.1.1, joint v4.1 (session default 4.1.1 "
-            "exomes). GRCh37: v2.1.1 exomes and genomes. Constraint v4.1.1."
+            "exomes). GRCh37: v2.1.1 exomes and genomes. Constraint v4.1.2."
         ),
         "hail": (
             "gnomad_toolbox.load_data.get_gnomad_release(dataset='variant', "

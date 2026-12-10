@@ -136,8 +136,9 @@ Things to point out:
 
 This finds 127 variants:
 - the code is `filter_by_gene_symbol`, then `filter_by_consequence_category(plof=True,
-  pass_filters=True)`, then `filter_to_high_confidence_loftee(gene_symbol="PCSK9")`,
-  then `filter_by_max_af(0.001)`;
+  gene_symbol="PCSK9", pass_filters=True)`, then
+  `filter_to_high_confidence_loftee(gene_symbol="PCSK9")`, then
+  `filter_by_max_af(0.001)`;
 - "Filters not applied" says LOFTEE flags exclude nothing and only exomes are checked.
 
 **4. Your own toolbox code** (`run`, or `run_toolbox_code` over MCP). The query
@@ -154,8 +155,8 @@ ht = ht.filter(afr.AF > 0.01)
 
 - It returns 9 variants, and the output lists each toolbox function's default filters.
 - One of them, 1-55051412-T-C, has no protein change in the MANE PCSK9 transcript. It
-  is kept because `filter_by_consequence_category` matches any transcript of any gene
-  (skill pitfall 9).
+  is kept because `filter_by_consequence_category` uses the most severe consequence in
+  any transcript: here missense in ENST00000673726, an NMD transcript of PCSK9.
 
 **5. Lists.** Several entries, or `--file`, answer for a whole list in one run:
 
@@ -444,27 +445,55 @@ main and are not fixed here unless noted.
    raises "Contig '1' is not in the reference genome 'GRCh38'". The recipes normalize
    IDs. It also ran `ht.count()` only to log a warning, an extra pass over the data;
    that count is removed on this branch (see 14).
-3. **`get_gnomad_release("coverage")` without a version** raises `TypeError:
-   unhashable type: 'dict'`, because the compatible coverage version is a per-data-type
-   dict. `version="4.1.1"` raises a ValueError; only `version="4.0"` works.
-4. **Gene symbols are upper-cased** by `get_gene_intervals` and by gnomad_methods'
-   `filter_gencode_ht`. So `filter_by_gene_symbol` and the LOFTEE filter cannot find
-   mixed-case symbols such as `C1orf112`.
-5. **`filter_by_consequence_category` matches any transcript of any gene**, so gene
-   lists include variants whose consequence is in another transcript or gene (demo
-   step 4). The browser uses the most severe consequence in the gene.
-6. **The joint table breaks several functions.** `get_ancestry_callstats`,
-   `filter_by_consequence_category`, `get_variant_count_by_freq_bin`, and the new
-   `filter_by_max_af` need a top-level `freq` or `vep`.
+3. **Fixed on this branch: `get_gnomad_release("coverage")` without a version**
+   raised `TypeError: unhashable type: 'dict'`, because the compatible coverage version
+   is a per-data-type dict. It now picks the data type's version (exomes 4.0, genomes
+   3.0.1). `get_gnomad_release("pext")` without a `data_type` now says which data types
+   exist, and `data_type="joint"` alone loads v4.1 (it used to fail on the session's
+   4.1.1).
+4. **Fixed on this branch: gene symbols in any case.** `get_gene_intervals` and
+   gnomad_methods' `filter_gencode_ht` upper-case symbols, so `filter_by_gene_symbol`
+   and the LOFTEE filter could not find mixed-case symbols such as `C1orf112`, and
+   `get_gene_constraint("pcsk9")` returned no rows. GENCODE is now matched in any case
+   and gives the gene's own symbol, which the LOFTEE filter matches in VEP.
+   `get_gene_constraint` writes symbols as the constraint table does (upper case, with
+   "orf" in lower case), which gives every one of its 19,637 genes and keeps the read
+   to the gene's rows. Live: C1orf112 pLoF HC variants 147 (before: "No intervals
+   match").
+5. **Fixed on this branch: `filter_by_consequence_category` matched any transcript of
+   any gene**, so gene lists included variants whose consequence is in another gene.
+   With the new `gene_symbol=` argument, the category is the most severe consequence
+   in that gene's transcripts, as on the browser gene page, and the gene recipes pass
+   it. Live (exomes, PASS): PCSK9, DRD2, SCN2A, and GNAS are unchanged; COMT, which
+   overlaps other genes, goes from 93 to 84 pLoF, 540 to 501 missense, 215 to 220
+   synonymous, and 506 to 549 other.
+6. **The joint table and several functions.** `filter_by_consequence_category`,
+   `get_variant_count_by_freq_bin`, and `filter_by_max_af` need a top-level `freq` or
+   `vep`; they now say so and suggest exomes or genomes instead of an AttributeError.
+   `get_ancestry_callstats` now works on joint (`ht.joint.freq`, with
+   `exomes_filters` and `genomes_filters`), and `get_age_distribution` adds the joint
+   histograms. Checked live on PCSK9 (4,544 joint variants): `ht.exomes.filters` is
+   missing for the 189 variants not in the exomes and `ht.genomes.filters` for the
+   3,415 not in the genomes, so `hl.len(ht.exomes.filters) == 0` drops genome-only
+   variants; the MCP instructions and field notes now say so.
 7. **Smaller issues:**
-   - `get_observed_plofs_for_gene_constraint` does not pass `version` to
-     `filter_to_high_confidence_loftee`, so the GENCODE version follows the session.
-   - `get_pext_for_variant(..., data_type=...)` raises "multiple values for keyword
-     argument".
-   - The `get_variant_count_by_freq_bin` docstring says the default bins are "AF <
-     0.01%, 0.01% - 0.1%", but the defaults are 0.1% and 1%.
+   - Fixed on this branch: `get_observed_plofs_for_gene_constraint` did not pass
+     `version` to `filter_to_high_confidence_loftee`, so the GENCODE version followed
+     the session.
+   - Fixed on this branch: `get_pext_for_variant(..., data_type=...)` raised "multiple
+     values for keyword argument".
+   - Fixed on this branch: the `get_variant_count_by_freq_bin` docstring said the
+     default bins are "AF < 0.01%, 0.01% - 0.1%", but the defaults are 0.1% and 1%. It
+     now also warns that without `ht` it reads the whole release table.
    - `dive_into_secondary_analyses.ipynb` calls `filter_by_consequence_category(['coding'],
-     ...)`, which passes the list as `plof`.
+     ...)`, which passes the list as `plof`. Left as is: the notebook's outputs come
+     from that call.
+   - `get_ancestry_callstats` could not reach the hgdp, tgp, or non_ukb groups; it now
+     takes `subset=`. Its docstring listed `oth`, which v4 calls `remaining`.
+   - Coverage, allele number, and pext summaries averaged over the bases with a row
+     and did not say how many requested bases had none; region summaries now give
+     `bases_requested`, medians are exact, NaN pext scores (genes not expressed) no
+     longer make the mean NaN, and each recipe reads its rows once (`ht.persist`).
 8. **Fixed on this branch:** `filter_to_high_confidence_loftee()` without a gene passed
    `genes=[None]` (still on main and PR 34).
 9. **Release metadata.** The `frequency_README` in the v4.1.1 exome HT globals uses
@@ -486,10 +515,15 @@ main and are not fixed here unless noted.
 11. **Installing `gnomad` needs a C++ compiler on Linux.** gnomad_methods requires
     `annoy`, which has no Linux wheels on PyPI (1.17.3), and `hdbscan`, which has none
     for arm64 (0.8.44). The image installs g++ for them.
-12. **Constraint version.** gnomad_methods 0.9.1 sets `CURRENT_CONSTRAINT_RELEASE =
-    "4.1.2"`, and the browser's v4 dataset is labeled v4.1.2 (2026-12-08), but PR 34's
-    `load_data` and the constraint recipe use v4.1.1. Exome and genome releases are
-    still 4.1.1 in gnomad_methods. Should the toolbox move to constraint 4.1.2?
+12. **Constraint version: now 4.1.2 on this branch.** gnomad_methods 0.9.1 sets
+    `CURRENT_CONSTRAINT_RELEASE = "4.1.2"`, and the browser's v4 dataset is labeled
+    v4.1.2, but PR 34's `load_data` used v4.1.1. A full comparison of the two tables
+    (221,898 rows each) found the same metrics in every row (obs, exp, o/e, LOEUF,
+    pLI, Z scores), except `lof.oe_ci.upper_rank` in 24 rows and the LOEUF percentile,
+    decile, and sextile bins in 17,627 rows (by 13 percentile points on average, up to
+    27). In v4.1.1 those bins disagree with the release's `loeuf_percentile_thresholds`
+    (PCSK9: 52, against 71 in v4.1.2). `load_data` now pairs exomes and genomes v4.1.1
+    with constraint 4.1.2 and still loads 4.1.1 with `version="4.1.1"`.
 13. **`jupyter-server<2.0.0` (on main, from a security scan).** `requirements.txt` keeps
     users of `gnomad-toolbox-jupyter` on jupyter-server 1.x. Fixes for its later
     advisories, such as CVE-2023-39968 (open redirect) and CVE-2023-40170 (cross-site
@@ -566,7 +600,7 @@ main and are not fixed here unless noted.
   fail on arm64, and `doctor` warns about it. `--platform linux/amd64` gives Hail's
   supported platform, emulated on Apple silicon.
 - **Versions.** Only GRCh38 v4 is wired into the recipes (exomes/genomes v4.1.1, joint
-  v4.1, constraint v4.1.1).
+  v4.1, constraint v4.1.2).
 
 ## Verified vs TODO(verify)
 
@@ -575,7 +609,8 @@ main and are not fixed here unless noted.
   (v1-v5, g4) was re-derived by running toolbox code live. v4 now asks for the CMH
   p-value, and g4 for the toolbox-defined count (127; the browser-defined count was
   128).
-- **Constraint values** for PCSK9 and DRD2 also equal the released v4.1.1 TSV rows.
+- **Constraint values** for PCSK9 and DRD2 also equal the released v4.1.1 TSV rows
+  (v4.1.2 has the same values; only the LOEUF bins and 24 ranks differ).
 - **Hail grader.** Its handling of locus intervals and NaN in max/min matches what
   `hl.eval` gives in Hail 0.2.135 on the JVM, case by case.
 - **Security scan** (Claude Security, whole repository, medium effort, 2026-12-08):

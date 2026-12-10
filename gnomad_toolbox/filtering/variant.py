@@ -380,11 +380,8 @@ def filter_by_gene_symbols(
     gene pages. The result has a `gene_symbols` field: the GENCODE symbols of the
     requested genes whose variants include the row (usually one).
 
-    .. note::
-
-        Gene symbols are matched in upper case (as filter_by_gene_symbol matches
-        them), so symbols with lower-case letters in GENCODE, such as C1orf112, are
-        not found.
+    Gene symbols are matched in any case ("c1orf112" finds C1orf112), and
+    `gene_symbols` gives them as GENCODE writes them.
 
     :param genes: Gencode gene symbols.
     :param exon_padding_bp: Number of base pairs to pad the features. Default is 75bp.
@@ -444,6 +441,10 @@ def get_age_distribution(
     """
     Get the age distribution of a variant.
 
+    The ages of all samples, to compare with, stay in the Table's globals
+    (`age_distribution`; on the joint Table, in `joint_globals`, `exomes_globals`,
+    and `genomes_globals`).
+
     :param variant: Variant string in the format "chr12-235245-A-C" or
         "chr12:235245:A:C". If provided, `contig`, `position`, `ref`, and `alt` are
         ignored.
@@ -452,7 +453,8 @@ def get_age_distribution(
     :param ref: Reference allele. Required if `variant` is not provided.
     :param alt: Alternate allele. Required if `variant` is not provided.
     :param kwargs: Additional arguments to pass to `_get_dataset`.
-    :return: Table with the age distribution of the variant.
+    :return: Table with the age distribution of the variant's carriers (on the joint
+        Table, for joint, exomes, and genomes).
     """
     # Load the Hail Table if not provided.
     ht = get_single_variant(variant, contig, position, ref, alt, **kwargs)
@@ -463,7 +465,13 @@ def get_age_distribution(
         ht = ht.select(age_distributions=ht.histograms.age_hists)
     elif "exomes" in ht.row and "genomes" in ht.row:
         # If 'histograms' annotation does not exist, check `data_type`.
+        joint = (
+            {"joint_age_distributions": ht.joint.histograms.age_hists}
+            if "joint" in ht.row
+            else {}
+        )
         ht = ht.select(
+            **joint,
             exomes_age_distributions=ht.exomes.histograms.age_hists,
             genomes_age_distributions=ht.genomes.histograms.age_hists,
         )

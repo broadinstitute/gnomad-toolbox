@@ -38,7 +38,7 @@ ROW_SCHEMAS = [
     ("exomes", "4.1.1", "exomes_v4.1.1", SCHEMAS["exomes_v4.1.1"]),
     ("genomes", "4.1.1", "genomes_v4.1.1", SCHEMAS["genomes_v4.1.1"]),
     ("joint", "4.1", "joint_v4.1", SCHEMAS["joint_v4.1"]),
-    ("constraint", "4.1.1", None, "gnomad.v4.1.1.constraint_metrics.metadata.json.gz"),
+    ("constraint", "4.1.2", None, "gnomad.v4.1.2.constraint_metrics.metadata.json.gz"),
 ]
 
 

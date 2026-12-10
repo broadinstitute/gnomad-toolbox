@@ -35,7 +35,8 @@ def _import_clinvar_vcf(
     :param overwrite: If True, overwrite existing ClinVar Hail Table.
     :return: Hail Table with ClinVar data.
     """
-    response = requests.get(CLINVAR_FTP_URL[build], stream=True)
+    # Time out if the server stops answering (10 s to connect, 5 min between reads).
+    response = requests.get(CLINVAR_FTP_URL[build], stream=True, timeout=(10, 300))
     response.raise_for_status()
 
     with open(clinvar_download_path, "wb") as f:

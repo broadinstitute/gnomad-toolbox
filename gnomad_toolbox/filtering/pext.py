@@ -30,9 +30,17 @@ def get_pext_for_variant(
     :param position: Variant position. Required if `variant` is not provided.
     :param ref: Reference allele. Required if `variant` is not provided.
     :param alt: Alternate allele. Required if `variant` is not provided.
-    :param kwargs: Additional arguments to pass to `_get_dataset`.
-    :return: Table with the single variant.
+    :param kwargs: Additional arguments to pass to `_get_dataset`. `data_type` can
+        only be "annotation_level": the base-level Table has no alleles.
+    :return: Table with the variant's rows (one per gene and annotation).
     """
+    data_type = kwargs.pop("data_type", "annotation_level")
+    if data_type != "annotation_level":
+        raise ValueError(
+            "get_pext_for_variant reads the annotation-level pext Table. For "
+            'base-level pext, filter get_gnomad_release("pext", data_type='
+            '"base_level") by locus.'
+        )
     return get_single_variant(
         variant=variant,
         contig=contig,
@@ -40,6 +48,6 @@ def get_pext_for_variant(
         ref=ref,
         alt=alt,
         dataset="pext",
-        data_type="annotation_level",
+        data_type=data_type,
         **kwargs,
     )

@@ -5,7 +5,7 @@ from typing import Dict, List, Optional
 import hail as hl
 from gnomad.assessment.summary_stats import freq_bin_expr
 
-from gnomad_toolbox.load_data import _get_dataset
+from gnomad_toolbox.load_data import _get_dataset, _require_fields
 
 
 def get_variant_count_by_freq_bin(
@@ -18,8 +18,8 @@ def get_variant_count_by_freq_bin(
     """
     Count variants by frequency bin.
 
-    By default, this function counts PASS variants that are AC0, AF < 0.01%, and
-    AF 0.01% - 0.1%.
+    By default, this function counts PASS variants that are AC0, AF < 0.1% (and AC >
+    0), AF 0.1% - 1%, and AF > 1%, using the adj frequencies.
 
     The function can also include counts of singletons and doubletons, with or
     without passing filters.
@@ -28,6 +28,12 @@ def get_variant_count_by_freq_bin(
 
         This function works for gnomAD exomes and genomes data types, not yet for gnomAD
         joint data type, since the HT schema is slightly different.
+
+    .. warning::
+
+        Without `ht`, this counts every variant in the release Table, which reads
+        hundreds of GB and takes hours on a laptop. Pass a Table filtered to genes or
+        regions (e.g. from `filter_by_gene_symbol`), or run it on a cluster.
 
     :param af_cutoffs: List of allele frequencies cutoffs.
     :param singletons: Include singletons.
@@ -43,6 +49,7 @@ def get_variant_count_by_freq_bin(
 
     # Load the Hail Table if not provided
     ht = _get_dataset(dataset="variant", **kwargs)
+    _require_fields(ht, "get_variant_count_by_freq_bin", ["freq", "filters"])
 
     # Filter to PASS variants.
     if pass_only:

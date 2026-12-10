@@ -41,7 +41,10 @@ from gnomad_toolbox.assistant.runner import (
     to_json,
 )
 from gnomad_toolbox.assistant.session import gcs_spark_conf
-from gnomad_toolbox.filtering.constraint import get_gene_constraint
+from gnomad_toolbox.filtering.constraint import (
+    _gene_symbol_case,
+    get_gene_constraint,
+)
 from gnomad_toolbox.filtering.frequency import filter_by_max_af
 from tests.conftest import PUBLIC
 
@@ -121,7 +124,16 @@ def test_check_code_accepts_toolbox_code() -> None:
         ),
         (
             "import gnomad_toolbox.assistant.runner as r\nresult = r.os.getcwd()",
-            ".os",
+            "import of 'gnomad_toolbox.assistant.runner'",
+        ),
+        (
+            "from gnomad_toolbox import assistant\nresult = 1",
+            "import of 'gnomad_toolbox.assistant'",
+        ),
+        ("import gnomad_toolbox.load_data as ld\nresult = ld.os.getcwd()", ".os"),
+        (
+            "from gnomad_toolbox.load_data import _GENCODE_ROWS\nresult = 1",
+            "import of '_GENCODE_ROWS'",
         ),
         ("result = getattr(hl.Table, 'wri' + 'te')", "getattr()"),
         ("from hail.methods import export_vcf\nresult = 1", "import of 'export_vcf'"),
@@ -399,12 +411,12 @@ def test_filter_by_max_af_on_stand_in_exomes() -> None:
 
 def constraint_stand_in() -> hl.Table:
     """
-    Build a stand-in for the v4.1.1 constraint HT from its recorded schema.
+    Build a stand-in for the v4.1.2 constraint HT from its recorded schema.
 
     :return: Hail Table whose query plans can be built but not run.
     """
     init_hail()
-    path = os.path.join(PUBLIC, "gnomad.v4.1.1.constraint_metrics.metadata.json.gz")
+    path = os.path.join(PUBLIC, "gnomad.v4.1.2.constraint_metrics.metadata.json.gz")
     with gzip.open(path, "rt", encoding="utf-8") as f:
         spec = json.load(f)["table_type"]
     m = re.match(r"^Table\{global:(.*),key:\[(.*?)\],row:(.*)\}$", spec)
@@ -457,12 +469,19 @@ def test_get_gene_constraint_on_stand_in(row, kept, kwargs) -> None:
 
 
 @pytest.mark.parametrize(
-    "gene,kept", [("PCSK9", True), ("LDLR", True), ("DRD2", False), ("ldlr", False)]
+    "gene,kept",
+    [
+        ("PCSK9", True),
+        ("LDLR", True),
+        ("C1orf112", True),
+        ("DRD2", False),
+        ("ldlr", False),
+    ],
 )
 def test_get_gene_constraint_takes_a_list(gene, kept) -> None:
-    """A list keeps each listed gene's rows, matched exactly."""
+    """A list keeps each listed gene's rows, whatever the case of the symbols."""
     ht = constraint_stand_in()
-    t = get_gene_constraint(["PCSK9", "LDLR"], constraint_ht=ht)
+    t = get_gene_constraint(["PCSK9", "ldlr", "C1ORF112"], constraint_ht=ht)
     values = _from_json(
         {"gene": gene, "transcript": "ENST00000302118", "canonical": True,
          "mane_select": True},
@@ -472,3 +491,19 @@ def test_get_gene_constraint_takes_a_list(gene, kept) -> None:
     assert bool(evaluate_table(t._tir, full, {})[0]) == kept
     with pytest.raises(ValueError, match="one gene, not a list"):
         get_gene_constraint(["PCSK9"], transcript="ENST00000302118", constraint_ht=ht)
+
+
+@pytest.mark.parametrize(
+    "given,symbol",
+    [
+        ("pcsk9", "PCSK9"),
+        (" Ldlr ", "LDLR"),
+        ("C1ORF112", "C1orf112"),
+        ("cxorf38", "CXorf38"),
+        ("hspb2-c11orf52", "HSPB2-C11orf52"),
+        ("LINC00473", "LINC00473"),
+    ],
+)
+def test_gene_symbol_case(given, symbol) -> None:
+    """Symbols take the constraint Table's case: upper, with "orf" in lower case."""
+    assert _gene_symbol_case(given) == symbol

@@ -8,7 +8,6 @@ import gnomad.resources.grch37 as grch37_res
 import gnomad.resources.grch38 as grch38_res
 import hail as hl
 from gnomad.resources.resource_utils import VersionedTableResource
-from gnomad.utils.filtering import filter_gencode_ht
 
 DATA_TYPES = ["exomes", "genomes", "joint"]
 PEXT_DATA_TYPES = ["base_level", "annotation_level"]
@@ -59,7 +58,7 @@ VARIANT_DATA = {
             "gencode": {"default": "v39", "latest": "v49"},
             "coverage": {"exomes": "4.0", "genomes": "3.0.1"},
             "all_sites_an": "4.1",
-            "constraint": "4.1.1",
+            "constraint": "4.1.2",
             "pext": "v10",
             "browser": "4.1.1",
         },
@@ -98,6 +97,15 @@ CONSTRAINT_DATA = {
         # Constraint was computed on sites above its low coverage cutoff (AN_percent >
         # 19, apply_models_params.low_cov_cutoff in the release globals); 90 is its
         # high coverage cutoff, which only picks the coverage model.
+        "exome_coverage_field": "AN_percent",
+        "exome_coverage_cutoff": 20,
+        "af_cutoff": 0.001,
+    },
+    # The same metrics as v4.1.1, but the LOEUF percentile, decile, and sextile
+    # (lof.oe_ci.upper_bin_percentile, _decile, _sextile) are recomputed to match the
+    # release's loeuf_percentile_thresholds, and 24 LOEUF ranks changed.
+    "4.1.2": {
+        "reference_genome": "GRCh38",
         "exome_coverage_field": "AN_percent",
         "exome_coverage_cutoff": 20,
         "af_cutoff": 0.001,
@@ -203,6 +211,29 @@ class GnomADSession:
 gnomad_session = GnomADSession()
 
 
+def _newest_version_with(data_type: str) -> Optional[str]:
+    """
+    Return the session's version, or the newest one of its build with a data type.
+
+    The joint release is v4.1 while the exome and genome releases are v4.1.1, so
+    `data_type="joint"` alone loads v4.1.
+
+    :param data_type: Data type, e.g. "joint".
+    :return: Version, or None if no version of the session's build has the data type.
+    """
+    if data_type in VARIANT_DATA[gnomad_session.version]["data_types"]:
+        return gnomad_session.version
+    versions = [
+        v
+        for v, info in VARIANT_DATA.items()
+        if info["reference_genome"] == gnomad_session.reference_genome
+        and data_type in info["data_types"]
+    ]
+    if not versions:
+        return None
+    return max(versions, key=lambda v: tuple(int(x) for x in v.split(".")))
+
+
 def _get_dataset(
     ht: hl.Table = None,
     dataset: str = "variant",
@@ -242,9 +273,25 @@ def _get_dataset(
 
     # If version is not provided, use the session information.
     if dataset == "variant":
+        if version is None and data_type:
+            version = _newest_version_with(data_type)
         version = version or gnomad_session.version
     else:
         compatible_version = gnomad_session.compatible_datasets.get(dataset)
+        # Datasets with one version per data type, e.g. coverage.
+        if (
+            version is None
+            and isinstance(compatible_version, dict)
+            and "default" not in compatible_version
+        ):
+            data_type = data_type or gnomad_session.data_type
+            if data_type not in compatible_version:
+                raise ValueError(
+                    f"{dataset} is not available for {data_type} in gnomAD "
+                    f"{gnomad_session.version}. Available data types: "
+                    f"{list(compatible_version)}."
+                )
+            compatible_version = compatible_version[data_type]
         # Handle datasets with default/latest versions.
         has_latest = (
             compatible_version is not None
@@ -280,6 +327,11 @@ def _get_dataset(
     # Validate data type.
     data_types = version_info.get("data_types")
     if data_types:
+        if data_type is None and gnomad_session.data_type not in data_types:
+            raise ValueError(
+                f"The {dataset} dataset needs a data_type: one of "
+                f"{', '.join(data_types)}."
+            )
         data_type = data_type or gnomad_session.data_type
         if data_type and data_type not in data_types:
             raise ValueError(
@@ -345,6 +397,8 @@ def get_gnomad_release(
         |              | coverage     | 4.0     | exomes                       |
         |              +--------------+---------+------------------------------+
         |              | constraint   | 4.1.1   | N/A                          |
+        |              +--------------+---------+------------------------------+
+        |              | constraint   | 4.1.2   | N/A                          |
         |              +--------------+---------+------------------------------+
         |              | pext         | v10     | base_level, annotation_level |
         +--------------+--------------+---------+------------------------------+
@@ -458,6 +512,30 @@ def _closed_range(interval: hl.Interval) -> Tuple[int, int]:
     return first, last
 
 
+def _require_fields(ht: hl.Table, function: str, fields: List[str]) -> None:
+    """
+    Raise a clear error if a table lacks the top-level row fields a function needs.
+
+    :param ht: Table passed to the function.
+    :param function: Name of the function, for the message.
+    :param fields: Row fields the function reads.
+    :return: None.
+    :raises ValueError: If a field is missing.
+    """
+    missing = [f for f in fields if f not in ht.row]
+    if missing:
+        hint = (
+            " The joint table keeps them in its joint, exomes, and genomes structs; "
+            'use data_type="exomes" or "genomes".'
+            if "joint" in ht.row
+            else ""
+        )
+        raise ValueError(
+            f"{function} needs the row field(s) {', '.join(missing)}, which this "
+            f"table does not have.{hint}"
+        )
+
+
 def _read_json(path: str) -> Dict[str, list]:
     """
     Read a JSON cache file.
@@ -507,7 +585,8 @@ def get_gencode_features(
     nothing. Genes with no rows are kept too, so they are not looked up again. A
     GENCODE version never changes, so the cache never needs refreshing.
 
-    Gene symbols are matched in upper case, as `filter_gencode_ht` matches them.
+    Gene symbols are matched in any case ("c1orf112" finds C1orf112), and the rows
+    give each gene's GENCODE symbol.
 
     :param genes: GENCODE gene symbol, or a list of them.
     :param version: Optional GENCODE version, e.g. "v39". Default is the version
@@ -534,27 +613,34 @@ def get_gencode_features(
     path = os.path.join(cache_dir(), "gencode", f"{version}.json")
     kept = _GENCODE_ROWS.get(version)
     if kept is None:
-        kept = _GENCODE_ROWS[version] = _read_json(path)
+        # Each row is [symbol, feature, contig, first, last]; other rows are from an
+        # older cache and are read again.
+        kept = _GENCODE_ROWS[version] = {
+            g: rows
+            for g, rows in _read_json(path).items()
+            if all(len(r) == 5 for r in rows)
+        }
     missing = [g for g in symbols if g not in kept]
     if missing:
-        ht = filter_gencode_ht(
-            gencode_ht=_get_dataset(dataset="gencode", version=version),
-            feature=GENCODE_FEATURES,
-            genes=missing,
+        ht = _get_dataset(dataset="gencode", version=version)
+        ht = ht.filter(
+            hl.literal(set(GENCODE_FEATURES)).contains(ht.feature)
+            & hl.literal(set(missing)).contains(ht.gene_name.upper())
         )
         found: Dict[str, List[list]] = {g: [] for g in missing}
         for row in ht.select(gene=ht.gene_name, feature=ht.feature).collect():
             first, last = _closed_range(row.interval)
-            found[row.gene].append(
-                [row.feature, row.interval.start.contig, first, last]
+            found[row.gene.upper()].append(
+                [row.gene, row.feature, row.interval.start.contig, first, last]
             )
         kept.update(found)
-        # Keep genes another process added to the file since it was read.
-        _write_json(path, {**_read_json(path), **kept})
+        # Add only the rows just read to the file, which may also have genes another
+        # process added since it was read.
+        _write_json(path, {**_read_json(path), **found})
 
     return [
         hl.Struct(
-            gene=gene,
+            gene=name,
             feature=feature,
             interval=hl.Interval(
                 hl.Locus(contig, first, build),
@@ -563,5 +649,5 @@ def get_gencode_features(
             ),
         )
         for gene in symbols
-        for feature, contig, first, last in kept[gene]
+        for name, feature, contig, first, last in kept[gene]
     ]

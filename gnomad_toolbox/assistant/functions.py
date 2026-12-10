@@ -62,7 +62,7 @@ FUNCTION_NOTES: Dict[str, Dict[str, Any]] = {
             "Returns the GENCODE gene, CDS, UTR, and exon rows of genes; GENCODE is "
             "read once per gene, then the rows come from a local cache."
         ),
-        "applies": ["Gene symbols matched in upper case."],
+        "applies": ["Gene symbols matched in any case."],
         "does_not_apply": [],
     },
     "get_single_variant": {
@@ -120,8 +120,11 @@ FUNCTION_NOTES: Dict[str, Dict[str, Any]] = {
         "applies": [
             "Frequencies from adj (high-quality) genotypes, one struct per "
             "requested group; the filters field is kept for reference.",
+            "subset= uses a subset's groups: non_ukb (exomes), hgdp or tgp "
+            "(genomes). On the joint Table, the joint callstats, with "
+            "exomes_filters and genomes_filters.",
         ],
-        "does_not_apply": [NO_PASS, "Does not work on the joint Table."],
+        "does_not_apply": [NO_PASS],
     },
     "get_single_variant_ancestry_callstats": {
         "does": "get_single_variant, then get_ancestry_callstats.",
@@ -142,9 +145,10 @@ FUNCTION_NOTES: Dict[str, Dict[str, Any]] = {
     "filter_by_consequence_category": {
         "does": "Keeps variants in the chosen VEP consequence categories.",
         "applies": [
-            "Any transcript consequence (any gene, Ensembl or RefSeq) whose most "
-            "severe consequence is in the chosen categories (pLoF, missense/inframe "
-            "indel, synonymous, other).",
+            "The variant's most severe consequence is in the chosen categories "
+            "(pLoF, missense/inframe indel, synonymous, other): in any transcript "
+            "of any gene (vep.most_severe_consequence), or with gene_symbol, in the "
+            "transcripts of the gene(s), as on the browser's gene page.",
             "PASS only (empty filters) unless pass_filters=False.",
         ],
         "does_not_apply": [NO_AF, "Does not work on the joint Table."],
@@ -170,8 +174,8 @@ FUNCTION_NOTES: Dict[str, Dict[str, Any]] = {
         "does": "Rebuilds the observed pLoF variants counted in gene constraint.",
         "applies": [
             "Exomes; PASS; SNVs; adj AF <= 0.001; exome coverage at or above the "
-            "version's cutoff (v4.1.1: at least 20% of possible alleles called, "
-            "from the all sites allele number table); LOFTEE HC in the canonical "
+            "version's cutoff (v4.1.1 and v4.1.2: at least 20% of possible alleles "
+            "called, from the all sites allele number table); LOFTEE HC in the canonical "
             "transcript of the gene.",
         ],
         "does_not_apply": [],

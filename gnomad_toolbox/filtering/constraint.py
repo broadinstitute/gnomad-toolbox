@@ -1,5 +1,6 @@
 """Functions to filter gnomAD sites HT by constraint metrics."""
 
+import re
 from typing import List, Optional, Union
 
 import hail as hl
@@ -110,6 +111,7 @@ def get_observed_plofs_for_gene_constraint(
         gene_symbol=gene_symbol,
         ht=variant_ht,
         canonical_only=True,
+        version=version,
     )
 
     return variant_ht
@@ -119,8 +121,8 @@ def annotate_an_percent(ht: hl.Table) -> hl.Table:
     """
     Annotate the percent of possible alleles called (AN_percent) at each site.
 
-    This is the exome coverage metric of gnomAD constraint v4.1.1: the adj allele
-    number divided by the number of alleles possible at the site, times 100 and
+    This is the exome coverage metric of gnomAD constraint v4.1.1 and v4.1.2: the adj
+    allele number divided by the number of alleles possible at the site, times 100 and
     truncated to an integer. The possible alleles are 2 per sample, except outside the
     pseudoautosomal regions: 2 per XX and 1 per XY sample on chrX, and 1 per XY sample
     on chrY.
@@ -142,6 +144,19 @@ def annotate_an_percent(ht: hl.Table) -> hl.Table:
     )
 
     return ht.annotate(AN_percent=hl.int(ht.AN[adj_idx] / possible_an * 100))
+
+
+def _gene_symbol_case(symbol: str) -> str:
+    """
+    Write a gene symbol in the case of the constraint Table's `gene` field.
+
+    Symbols are upper case, except "orf" in the names of open reading frames (e.g.
+    C1orf112, HSPB2-C11orf52). This gives the case of every gene in constraint v4.1.2.
+
+    :param symbol: Gene symbol in any case, e.g. "pcsk9" or "C1ORF112".
+    :return: Symbol, e.g. "PCSK9" or "C1orf112".
+    """
+    return re.sub(r"(C\d+|CX|CY)ORF(\d+)", r"\1orf\2", symbol.strip().upper())
 
 
 def get_gene_constraint(
@@ -168,8 +183,8 @@ def get_gene_constraint(
         - Observed / expected: `{lof,mis,syn}.obs`, `.exp`, `.oe`
         - Flags: `constraint_flags` (do not interpret flagged transcripts)
 
-    :param gene_symbol: GENCODE gene symbol, matched exactly (e.g. "PCSK9"), or a
-        list of them.
+    :param gene_symbol: Gene symbol in any case (e.g. "PCSK9" or "pcsk9"), or a list
+        of them.
     :param transcript: Optional Ensembl transcript ID (without version) to keep
         instead of the MANE Select and canonical transcripts; one gene only.
     :param mane_select_or_canonical_only: Whether to keep only the MANE Select and
@@ -188,10 +203,13 @@ def get_gene_constraint(
     ht = _get_dataset(
         dataset="constraint", ht=constraint_ht, version=constraint_version
     )
+    # The exact symbol lets Hail read only the gene's rows (the table is keyed by
+    # gene first).
     if isinstance(gene_symbol, str):
-        ht = ht.filter(ht.gene == gene_symbol)
+        ht = ht.filter(ht.gene == _gene_symbol_case(gene_symbol))
     else:
-        ht = ht.filter(hl.literal(set(gene_symbol)).contains(ht.gene))
+        symbols = {_gene_symbol_case(g) for g in gene_symbol}
+        ht = ht.filter(hl.literal(symbols).contains(ht.gene))
     if transcript:
         ht = ht.filter(ht.transcript == transcript.split(".")[0])
     elif mane_select_or_canonical_only:

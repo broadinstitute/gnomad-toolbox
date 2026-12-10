@@ -63,6 +63,13 @@ LINE_LENGTH = 88
 # The column of a gene or region list's answer naming the listed genes or regions
 # each variant is in, and what one of them is called.
 LIST_COLUMNS = {"gene_symbols": "gene", "regions": "region"}
+# Code that keeps a region's rows in memory before its summary and row list. Without
+# it each reads the rows from the bucket. MEMORY_ONLY rows are dropped, not written
+# to disk, when Spark needs the memory.
+PERSIST = [
+    "# Keep the rows in memory, so the summary and the list of bases read them once.",
+    'ht = ht.persist("MEMORY_ONLY")',
+]
 # Module of each public toolbox function, for the imports of recipe code.
 FUNCTION_MODULES = {name: f.__module__ for name, f in public_functions().items()}
 TRANSCRIPT_FIELDS = (
@@ -109,6 +116,15 @@ class Recipe:
     filters_applied: List[str] = field(default_factory=list)
     filters_not_applied: List[str] = field(default_factory=list)
     caveats: List[str] = field(default_factory=list)
+
+
+def _constraint_version() -> str:
+    """
+    Return the constraint version the toolbox pairs with the newest exome release.
+
+    :return: e.g. "4.1.2".
+    """
+    return VARIANT_DATA[release_version("exomes")]["dataset_versions"]["constraint"]
 
 
 def release_version(data_type: str) -> str:
@@ -407,7 +423,11 @@ def _locate(where: str, table_args: Sequence[str], rows: str, reads: str) -> _Pa
 
 
 def _consequence_filter(
-    chosen: Sequence[str], pass_only: bool, data_type: str
+    chosen: Sequence[str],
+    pass_only: bool,
+    data_type: str,
+    gene_arg: Optional[str] = None,
+    gene_text: str = "",
 ) -> _Part:
     """
     Render the consequence category and PASS filters of a variant list.
@@ -415,24 +435,39 @@ def _consequence_filter(
     :param chosen: Consequence categories ("plof", "missense", "synonymous", "other").
     :param pass_only: Keep only variants that pass QC.
     :param data_type: "exomes" or "genomes".
+    :param gene_arg: Code for the gene(s) whose transcripts give the category, e.g.
+        '"PCSK9"' or "genes"; None for any transcript of any gene.
+    :param gene_text: The gene(s) in words, e.g. "PCSK9" or "the listed genes".
     :return: Part.
     """
     part = _Part()
     if chosen:
         args = ", ".join(f"{c}=True" for c in chosen)
+        gene = [f"gene_symbol={gene_arg}"] if gene_arg else []
         part.code = _call(
             "ht",
             "filter_by_consequence_category",
-            [f"{c}=True" for c in chosen] + [f"pass_filters={pass_only}", "ht=ht"],
+            [f"{c}=True" for c in chosen]
+            + gene
+            + [f"pass_filters={pass_only}", "ht=ht"],
+        )
+        where = (
+            f"in {gene_text}'s transcripts (Ensembl or RefSeq), as on the browser's "
+            "gene page,"
+            if gene_arg
+            else "in any transcript of any gene (Ensembl or RefSeq; "
+            "vep.most_severe_consequence)"
         )
         part.steps.append(
-            f"filter_by_consequence_category({args}, pass_filters={pass_only}) keeps "
-            "variants with a transcript consequence (any gene, Ensembl or RefSeq) "
-            "whose most severe consequence is in the chosen categories"
+            f"filter_by_consequence_category({args}"
+            + (f", gene_symbol={gene_arg}" if gene_arg else "")
+            + f", pass_filters={pass_only}) keeps variants whose most severe "
+            f"consequence {where} is in the chosen categories"
             + (", and only variants that pass QC." if pass_only else ".")
         )
         part.applied.append(
-            f"Consequence category: {', '.join(chosen)} (any transcript)."
+            f"Consequence category: {', '.join(chosen)} (most severe consequence "
+            + (f"in {gene_text}'s transcripts)." if gene_arg else "in any transcript).")
         )
         part.functions.append("filter_by_consequence_category")
     elif pass_only:
@@ -818,7 +853,8 @@ def _variant_block(
             "dict, ht.joint_globals.freq_index_dict; adj is the combined "
             "high-quality exome + genome frequency.",
             "exomes_filters / genomes_filters are each data type's QC filters (the "
-            "joint table has none of its own); cmh_p_value and stat_union_p_value "
+            "joint table has none of its own; missing when the variant is not in "
+            "that data type); cmh_p_value and stat_union_p_value "
             "test whether exome and genome frequencies differ.",
         ]
     else:
@@ -1064,7 +1100,7 @@ def gene_variants(
     body = _join(
         [
             locate,
-            _consequence_filter(chosen, pass_only, data_type),
+            _consequence_filter(chosen, pass_only, data_type, f'"{gene}"', gene),
             loftee,
             _max_af_filter(max_af, data_type),
         ]
@@ -1420,7 +1456,9 @@ def gene_list_variants(
     body = _join(
         [
             locate,
-            _consequence_filter(chosen, pass_only, data_type),
+            _consequence_filter(
+                chosen, pass_only, data_type, "genes", "the listed genes"
+            ),
             loftee,
             _max_af_filter(max_af, data_type),
         ]
@@ -1961,17 +1999,26 @@ def region_pext(where: str) -> Recipe:
     ]
     applied = list(locate.applied)
     if kind == "gene":
-        lines.append(f'ht = ht.filter(ht.gene_symbol == "{value}")')
+        symbol = value.upper()
+        lines.append(f'ht = ht.filter(ht.gene_symbol.upper() == "{symbol}")')
         steps.append(
-            f"ht.filter(ht.gene_symbol == {value!r}) drops rows of other genes that "
-            "overlap the same bases."
+            f"ht.filter(ht.gene_symbol.upper() == {symbol!r}) drops rows of other "
+            "genes that overlap the same bases."
         )
         applied.append(f"Rows of {value} only.")
     lines += [
-        'ht = ht.select("gene_symbol", "exp_prop_mean")',
+        "# exp_prop_mean is NaN where the gene is not expressed; make it missing,",
+        "# which the aggregations skip.",
+        "ht = ht.select(",
+        '    "gene_symbol",',
+        "    exp_prop_mean=hl.or_missing(~hl.is_nan(ht.exp_prop_mean), ht.exp_prop_mean),",
+        ")",
+        *PERSIST,
         "summary = ht.aggregate(",
         "    hl.struct(",
+        *_requested_bases(kind, value),
         "        bases=hl.agg.count(),",
+        "        bases_without_score=hl.agg.count_where(hl.is_missing(ht.exp_prop_mean)),",
         "        genes=hl.agg.collect_as_set(ht.gene_symbol),",
         "        min_exp_prop_mean=hl.agg.min(ht.exp_prop_mean),",
         "        mean_exp_prop_mean=hl.agg.mean(ht.exp_prop_mean),",
@@ -1980,10 +2027,14 @@ def region_pext(where: str) -> Recipe:
         ")",
         'result = {"summary": summary, "bases": ht}',
     ]
-    steps.append(
-        "summary counts the bases and gives the lowest, mean, and highest "
-        "exp_prop_mean; bases lists each base's score."
-    )
+    steps += [
+        "ht.select keeps the gene and score; a NaN score (the gene is not expressed) "
+        "becomes missing, so the summary skips it.",
+        'ht.persist("MEMORY_ONLY") keeps these rows in memory, so they are read from '
+        "the bucket once for both the summary and the list of bases.",
+        "summary gives the lowest, mean, and highest exp_prop_mean over the bases "
+        f"with a score. {_bases_text(kind)} bases lists each base's score.",
+    ]
     return Recipe(
         name="region_pext",
         query={kind: value},
@@ -1996,6 +2047,36 @@ def region_pext(where: str) -> Recipe:
             "Bases with no row in the pext table (e.g. outside the gene's transcripts) "
             "have no score.",
         ],
+    )
+
+
+def _requested_bases(kind: str, value: str) -> List[str]:
+    """
+    Render the summary field with the number of bases a region asks for.
+
+    :param kind: "gene" or "region".
+    :param value: Gene symbol, or region "chr1:100-200".
+    :return: Code lines; none for a gene, whose bases depend on its exons.
+    """
+    if kind != "region":
+        return []
+    start, end = (int(x) for x in value.split(":")[1].split("-"))
+    return [f"        bases_requested={end - start + 1},"]
+
+
+def _bases_text(kind: str) -> str:
+    """
+    Describe which bases a summary counts.
+
+    :param kind: "gene" or "region".
+    :return: Sentence.
+    """
+    return (
+        "bases counts the bases with a row (bases_requested is the region's length; "
+        "bases with no row have no data)."
+        if kind == "region"
+        else "bases counts the bases with a row, in or within 75 bp of the gene's "
+        "coding exons."
     )
 
 
@@ -2021,11 +2102,13 @@ def region_coverage(where: str, data_type: str = "exomes") -> Recipe:
             ['dataset="coverage"', f'data_type="{data_type}"', f'version="{version}"'],
         ),
         *locate.code,
+        *PERSIST,
         "summary = ht.aggregate(",
         "    hl.struct(",
+        *_requested_bases(kind, value),
         "        bases=hl.agg.count(),",
         "        mean_depth=hl.agg.mean(ht.mean),",
-        "        median_depth=hl.agg.approx_median(ht.median_approx),",
+        "        median_depth=hl.median(hl.agg.collect(ht.median_approx)),",
         "        mean_fraction_over_10=hl.agg.mean(ht.over_10),",
         "        mean_fraction_over_20=hl.agg.mean(ht.over_20),",
         "        mean_fraction_over_30=hl.agg.mean(ht.over_30),",
@@ -2042,21 +2125,29 @@ def region_coverage(where: str, data_type: str = "exomes") -> Recipe:
             f"version={version!r}) reads the gnomAD v{version} {data_type} coverage "
             "table (the one paired with the "
             f"v{variant_version} release): per base, the mean and approximate median "
-            "read depth over samples, and over_N, the fraction of samples with depth "
-            "over N.",
+            "read depth over samples, and over_N, the fraction of samples with a "
+            "depth of at least N.",
             *locate.steps,
-            "summary averages over the bases: mean_depth is the mean of the per-base "
-            "mean depth, median_depth the approximate median of the per-base median "
-            "depth, and mean_fraction_over_N the mean of over_N. bases lists each "
+            'ht.persist("MEMORY_ONLY") keeps these rows in memory, so they are read '
+            "from the bucket once for both the summary and the list of bases.",
+            "summary describes the bases: mean_depth is the mean of the per-base mean "
+            "depth, median_depth the median of the per-base median depth, and "
+            "mean_fraction_over_N the mean of over_N (the average fraction of "
+            f"samples with at least N reads). {_bases_text(kind)} bases lists each "
             "base.",
         ],
         filters_applied=locate.applied,
         filters_not_applied=["No sample or genotype filter (all samples' reads)."],
         caveats=[
             f"Coverage is v{version}, the coverage release the toolbox pairs with "
-            f"v{variant_version}.",
-            "Constraint v4.1.1 uses the percent of possible alleles called "
-            "(Coverage > Allele number), not read depth.",
+            f"v{variant_version}"
+            + (
+                " (71,702 genomes; the v4.1.1 genome release has 76,215)."
+                if data_type == "genomes"
+                else "."
+            ),
+            f"Constraint v{_constraint_version()} uses the percent of possible alleles "
+            "called (Coverage > Allele number), not read depth.",
         ],
     )
 
@@ -2111,11 +2202,14 @@ def region_allele_number(where: str, data_type: str = "exomes") -> Recipe:
         "    AN_percent=ht.AN_percent,",
         *[f"    {f}=ht.{f}," for f in flags],
         ")",
+        *PERSIST,
         "summary = ht.aggregate(",
         "    hl.struct(",
+        *_requested_bases(kind, value),
         "        bases=hl.agg.count(),",
         "        mean_AN=hl.agg.mean(ht.AN),",
         "        mean_AN_percent=hl.agg.mean(ht.AN_percent),",
+        "        median_AN_percent=hl.median(hl.agg.collect(ht.AN_percent)),",
         "        fraction_AN_percent_20_or_more=hl.agg.fraction(ht.AN_percent >= 20),",
         "        fraction_AN_percent_90_or_more=hl.agg.fraction(ht.AN_percent >= 90),",
         "    )",
@@ -2134,9 +2228,12 @@ def region_allele_number(where: str, data_type: str = "exomes") -> Recipe:
         "strata.index(...) finds the adj, XX, and XY groups in strata_meta, and "
         "ht.select keeps their AN"
         + (" and the exome capture and calling region flags." if flags else "."),
-        "summary averages over the bases; fraction_AN_percent_20_or_more is the "
-        "share of bases that pass the coverage filter of constraint v4.1.1 "
-        "(AN_percent >= 20). bases lists each base.",
+        'ht.persist("MEMORY_ONLY") keeps these rows in memory, so they are read from '
+        "the bucket once for both the summary and the list of bases.",
+        "summary describes the bases: the mean AN and AN_percent, the median "
+        "AN_percent, and fraction_AN_percent_20_or_more, the share of bases that "
+        f"pass the coverage filter of constraint v{_constraint_version()} "
+        f"(AN_percent >= 20). {_bases_text(kind)} bases lists each base.",
     ]
     return Recipe(
         name="region_allele_number",
@@ -2921,13 +3018,29 @@ def _summary_variant_pext(recipe: Recipe, result: Any) -> Dict[str, Any]:
     }
 
 
+def _without_data(summary: Dict[str, Any]) -> str:
+    """
+    Name the requested bases of a region that have no row.
+
+    :param summary: Region summary, with 'bases' and maybe 'bases_requested'.
+    :return: e.g. "; 120 of 1,000 bases have no data", or "".
+    """
+    requested = summary.get("bases_requested")
+    if not requested or requested <= summary["bases"]:
+        return ""
+    return (
+        f"; {format_number(requested - summary['bases'])} of "
+        f"{format_number(requested)} bases have no data"
+    )
+
+
 def _summary_region_pext(recipe: Recipe, result: Any) -> Dict[str, Any]:
     """Summarize base-level pext across a gene or region."""
     q = recipe.query
     pext = VARIANT_DATA[release_version("exomes")]["dataset_versions"]["pext"]
     s = result["summary"]
     where = _where(q)
-    if not s.get("bases"):
+    if s.get("mean_exp_prop_mean") is None:
         return {
             "text": f"No base of {where} has a pext {pext} score.",
             "label": "Mean pext",
@@ -2938,9 +3051,10 @@ def _summary_region_pext(recipe: Recipe, result: Any) -> Dict[str, Any]:
     return {
         "text": (
             f"Mean pext {_fixed(s.get('mean_exp_prop_mean'))} over "
-            f"{format_number(s['bases'])} bases of {where} (from "
+            f"{format_number(s['bases'] - (s.get('bases_without_score') or 0))} "
+            f"bases of {where} with a score (from "
             f"{_fixed(s.get('min_exp_prop_mean'))} to {_fixed(s.get('max_exp_prop_mean'))}), "
-            f"pext {pext}."
+            f"pext {pext}{_without_data(s)}."
         ),
         "label": "Mean pext",
         "value": _fixed(s.get("mean_exp_prop_mean")),
@@ -2965,13 +3079,14 @@ def _summary_region_coverage(recipe: Recipe, result: Any) -> Dict[str, Any]:
             "data": data,
         }
     over = [
-        f"over {n}x: {_percent(s.get(f'mean_fraction_over_{n}'))}" for n in (10, 30)
+        f"at least {n}x: {_percent(s.get(f'mean_fraction_over_{n}'))}" for n in (10, 30)
     ]
     return {
         "text": (
             f"Mean depth {format_number(s.get('mean_depth'))}x over "
-            f"{format_number(s['bases'])} bases of {where} ({data}); on average "
-            f"{_percent(s.get('mean_fraction_over_20'))} of samples are over 20x."
+            f"{format_number(s['bases'])} bases of {where} ({data}{_without_data(s)}); "
+            f"on average {_percent(s.get('mean_fraction_over_20'))} of samples have "
+            "at least 20x."
         ),
         "label": "Mean depth",
         "value": f"{format_number(s.get('mean_depth'))}x",
@@ -3003,7 +3118,8 @@ def _summary_region_allele_number(recipe: Recipe, result: Any) -> Dict[str, Any]
     return {
         "text": (
             f"Mean AN {value} ({_number(s.get('mean_AN_percent'))}% of possible "
-            f"alleles) over {format_number(s['bases'])} bases of {where} ({data}); "
+            f"alleles) over {format_number(s['bases'])} bases of {where} "
+            f"({data}{_without_data(s)}); "
             f"{_percent(s.get('fraction_AN_percent_20_or_more'))} of bases have at least "
             "20%."
         ),

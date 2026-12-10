@@ -78,6 +78,9 @@ JVM_ROUTES = {
     "current_backend",
 }
 FORBIDDEN_ATTRS = {"stop", "init", "fs"} | JVM_ROUTES | FORBIDDEN_MODULES
+# The runner and its caches. Code may use the toolbox, but not the tool running it,
+# and no private (underscore) names, such as the toolbox's caches.
+PRIVATE_PACKAGE = "gnomad_toolbox.assistant"
 FORBIDDEN_ATTR_WORDS = ("write", "export", "checkpoint", "hadoop_", "copy_log")
 CACHE_VERSION = 1
 # Tables with keyed rows of at most this many scalar fields are counted and read in
@@ -192,8 +195,18 @@ def check_code(code: str) -> None:
                 if name.split(".")[0] not in ALLOWED_IMPORTS:
                     raise CodeRejected(f"import of {name!r} is not allowed")
             for alias in node.names:
-                if any(_forbidden(part) for part in alias.name.split(".")):
+                if any(
+                    _forbidden(part) or part.startswith("_")
+                    for part in alias.name.split(".")
+                ):
                     raise CodeRejected(f"import of {alias.name!r} is not allowed")
+                full = (
+                    alias.name
+                    if isinstance(node, ast.Import)
+                    else f"{node.module}.{alias.name}"
+                )
+                if (full + ".").startswith(PRIVATE_PACKAGE + "."):
+                    raise CodeRejected(f"import of {full!r} is not allowed")
         elif isinstance(node, ast.Name) and node.id in FORBIDDEN_NAMES:
             raise CodeRejected(f"{node.id}() is not allowed")
         elif isinstance(node, ast.Attribute):

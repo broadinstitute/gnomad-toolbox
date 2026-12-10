@@ -47,7 +47,7 @@ FIXTURES = {
     "exomes": "gnomad.exomes.v4.1.1.sites",
     "genomes": "gnomad.genomes.v4.1.1.sites",
     "joint": "gnomad.joint.v4.1.sites",
-    "constraint": "gnomad.v4.1.1.constraint_metrics",
+    "constraint": "gnomad.v4.1.2.constraint_metrics",
 }
 
 
