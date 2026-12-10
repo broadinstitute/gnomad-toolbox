@@ -22,12 +22,12 @@ Nothing has been pushed or published. The earlier browser-API version is kept on
 | Piece | Where | What it does |
 |---|---|---|
 | Recipes | `gnomad_toolbox/assistant/recipes.py` | Render toolbox code, with steps, filters applied/not applied, and caveats, for: a variant lookup; a gene's or region's variants; lists of variants, genes, or regions (with `read_list` for pasted text, TSV/CSV, VCF, and BED); gene constraint, for one gene or a list, and the pLoFs it counts; carrier ages; variant counts by frequency bin; pext for a variant or across a gene or region; read depth and allele number across a gene or region |
-| Code runner | `gnomad_toolbox/assistant/runner.py` | Runs code exactly as shown and returns the result, tables read, and each toolbox function's default filters; caches outputs on disk |
+| Code runner | `gnomad_toolbox/assistant/runner.py` | Runs code exactly as shown and returns the result, tables read, and each toolbox function's default filters; caches outputs on disk. Reports the step and the running Spark job's partitions and time left, and cancels the run's Spark jobs on request |
 | Session | `gnomad_toolbox/assistant/session.py` | One local Hail session reading the public bucket UNAUTHENTICATED |
 | Function catalogue | `gnomad_toolbox/assistant/functions.py` | Signature, docstring, and "applies / does not apply" notes for every public toolbox function |
 | Field docs | `gnomad_toolbox/assistant/fields.py` | `explain_field` and `describe_datasets` (versions taken from `load_data`) |
-| Column catalog | `gnomad_toolbox/assistant/columns.py`, `data/table_schemas.json` | Every column of the exomes, genomes, joint, and constraint tables, read from their row schemas and the release index dicts (1,228 in all, with descriptions). Gene and region variant lists and gene constraint can show chosen columns (an explicit `ht.select`) or count variants per value of one (`group_by`) |
-| CLI | `gnomad-toolbox` | `variant`, `gene`, `region`, `constraint` (each takes several entries or `--file`), `columns TABLE [SEARCH]`, `run FILE`, `functions`, `explain`, `datasets` (text, or `--json`), `doctor`, `ui`; `--column`/`--group-by` choose what `gene` and `constraint` show; `--code-only` prints the code without Java |
+| Column catalog | `gnomad_toolbox/assistant/columns.py`, `data/table_schemas.json` | Every column of the exomes, genomes, joint, and constraint tables, read from their row schemas and the release index dicts (1,228 in all, with descriptions). Gene and region variant lists and gene constraint can show chosen columns (an explicit `ht.select`); variant lists can count variants per combination of up to 5 columns (`group_by`) and compute up to 20 Hail aggregations per group or over all the variants (`aggregates`: sum, mean, approximate median, min, max, stdev, count/fraction true, counter) |
+| CLI | `gnomad-toolbox` | `variant`, `gene`, `region`, `constraint` (each takes several entries or `--file`), `columns TABLE [SEARCH]`, `run FILE`, `functions`, `explain`, `datasets` (text, or `--json`), `doctor`, `ui`; `--column`, `--group-by` (repeatable), and `--aggregate NAME:COLUMN` choose what `gene`, `region`, and `constraint` show; `--code-only` prints the code without Java |
 | Web page | `gnomad_toolbox/assistant/web.py`, `data/ui.html`; `docker/open-ui.sh` | `gnomad-toolbox ui` serves a local page (standard library only) with a form for each recipe (grouped in Variants, Frequency, Constraint, pext, and Coverage menus), a box for your own code, and every notebook example ready to run (`assistant/examples.py`). Each answer shows a table, the code, the steps, the filters applied and not applied, caveats, and the tables read, with links that show the gnomAD browser in a panel docked at the bottom of the page. A History panel keeps each question and its code in the browser (`localStorage`), with "Download .py". Loopback only, a random token in the URL and on every API call, local `Host` only (no DNS rebinding), JSON only, and a per-page script nonce in the CSP. `docker/open-ui.sh` starts it in the image and opens the browser |
 | Setup checks | `gnomad_toolbox/assistant/environment.py`, `doctor.py` | Find the Java Spark will start and its version, and the Java each connector jar needs (from its class files). `init_hail` runs them first, so a missing Java fails with the fix instead of `JAVA_GATEWAY_EXITED`. `gnomad-toolbox doctor` adds the bucket, the cache, `spark-defaults.conf`, and an optional live read |
 | Container image | `Dockerfile`, `docker/` | Java 11, Hail 0.2.135, gcs-connector 3.1.24 (checksum-checked), anonymous reads, non-root user; all 141 Python dependencies pinned to the versions the tests ran with (`docker/lock.py`); `mcp` runs the server, anything else is a CLI command. Builds with Podman, Colima, Apple's `container`, or Docker (no BuildKit-only syntax), for the host CPU. Built here with Podman 6.2.1 (linux/arm64); `doctor --live` passes in the container |
@@ -224,6 +224,17 @@ question stamps the answer "Out of date".
   pick "Group the variants by" `vep.most_severe_consequence`: the answer is one row
   per consequence with its count (PCSK9 exomes, pLoF, LOFTEE HC, AF ≤ 0.001: 127
   variants, 67 frameshift).
+- Still in that section, "Group by another column" adds `filters`, and "Add an
+  aggregation" adds sum of `freq[adj].AF` and mean of
+  `in_silico_predictors.cadd.phred` (the column list for each aggregation holds only
+  the values it applies to). Tick "rerun even if cached" and run it: while it runs,
+  the page names the step ("Running the code", "Reading the first rows") and shows a
+  bar of the Spark job's partitions with the time left. The answer (39-56 s) has 4
+  rows, e.g. frameshift_variant / PASS: 67 variants, sum_AF 0.0002207, mean CADD
+  26.29. Set "Group by" back to "Nothing" with the aggregations kept: one row over
+  all 127 variants (sum_AF 0.0007126, the cumulative AF of rare HC pLoFs). Run it
+  again and press Cancel: Spark stops the job in under a second, and the next
+  question starts right away.
 - Variants › From a list (List of variants, In a list of genes, In a list of
   regions) and Constraint › For a list of genes take pasted entries or an uploaded
   text, TSV, CSV, VCF, or BED file, and count them against the limit as you type.
@@ -496,6 +507,14 @@ main and are not fixed here unless noted.
 - **Recipes** cover eleven question types on the web page, but the MCP server
   exposes only three of them as tools; everything else goes through
   `run_toolbox_code`, whose answers depend on the model writing correct Hail.
+- **Progress and cancel.** The bar follows one Spark job at a time, so it starts
+  again for each job of a question, and the time left is the rate so far (it cannot
+  see jobs still to come). Work outside Spark jobs (starting Hail, reading table
+  metadata) has no bar and finishes before a cancel takes effect. There is one Hail
+  session per server, so Cancel stops whatever question it is running, from any tab.
+- **Aggregations** are the ones listed (no `hl.agg.collect`, `filter`, or
+  `explode`-style nesting); a value inside an array, such as a transcript's
+  `lof`, cannot be aggregated. Your code can do any of them.
 - **Regions** are capped at 1 Mb on the web page so a question stays quick on a
   laptop; larger ones go through Your code.
 - **Lists** are capped at 1,000 variants, 100 genes or regions (10 Mb in all) for

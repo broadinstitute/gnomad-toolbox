@@ -1,9 +1,13 @@
 """Offline tests for the assistant's session settings, code runner, and catalogue."""
 
 import gzip
+import io
 import json
 import os
 import re
+import threading
+import time
+from types import SimpleNamespace
 
 import hail as hl
 import pytest
@@ -18,13 +22,24 @@ from evals.hail_grade import (
     release_table,
     scala_to_python_type,
 )
-from gnomad_toolbox.assistant import session
+from gnomad_toolbox.assistant import runner, session
 from gnomad_toolbox.assistant.functions import (
     FUNCTION_NOTES,
     list_toolbox_functions,
     toolbox_calls,
 )
-from gnomad_toolbox.assistant.runner import CodeRejected, check_code, run_code, to_json
+from gnomad_toolbox.assistant.runner import (
+    CANCELLED,
+    CodeRejected,
+    _Runs,
+    cancel,
+    capture_stdout,
+    check_code,
+    collect,
+    progress,
+    run_code,
+    to_json,
+)
 from gnomad_toolbox.assistant.session import gcs_spark_conf
 from gnomad_toolbox.filtering.constraint import get_gene_constraint
 from gnomad_toolbox.filtering.frequency import filter_by_max_af
@@ -133,6 +148,149 @@ def test_to_json() -> None:
         "nested": {"x": 1},
     }
     json.dumps(to_json(value))
+
+
+IDLE = {
+    "running": False,
+    "waiting": 0,
+    "stopping": False,
+    "step": "",
+    "elapsed_s": None,
+    "job": None,
+}
+
+
+def test_runs_take_tickets_in_order() -> None:
+    """A cancel covers every ticket issued so far, not later ones."""
+    runs = _Runs()
+    first, second = runs.ticket(), runs.ticket()
+    assert (first, second, runs.waiting) == (1, 2, 2)
+    assert runs.start(first) and runs.active == first and runs.waiting == 1
+    runs.cancel_upto = runs.issued
+    assert runs.cancelled(first) and not runs.start(second)
+    runs.finish()
+    assert (runs.active, runs.waiting, runs.step) == (0, 0, "")
+    third = runs.ticket()
+    assert not runs.cancelled(third) and runs.start(third)
+
+
+def test_nothing_to_cancel_when_idle() -> None:
+    """With no run, progress is idle and cancel does nothing."""
+    assert progress() == IDLE
+    assert cancel() == {"cancelled": False}
+
+
+def test_capture_stdout_keeps_other_threads_output(capsys) -> None:
+    """Only the running thread's prints are captured."""
+    captured = io.StringIO()
+    with capture_stdout(captured):
+        print("mine")
+        other = threading.Thread(target=print, args=("theirs",))
+        other.start()
+        other.join()
+    print("after")
+    assert captured.getvalue() == "mine\n"
+    assert capsys.readouterr().out == "theirs\nafter\n"
+
+
+def test_collect_names_each_step(monkeypatch) -> None:
+    """Progress names the part of the result being computed."""
+    init_hail()
+    steps = []
+    monkeypatch.setattr(runner, "_step", lambda label, what: steps.append((label, what)))
+    # The grader's backend has no JVM to evaluate with.
+    monkeypatch.setattr(hl, "eval", lambda e: "value")
+    out = collect({"exomes": hl.literal(1), "genomes": hl.literal(2), "n": 3}, 5)
+    assert out == {"exomes": "value", "genomes": "value", "n": 3}
+    assert steps == [
+        ("Table 1 of 2 (exomes)", "computing the result"),
+        ("Table 2 of 2 (genomes)", "computing the result"),
+    ]
+    steps.clear()
+    collect(hl.literal(1), 5)
+    assert steps == [("", "computing the result")]
+
+
+class _FakeSpark:
+    """Spark context with one running stage; cancelAllJobs stops the fake job."""
+
+    def __init__(self) -> None:
+        self.done = 40
+        self.stopped = threading.Event()
+
+    def statusTracker(self):  # noqa: N802 (pyspark's name)
+        """Report one stage of 100 tasks."""
+        info = SimpleNamespace(
+            stageId=7, numTasks=100, numCompletedTasks=self.done, numActiveTasks=8
+        )
+        return SimpleNamespace(
+            getActiveStageIds=lambda: [7], getStageInfo=lambda i: info
+        )
+
+    def cancelAllJobs(self) -> None:  # noqa: N802 (pyspark's name)
+        """Stop the job."""
+        self.stopped.set()
+
+
+def _wait_until(check, timeout=10.0) -> None:
+    """Wait for check() to be true."""
+    deadline = time.time() + timeout
+    while not check():
+        assert time.time() < deadline, "timed out"
+        time.sleep(0.01)
+
+
+def test_progress_and_cancel(monkeypatch, tmp_path) -> None:
+    """Progress shows the step and the Spark job; cancel stops it and the next run."""
+    monkeypatch.setenv("GNOMAD_TOOLBOX_CACHE_DIR", str(tmp_path))
+    spark = _FakeSpark()
+    monkeypatch.setattr(runner, "spark_context", lambda: spark)
+    monkeypatch.setattr(runner, "init_hail", lambda: None)
+    monkeypatch.setattr(runner, "CANCEL_EVERY_S", 0.01)
+
+    def slow_collect(value, limit, label=""):
+        runner._step(label, "counting the rows")
+        if spark.stopped.wait(10):
+            raise RuntimeError("Job cancelled because SparkContext was shut down")
+        return value
+
+    monkeypatch.setattr(runner, "collect", slow_collect)
+    outs = {}
+
+    def run(name, code):
+        outs[name] = run_code(code, use_cache=False)
+
+    first = threading.Thread(target=run, args=("first", "result = 1"))
+    first.start()
+    _wait_until(lambda: progress()["running"])
+    now = progress()
+    assert now["step"] == "Counting the rows" and not now["stopping"]
+    job = dict(now["job"] or {})
+    assert job == {
+        "stages": 1,
+        "tasks": 100,
+        "done": 40,
+        "running": 8,
+        "elapsed_s": job.get("elapsed_s"),
+        "eta_s": None,
+    }
+    spark.done = 60
+    time.sleep(0.05)
+    assert (progress()["job"] or {}).get("eta_s") is not None
+    second = threading.Thread(target=run, args=("second", "result = 2"))
+    second.start()
+    _wait_until(lambda: progress()["waiting"] == 1)
+    assert cancel() == {"cancelled": True}
+    first.join(10)
+    second.join(10)
+    for name in ("first", "second"):
+        assert outs[name]["cancelled"] and outs[name]["error"] == CANCELLED, name
+    assert "runtime_s" in outs["first"] and "runtime_s" not in outs["second"]
+    _wait_until(lambda: not runner._RUNS.watching)
+    assert progress() == IDLE
+    spark.stopped.clear()
+    monkeypatch.setattr(runner, "collect", lambda value, limit, label="": value)
+    assert run_code("result = 3", use_cache=False)["result"] == 3
 
 
 def test_toolbox_calls_in_source_order() -> None:

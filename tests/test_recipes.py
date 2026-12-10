@@ -91,6 +91,24 @@ RECIPES = {
     "gene_grouped": lambda: gene_variants(
         "PCSK9", plof=True, group_by="vep.most_severe_consequence"
     ),
+    "gene_grouped_multi": lambda: gene_variants(
+        "PCSK9",
+        plof=True,
+        lof_hc=True,
+        max_af=0.001,
+        group_by=["vep.most_severe_consequence", "filters"],
+        aggregates=["sum:freq[adj].AF", "mean:in_silico_predictors.cadd.phred"],
+    ),
+    "gene_totals": lambda: gene_variants(
+        "PCSK9",
+        plof=True,
+        aggregates=[
+            "sum:freq[adj].AF",
+            "counts:vep.most_severe_consequence",
+            "fraction_true:region_flags.lcr",
+            "median:freq[adj].AC",
+        ],
+    ),
     "constraint": lambda: gene_constraint("PCSK9"),
     "constraint_columns": lambda: gene_constraint(
         "PCSK9", columns=["lof.oe_ci.upper", "mis.z_score", "lof.gen_anc_obs.global"]
@@ -101,6 +119,11 @@ RECIPES = {
     ),
     "region_grouped": lambda: region_variants(
         "1-55039447-55064852", pass_only=False, data_type="genomes", group_by="filters"
+    ),
+    "region_totals": lambda: region_variants(
+        "1-55039447-55064852",
+        data_type="genomes",
+        aggregates=["stdev:freq[adj].AF", "count_true:region_flags.lcr"],
     ),
     "constraint_plofs": lambda: constraint_plofs("PCSK9"),
     "age": lambda: age_distribution("1-55051215-G-GA"),
@@ -146,6 +169,12 @@ RECIPES = {
     "gene_list_grouped": lambda: gene_list_variants(
         ["PCSK9", "LDLR", "APOB"], plof=True, group_by="gene_symbols"
     ),
+    "gene_list_grouped_multi": lambda: gene_list_variants(
+        ["PCSK9", "LDLR"],
+        plof=True,
+        group_by=["gene_symbols", "vep.most_severe_consequence"],
+        aggregates=["max:freq[adj].AF"],
+    ),
     "gene_list_columns": lambda: gene_list_variants(
         ["PCSK9", "LDLR"],
         missense=True,
@@ -159,6 +188,10 @@ RECIPES = {
         pass_only=False,
         data_type="genomes",
         group_by="regions",
+    ),
+    "region_list_totals": lambda: region_list_variants(
+        ["1-55039447-55064852", "19-11089462-11133820"],
+        aggregates=["sum:freq[adj].AC"],
     ),
     "constraint_list": lambda: gene_list_constraint(["PCSK9", "LDLR", "APOB"]),
     "constraint_list_long": lambda: gene_list_constraint(
@@ -451,9 +484,23 @@ def test_gene_constraint_field_paths(monkeypatch) -> None:
     [
         ("gene_columns", ["AC", "AN", "AF", "homozygote_count", "AC_nfe"]),
         ("gene_grouped", ["most_severe_consequence", "n_variants"]),
+        (
+            "gene_grouped_multi",
+            [
+                "most_severe_consequence",
+                "filters",
+                "n_variants",
+                "sum_AF",
+                "mean_cadd_phred",
+            ],
+        ),
         ("region_grouped", ["filters", "n_variants"]),
         ("gene_list_grouped", ["gene", "n_variants"]),
         ("region_list_grouped", ["region", "n_variants"]),
+        (
+            "gene_list_grouped_multi",
+            ["gene", "most_severe_consequence", "n_variants", "max_AF"],
+        ),
         ("gene_list_columns", ["gene_symbols", "AF", "cadd_phred"]),
         ("region_list", ["regions", "AC", "most_severe_consequence"]),
     ],
@@ -463,6 +510,70 @@ def test_chosen_columns_and_groups_build(stand_in_toolbox, name, fields) -> None
     recipe = RECIPES[name]()
     result = run_on_stand_in(recipe.code, recipe.query["data_type"])["result"]
     assert set(fields) <= set(result.row)
+
+
+@pytest.mark.parametrize(
+    "name,fields",
+    [
+        (
+            "gene_totals",
+            [
+                "n_variants",
+                "sum_AF",
+                "counts_most_severe_consequence",
+                "fraction_true_region_flags_lcr",
+                "median_AC",
+            ],
+        ),
+        ("region_totals", ["n_variants", "stdev_AF", "count_true_region_flags_lcr"]),
+        ("region_list_totals", ["n_variants", "sum_AC"]),
+    ],
+)
+def test_totals_build(stand_in_toolbox, monkeypatch, name, fields) -> None:
+    """Aggregations over all the variants build on the real schema."""
+    aggregate = hl.Table.aggregate
+    # A stand-in table has no rows to read: build the expression, do not run it.
+    monkeypatch.setattr(
+        hl.Table, "aggregate", lambda self, expr: aggregate(self, expr, _localize=False)
+    )
+    recipe = RECIPES[name]()
+    result = run_on_stand_in(recipe.code, recipe.query["data_type"])["result"]
+    assert list(result.dtype) == fields
+
+
+def test_aggregate_text() -> None:
+    """Steps and caveats name each aggregation and what it does with missing values."""
+    totals = RECIPES["gene_totals"]()
+    assert totals.query["group_by"] is None
+    assert totals.query["aggregates"][1] == "counts:vep.most_severe_consequence"
+    assert "result = ht.aggregate(totals)" in totals.code
+    assert totals.steps[-1].startswith(
+        "ht.aggregate computes, over all the variants, one row with their number "
+        "(n_variants) and sum_AF (sum of freq[adj].AF), counts_most_severe_consequence "
+    )
+    assert (
+        "sum and median skip missing values: a variant with no value in the column is "
+        "left out, not counted as 0." in totals.caveats
+    )
+    assert "median is approximate (hl.agg.approx_median)." in totals.caveats
+    assert "fraction_true counts a missing value as false." in totals.caveats
+    assert any(c.startswith("A sum of AF is a cumulative") for c in totals.caveats)
+    grouped = RECIPES["gene_grouped_multi"]()
+    assert grouped.steps[-1] == (
+        "group_by groups the variants by vep.most_severe_consequence "
+        "(most_severe_consequence) and filters, aggregate counts the variants in each "
+        "group (n_variants) and computes sum_AF (sum of freq[adj].AF) and "
+        "mean_cadd_phred (mean of in_silico_predictors.cadd.phred), and order_by puts "
+        "the largest group first; n_rows is the number of groups."
+    )
+    assert "filters [] (empty) is PASS." in grouped.caveats
+    region = RECIPES["region_totals"]()
+    assert "stdev skips missing values" in region.caveats[-2]
+    assert region.caveats[-1] == "count_true counts a missing value as false."
+    listed = RECIPES["gene_list_grouped_multi"]()
+    assert listed.code.index("ht.explode(ht.gene_symbols") < listed.code.index(
+        "grouped = ht.group_by("
+    )
 
 
 def test_default_columns_render_the_default_code() -> None:
@@ -489,7 +600,8 @@ def test_columns_and_group_by_text() -> None:
     grouped = RECIPES["region_grouped"]()
     assert "grouped = ht.group_by(filters=ht.filters)" in grouped.code
     assert "filters [] (empty) is PASS." in grouped.caveats
-    assert grouped.query["group_by"] == "filters"
+    assert grouped.query["group_by"] == ["filters"]
+    assert grouped.query["aggregates"] is None
     assert any(s.startswith("group_by groups the variants") for s in grouped.steps)
 
 
@@ -501,6 +613,12 @@ def test_columns_and_group_by_text() -> None:
         ({"columns": ["nope"]}, "not a column of the exomes table"),
         ({"columns": []}, "at least one"),
         ({"columns": ["lof.pLI"]}, "not a column"),
+        ({"columns": ["filters"], "aggregates": ["sum:freq[adj].AF"]}, "not both"),
+        ({"aggregates": ["sum:filters"]}, "cannot be aggregated"),
+        ({"aggregates": ["sum:region_flags.lcr"]}, "sum does not apply"),
+        ({"aggregates": ["total:freq[adj].AF"]}, "is not an aggregation"),
+        ({"group_by": ["filters", "nope"]}, "'nope' cannot group"),
+        ({"group_by": ["gene_symbols"]}, "cannot group"),
     ],
 )
 def test_columns_and_group_by_rejects(kwargs, error) -> None:
@@ -703,6 +821,76 @@ def test_grouped_summary() -> None:
     assert summarize(by_filters, _table())["text"].startswith("No variants in")
 
 
+def test_grouped_summary_with_aggregations() -> None:
+    """Several group columns are joined with "/"; the first aggregation is quoted."""
+    recipe = RECIPES["gene_grouped_multi"]()
+    frameshift = {
+        "most_severe_consequence": "frameshift_variant",
+        "filters": [],
+        "n_variants": 67,
+        "sum_AF": 0.00022071,
+        "mean_cadd_phred": 26.29,
+    }
+    stop = {
+        "most_severe_consequence": "stop_gained",
+        "filters": ["AC0"],
+        "n_variants": 31,
+        "sum_AF": 0.0001619,
+        "mean_cadd_phred": 39.84,
+    }
+    s = summarize(recipe, _table(frameshift, stop))
+    assert s["text"] == (
+        "98 variants in PCSK9 (exomes v4.1.1): pLoF; LOFTEE HC; PASS; adj AF ≤ 0.001. "
+        "By vep.most_severe_consequence and filters: 2 groups, the largest "
+        "frameshift_variant / PASS (67 variants; sum_AF = 0.0002207)."
+    )
+    assert s["detail"] == "2 groups by vep.most_severe_consequence and filters"
+    s = summarize(recipe, _table(frameshift))
+    assert s["text"].endswith(
+        "1 group, frameshift_variant / PASS (67 variants; sum_AF = 0.0002207)."
+    )
+    assert s["detail"] == "1 group by vep.most_severe_consequence and filters"
+
+
+def test_totals_summary() -> None:
+    """The first number aggregated is the headline; counters show their top values."""
+    recipe = RECIPES["gene_totals"]()
+    s = summarize(
+        recipe,
+        {
+            "n_variants": 127,
+            "sum_AF": 0.0007126,
+            "counts_most_severe_consequence": {
+                "frameshift_variant": 67,
+                "stop_gained": 31,
+                "splice_donor_variant": 17,
+                "splice_acceptor_variant": 12,
+            },
+            "fraction_true_region_flags_lcr": 0.0,
+            "median_AC": None,
+        },
+    )
+    assert s["text"] == (
+        "127 variants in PCSK9 (exomes v4.1.1): pLoF; PASS. sum_AF = 0.0007126; "
+        "counts_most_severe_consequence = frameshift_variant 67, stop_gained 31, "
+        "splice_donor_variant 17, ...; fraction_true_region_flags_lcr = 0; "
+        "median_AC = missing."
+    )
+    assert (s["label"], s["value"], s["detail"]) == (
+        "sum_AF",
+        "0.0007126",
+        "over 127 variants",
+    )
+    counts = gene_variants(
+        "PCSK9", aggregates=["counts:vep.most_severe_consequence"]
+    )
+    s = summarize(
+        counts, {"n_variants": 0, "counts_most_severe_consequence": {}}
+    )
+    assert s["text"].endswith("counts_most_severe_consequence = none.")
+    assert (s["label"], s["value"], s["detail"]) == ("Variants", "0", "")
+
+
 def test_constraint_summary_without_loeuf() -> None:
     """Chosen constraint columns without LOEUF name the transcript instead."""
     row = {"gene": "PCSK9", "transcript": "ENST00000302118", "mane_select": True,
@@ -869,8 +1057,12 @@ def test_list_recipe_text() -> None:
     assert "gene_symbols=ht.gene_symbols," in genes.code
     assert "3 listed genes" in genes.filters_applied[0]
     grouped = RECIPES["region_list_grouped"]()
-    assert 'by_region = ht.explode(ht.regions, name="region")' in grouped.code
-    assert grouped.steps[-1].startswith("explode gives each variant one row")
+    assert 'ht = ht.explode(ht.regions, name="region")' in grouped.code
+    assert "grouped = ht.group_by(region=ht.region)" in grouped.code
+    assert grouped.steps[-2].startswith("explode gives each variant one row")
+    assert grouped.steps[-1].startswith(
+        "group_by groups the variants by listed region (region),"
+    )
     variants = RECIPES["variant_list_long"]()
     assert variants.code.count("ht = get_variants(variants, ") == 1
     assert "12 listed" in variants.filters_applied[0]
@@ -995,7 +1187,10 @@ def test_list_grouped_summaries() -> None:
         "3 listed genes (exomes v4.1.1): pLoF; PASS. 2 of 3 listed genes have "
         "variants; the most, APOB, has 334. No variants for PCSK9."
     )
-    assert (s["value"], s["detail"]) == ("543", "2 groups by gene")
+    assert (s["value"], s["detail"]) == (
+        "543",
+        "2 groups by gene; a variant in two listed genes counts for each",
+    )
     assert s["missing"]["items"] == ["PCSK9"]
     regions = region_list_variants(["1-100-200", "1-300-400"], group_by="regions")
     s = summarize(regions, _table({"region": "chr1:100-200", "n_variants": 4}))

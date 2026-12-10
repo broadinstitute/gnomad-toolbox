@@ -12,21 +12,31 @@ import pytest
 
 from evals.hail_grade import build_row, evaluate, release_globals, release_table
 from gnomad_toolbox.assistant.columns import (
+    AGGREGATIONS,
     DEFAULT_COLUMNS,
+    MAX_AGGREGATES,
     MAX_COLUMNS,
+    MAX_GROUP_BY,
     TABLES,
+    _arg_names,
     _by_id,
+    aggregate_words,
+    aggregations_for,
     call_lines,
+    check_aggregates,
     check_columns,
     check_group_by,
     column_words,
     describe_columns,
     group_lines,
+    group_names,
     hail_path,
     parse_type,
     select_lines,
     table_columns,
     table_schemas,
+    table_values,
+    totals_lines,
     type_name,
 )
 from gnomad_toolbox.assistant.recipes import release_version
@@ -132,9 +142,10 @@ def test_describe_columns(table) -> None:
         assert check_columns(table, out["defaults"]) == out["defaults"]
     assert len(out["columns"]) == len(table_columns(table))
     assert {c["category"] for c in out["columns"]} == set(out["categories"])
-    assert {"id", "names", "type", "category", "description", "groupable"} == set(
-        out["columns"][0]
-    )
+    assert {
+        "id", "names", "type", "category", "description", "groupable", "aggregate"
+    } == set(out["columns"][0])
+    assert set(out["aggregations"]) == set(AGGREGATIONS)
     if table in ("exomes", "genomes"):
         assert out["categories"][0] == "Frequencies (freq)"
 
@@ -187,7 +198,12 @@ def test_call_lines_wraps_like_black() -> None:
     short = call_lines("result = ht.select", ["a=ht.a", "b=ht.b"])
     assert short == ["result = ht.select(a=ht.a, b=ht.b)"]
     args = [f"field_{i}=ht.info.field_{i}" for i in range(6)]
-    for lines in (call_lines("result = ht.select", args), short):
+    split = call_lines(
+        "counts = grouped.aggregate",
+        ["n=hl.agg.count()", f"x=hl.agg.stats(ht.{'y' * 80}).stdev"],
+    )
+    assert split[2:5] == ["    x=hl.agg.stats(", f"        ht.{'y' * 80}", "    ).stdev,"]
+    for lines in (call_lines("result = ht.select", args), short, split):
         code = "\n".join(lines) + "\n"
         assert black.format_str(code, mode=black.Mode()) == code
     one = call_lines("grouped = ht.group_by", ["x" * 90])
@@ -225,12 +241,13 @@ def test_every_groupable_column_builds(table) -> None:
     for c in table_columns(table):
         if not c.groupable:
             continue
-        lines, name = group_lines(table, c.id)
+        lines, names = group_lines(table, [c.id])
         code = "\n".join(lines) + "\n"
         assert black.format_str(code, mode=black.Mode()) == code
         namespace = {"ht": ht, "hl": hl}
         exec(code, namespace)  # noqa: S102
-        assert list(namespace["result"].row) == [name, "n_variants"]
+        assert list(namespace["result"].row) == names
+        assert names == [c.names[0], "n_variants"]
 
 
 @pytest.mark.parametrize(
@@ -301,3 +318,186 @@ def test_column_words() -> None:
         "lof of each vep.transcript_consequences); cadd_phred "
         "(in_silico_predictors.cadd.phred)"
     )
+
+
+def test_aggregations_for() -> None:
+    """Numbers take the number stats, true/false the counts, and text the counter."""
+    numeric = ["sum", "mean", "median", "min", "max", "stdev"]
+    for t in ("int32", "int64", "float32", "float64"):
+        assert aggregations_for(t) == numeric
+    assert aggregations_for("bool") == ["count_true", "fraction_true"]
+    assert aggregations_for("str") == ["counts"]
+    assert aggregations_for("array<str>") == []
+
+
+def test_table_values() -> None:
+    """Values are numbers, true/false, groupable text, and indexed entry fields."""
+    assert table_values("constraint") == {}
+    exomes = table_values("exomes")
+    assert exomes["freq[adj].AF"].expr == "adj.AF"
+    assert exomes["freq[adj].AF"].type == "float64"
+    assert exomes["region_flags.lcr"].type == "bool"
+    assert exomes["in_silico_predictors.cadd.phred"].type == "float32"
+    assert "vep.transcript_consequences.lof" not in exomes
+    assert "freq[adj]" not in exomes and "filters" not in exomes
+    for v in exomes.values():
+        assert aggregations_for(v.type)
+        assert v.type != "str" or v.column.groupable
+    joint = table_values("joint")
+    assert joint["exomes.freq[adj].AF"].expr == "exomes_adj.AF"
+    assert "joint.freq[adj].AC" in joint
+
+
+def test_check_group_by_takes_several_columns() -> None:
+    """Several columns, stripped and without repeats; extra IDs are allowed by name."""
+    assert check_group_by(
+        "exomes", ["vep.most_severe_consequence", " filters", "filters"]
+    ) == ["vep.most_severe_consequence", "filters"]
+    assert check_group_by("exomes", "filters") == ["filters"]
+    extra = {"gene_symbols": "counts per listed gene"}
+    assert check_group_by("exomes", ["gene_symbols", "filters"], extra) == [
+        "gene_symbols",
+        "filters",
+    ]
+    with pytest.raises(ValueError, match=r"or gene_symbols \(counts per listed"):
+        check_group_by("exomes", ["regions"], extra)
+
+
+@pytest.mark.parametrize(
+    "ids,error",
+    [
+        ([], "at least one"),
+        ([1], "list of column IDs"),
+        (
+            [c.id for c in table_columns("exomes") if c.groupable][: MAX_GROUP_BY + 1],
+            f"at most {MAX_GROUP_BY}",
+        ),
+    ],
+)
+def test_check_group_by_rejects_lists(ids, error) -> None:
+    """Empty, non-text, and over-long lists are refused."""
+    with pytest.raises(ValueError, match=error):
+        check_group_by("exomes", ids)
+
+
+def test_check_aggregates() -> None:
+    """Aggregations are normalized, deduplicated, and kept in order."""
+    assert check_aggregates(
+        "exomes",
+        [" sum : freq[adj].AF", "count_true:region_flags.lcr", "sum:freq[adj].AF"],
+    ) == ["sum:freq[adj].AF", "count_true:region_flags.lcr"]
+    assert check_aggregates("genomes", "counts:vep.variant_class") == [
+        "counts:vep.variant_class"
+    ]
+    assert check_aggregates("joint", ["max:joint.freq[adj].AF"]) == [
+        "max:joint.freq[adj].AF"
+    ]
+
+
+@pytest.mark.parametrize(
+    "table,specs,error",
+    [
+        ("exomes", ["sum"], "'sum' is not an aggregation"),
+        ("exomes", ["total:freq[adj].AF"], "is not an aggregation; write NAME:COLUMN"),
+        ("exomes", ["sum:nope"], "'nope' cannot be aggregated in the exomes table"),
+        ("exomes", ["sum:freq[adj]"], "cannot be aggregated"),
+        ("exomes", ["counts:vep.transcript_consequences.lof"], "cannot be aggregated"),
+        (
+            "exomes",
+            ["sum:region_flags.lcr"],
+            r"sum does not apply to region_flags.lcr \(bool\); choose count_true, "
+            "fraction_true",
+        ),
+        ("exomes", ["mean:vep.variant_class"], "choose counts"),
+        ("constraint", ["sum:lof.oe"], "cannot be aggregated in the constraint"),
+        ("exomes", [], "at least one"),
+        ("exomes", [1], "list of NAME:COLUMN strings"),
+        (
+            "exomes",
+            [f"sum:{v}" for v in list(table_values("exomes"))[: MAX_AGGREGATES + 1]],
+            f"at most {MAX_AGGREGATES}",
+        ),
+    ],
+)
+def test_check_aggregates_rejects(table, specs, error) -> None:
+    """Unknown names and values, and names that do not fit the value, are refused."""
+    with pytest.raises(ValueError, match=error):
+        check_aggregates(table, specs)
+
+
+def _aggregate_chunks(table):
+    """Each value with its first aggregation, then one value of each type with all."""
+    values = table_values(table)
+    specs = [f"{aggregations_for(v.type)[0]}:{i}" for i, v in values.items()]
+    first = {}
+    for i, v in values.items():
+        first.setdefault(v.type, i)
+    for type_, i in first.items():
+        specs += [f"{a}:{i}" for a in aggregations_for(type_)[1:]]
+    return _chunks(specs, MAX_AGGREGATES)
+
+
+@pytest.mark.parametrize("table", ["exomes", "genomes", "joint"])
+def test_every_value_aggregates_and_builds(table, monkeypatch) -> None:
+    """Every value's aggregations are black-formatted and build, grouped or not."""
+    ht = release_table(table)
+    key = next(c.id for c in table_columns(table) if c.groupable)
+    aggregate = hl.Table.aggregate
+    # A stand-in table has no rows to read: build the expression, do not run it.
+    monkeypatch.setattr(
+        hl.Table, "aggregate", lambda self, expr: aggregate(self, expr, _localize=False)
+    )
+    for chunk in _aggregate_chunks(table):
+        assert check_aggregates(table, chunk) == chunk
+        grouped, names = group_lines(table, [key], chunk)
+        totals, total_names = totals_lines(table, chunk)
+        assert names == [*group_names(table, [key]), *total_names]
+        for lines in (grouped, totals):
+            code = "\n".join(lines) + "\n"
+            assert black.format_str(code, mode=black.Mode()) == code
+        namespace = {"ht": ht, "hl": hl}
+        exec("\n".join(grouped), namespace)  # noqa: S102
+        assert list(namespace["result"].row) == names
+        exec("\n".join(totals), namespace)  # noqa: S102
+        assert list(namespace["result"].dtype) == total_names
+
+
+def test_group_and_totals_lines() -> None:
+    """Indexed entries are read once; listed columns are exploded first."""
+    lines, names = group_lines(
+        "exomes",
+        ["gene_symbols", "vep.most_severe_consequence"],
+        ["sum:freq[adj].AF", "max:freq[adj].AC", "count_true:region_flags.lcr"],
+        explode=("gene_symbols", "gene"),
+    )
+    assert lines[:2] == [
+        'ht = ht.explode(ht.gene_symbols, name="gene")',
+        'adj = ht.freq[ht.freq_index_dict["adj"]]',
+    ]
+    assert "    gene=ht.gene, most_severe_consequence=ht.vep.most_severe_consequence" in (
+        lines
+    )
+    assert names == [
+        "gene",
+        "most_severe_consequence",
+        "n_variants",
+        "sum_AF",
+        "max_AC",
+        "count_true_region_flags_lcr",
+    ]
+    lines, names = totals_lines("exomes", ["mean:in_silico_predictors.cadd.phred"])
+    assert lines == [
+        "totals = hl.struct(",
+        "    n_variants=hl.agg.count(),",
+        "    mean_cadd_phred=hl.agg.mean(ht.in_silico_predictors.cadd.phred),",
+        ")",
+        "result = ht.aggregate(totals)",
+    ]
+    assert names == ["n_variants", "mean_cadd_phred"]
+    assert aggregate_words("exomes", ["fraction_true:region_flags.lcr"]) == [
+        "fraction_true_region_flags_lcr (fraction of variants where "
+        "region_flags.lcr is true)"
+    ]
+    assert group_names("exomes", ["filters", "regions"]) == ["filters", "regions"]
+    with pytest.raises(ValueError, match="both be named 'a'"):
+        _arg_names(["a=ht.a", "b=ht.b", "a=ht.c"])

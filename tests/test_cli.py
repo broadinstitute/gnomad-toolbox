@@ -46,7 +46,8 @@ def test_columns_and_group_by(no_hail) -> None:
     """`columns` lists a table's columns; --column and --group-by reach the code."""
     out = invoke("columns", "exomes", "cadd")
     assert out.exit_code == 0, out.output
-    assert "  in_silico_predictors.cadd.phred  (float32)" in out.output
+    assert "  in_silico_predictors.cadd.phred  (float32, --aggregate)" in out.output
+    assert "--aggregate NAME:COLUMN, with NAME sum, mean" in out.output
     assert "  vep.most_severe_consequence  (" not in out.output
     out = invoke("columns", "constraint", "--json")
     assert json.loads(out.output)["defaults"][0] == "lof.oe_ci.upper"
@@ -67,6 +68,36 @@ def test_columns_and_group_by(no_hail) -> None:
     assert "result = ht.select(mis_z=ht.mis.z_score)" in out.output
     out = invoke("gene", "PCSK9", "--group-by", "freq[adj]")
     assert out.exit_code == 2 and "cannot group" in out.output
+
+
+def test_group_by_several_and_aggregate(no_hail) -> None:
+    """--group-by repeats; --aggregate adds aggregations, grouped or over all."""
+    out = invoke(
+        "gene", "PCSK9", "--group-by", "vep.most_severe_consequence",
+        "--group-by", "filters", "--aggregate", "sum:freq[adj].AF",
+        "--aggregate", "mean:in_silico_predictors.cadd.phred", "--code-only",
+    )
+    assert out.exit_code == 0, out.output
+    assert (
+        "    most_severe_consequence=ht.vep.most_severe_consequence, filters=ht.filters"
+        in out.output
+    )
+    assert "    sum_AF=hl.agg.sum(adj.AF)," in out.output
+    assert "    mean_cadd_phred=hl.agg.mean(ht.in_silico_predictors.cadd.phred)," in (
+        out.output
+    )
+    out = invoke(
+        "region", "1-55039447-55064852", "--aggregate", "count_true:region_flags.lcr",
+        "--code-only",
+    )
+    assert out.exit_code == 0, out.output
+    assert "result = ht.aggregate(totals)" in out.output
+    out = invoke("gene", "PCSK9", "--aggregate", "sum:filters")
+    assert out.exit_code == 2 and "cannot be aggregated" in out.output
+    out = invoke(
+        "gene", "PCSK9", "--column", "filters", "--aggregate", "sum:freq[adj].AF"
+    )
+    assert out.exit_code == 2 and "not both" in out.output
 
 
 def test_bad_input_is_a_usage_error(no_hail) -> None:
@@ -174,7 +205,8 @@ def test_lists_from_arguments_and_files(no_hail, tmp_path) -> None:
     )
     assert out.exit_code == 0, out.output
     assert 'genes = ["APOB", "PCSK9", "LDLR"]' in out.output
-    assert 'by_gene = ht.explode(ht.gene_symbols, name="gene")' in out.output
+    assert 'ht = ht.explode(ht.gene_symbols, name="gene")' in out.output
+    assert "grouped = ht.group_by(gene=ht.gene)" in out.output
     out = invoke("constraint", "PCSK9", "LDLR", "--code-only")
     assert 'ht = get_gene_constraint(genes, version="4.1.1")' in out.output
     out = CliRunner().invoke(

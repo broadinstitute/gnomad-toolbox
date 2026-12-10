@@ -125,6 +125,31 @@ def test_columns_and_group_by() -> None:
         "PCSK9", group_by="vep.most_severe_consequence", code_only=True
     )
     assert "counts = grouped.aggregate(n_variants=hl.agg.count())" in out["code"]
+    out = mcp_server.gene_variants(
+        "PCSK9",
+        group_by=["vep.most_severe_consequence", "filters"],
+        aggregates=["sum:freq[adj].AF", "count_true:region_flags.lcr"],
+        code_only=True,
+    )
+    assert "filters=ht.filters" in out["code"]
+    assert "    sum_AF=hl.agg.sum(adj.AF)," in out["code"]
+    assert out["query"]["aggregates"] == [
+        "sum:freq[adj].AF",
+        "count_true:region_flags.lcr",
+    ]
+    out = mcp_server.gene_variants(
+        ["PCSK9", "LDLR"], aggregates=["max:freq[adj].AF"], code_only=True
+    )
+    assert "result = ht.aggregate(totals)" in out["code"]
+    with pytest.raises(ToolError, match="sum does not apply"):
+        mcp_server.gene_variants(
+            "PCSK9", aggregates=["sum:region_flags.lcr"], code_only=True
+        )
+    columns = mcp_server.list_table_columns("exomes", search="lcr")
+    assert columns["columns"][0]["aggregate"][0]["aggregations"] == [
+        "count_true",
+        "fraction_true",
+    ]
     out = mcp_server.gene_constraint("PCSK9", columns=["mis.z_score"], code_only=True)
     assert "result = ht.select(mis_z=ht.mis.z_score)" in out["code"]
     with pytest.raises(ToolError, match="cannot group"):
@@ -179,7 +204,8 @@ def test_tools_take_lists() -> None:
         ["PCSK9", "LDLR"], categories=["plof"], group_by="gene_symbols", code_only=True
     )
     assert "ht = filter_by_gene_symbols(genes, " in out["code"]
-    assert 'by_gene = ht.explode(ht.gene_symbols, name="gene")' in out["code"]
+    assert 'ht = ht.explode(ht.gene_symbols, name="gene")' in out["code"]
+    assert "grouped = ht.group_by(gene=ht.gene)" in out["code"]
     out = mcp_server.gene_constraint(["PCSK9", "LDLR"], code_only=True)
     assert 'ht = get_gene_constraint(genes, version="4.1.1")' in out["code"]
     with pytest.raises(ToolError, match="1 of 2 entries are not valid"):

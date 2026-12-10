@@ -5,6 +5,9 @@ Skipped by default. Run with ``pytest -m live`` and JAVA_HOME pointing at Java 1
 the GCS connector must be installed with UNAUTHENTICATED access (see README).
 """
 
+import threading
+import time
+
 import hail as hl
 import pytest
 
@@ -26,6 +29,7 @@ from gnomad_toolbox.assistant.recipes import (
     region_variants,
     variant_pext,
 )
+from gnomad_toolbox.assistant.runner import CANCELLED, cancel, progress, run_code
 from gnomad_toolbox.assistant.session import init_hail
 from gnomad_toolbox.filtering.constraint import (
     annotate_an_percent,
@@ -162,6 +166,64 @@ def test_coverage_allele_number_and_bins_live() -> None:
         "doubletons - 0.01%": 1322,
         "singletons": 2819,
     }
+
+
+def test_group_by_several_columns_and_aggregate_live() -> None:
+    """Groups by two columns with aggregations, and totals over all the variants."""
+    recipe = gene_variants(
+        "PCSK9",
+        plof=True,
+        lof_hc=True,
+        max_af=0.001,
+        group_by=["vep.most_severe_consequence", "filters"],
+        aggregates=["sum:freq[adj].AF", "mean:in_silico_predictors.cadd.phred"],
+    )
+    out = answer(recipe, use_cache=False)
+    assert out["ok"], out.get("error")
+    rows = out["answer"]["rows"]
+    assert sum(r["n_variants"] for r in rows) == 127
+    assert all(r["filters"] == [] for r in rows)
+    top = rows[0]
+    assert (top["most_severe_consequence"], top["n_variants"]) == (
+        "frameshift_variant",
+        67,
+    )
+    totals = gene_variants(
+        "PCSK9",
+        plof=True,
+        lof_hc=True,
+        max_af=0.001,
+        aggregates=["sum:freq[adj].AF", "counts:vep.most_severe_consequence"],
+    )
+    out = answer(totals, use_cache=False)
+    assert out["ok"], out.get("error")
+    result = out["answer"]
+    assert result["n_variants"] == 127
+    assert result["sum_AF"] == pytest.approx(sum(r["sum_AF"] for r in rows))
+    assert sum(result["counts_most_severe_consequence"].values()) == 127
+
+
+def test_cancel_stops_a_spark_job_live() -> None:
+    """Cancel stops a long local Spark job within seconds."""
+    init_hail()
+    code = (
+        "ht = hl.utils.range_table(2_000_000_000, n_partitions=400)\n"
+        "result = ht.aggregate(hl.agg.stats(ht.idx * hl.rand_unif(0, 1)))"
+    )
+    outs = {}
+    run = threading.Thread(target=lambda: outs.update(run_code(code, use_cache=False)))
+    run.start()
+    deadline = time.time() + 60
+    while not (progress()["job"] or {}).get("tasks"):
+        assert time.time() < deadline and run.is_alive(), outs
+        time.sleep(0.1)
+    assert progress()["step"] == "Running the code"
+    stopped_at = time.time()
+    assert cancel() == {"cancelled": True}
+    run.join(60)
+    assert outs["cancelled"] and outs["error"] == CANCELLED
+    assert time.time() - stopped_at < 15
+    assert not progress()["running"]
 
 
 def test_list_recipes_live() -> None:

@@ -371,6 +371,10 @@ gnomad-toolbox columns exomes cadd                    # find column IDs to show
 gnomad-toolbox gene PCSK9 --missense --column 'freq[nfe_adj]' \
     --column in_silico_predictors.cadd.phred           # choose the columns
 gnomad-toolbox gene PCSK9 --plof --group-by vep.most_severe_consequence
+gnomad-toolbox gene PCSK9 --plof --group-by vep.most_severe_consequence \
+    --group-by filters --aggregate 'sum:freq[adj].AF'  # several groups, and a sum
+gnomad-toolbox gene PCSK9 --plof --lof-hc --max-af 0.001 \
+    --aggregate 'sum:freq[adj].AF'                     # one row over all the variants
 gnomad-toolbox constraint PCSK9 --code-only           # print the code, no Java needed
 gnomad-toolbox region 1-55039447-55064852 --plof      # both ends included
 gnomad-toolbox variant 1-55051215-G-GA X-31241164-C-T # several at once
@@ -391,9 +395,23 @@ joint, or constraint table, read from its schema: frequencies per genetic ancest
 group (`freq[afr_adj]`), FAF, grpmax, filters, VEP and per-transcript fields, in silico
 scores, region flags, site metrics, and constraint metrics. `--column` (repeatable)
 shows those instead, and `--group-by` counts the variants per value of a string or
-true/false column (for example `filters` or `vep.most_severe_consequence`). The code
-stays explicit: the chosen columns become an `ht.select(...)`, and grouping becomes
-`group_by(...).aggregate(n_variants=hl.agg.count())`.
+true/false column (for example `filters` or `vep.most_severe_consequence`); repeat it
+(up to 5) to count per combination of values. `--aggregate NAME:COLUMN` (repeatable,
+up to 20) adds a value per group, or, without `--group-by`, one row over all the
+variants:
+
+| NAME | Column type | Hail |
+|------|-------------|------|
+| `sum`, `mean`, `median`, `min`, `max`, `stdev` | number | `hl.agg.sum`, `mean`, `approx_median`, `min`, `max`, `stats(...).stdev` |
+| `count_true`, `fraction_true` | true/false | `hl.agg.count_where`, `hl.agg.fraction` |
+| `counts` | text | `hl.agg.counter` |
+
+For a frequency entry, name a field: `sum:freq[adj].AF` or `max:freq[nfe_adj].AC`.
+`gnomad-toolbox columns TABLE` marks the columns `--aggregate` takes. The code stays
+explicit: the chosen columns become an `ht.select(...)`, grouping becomes
+`group_by(...).aggregate(n_variants=hl.agg.count(), ...)`, and totals become
+`ht.aggregate(hl.struct(...))`. The caveats say how each aggregation treats missing
+values, and that a sum of AF is a cumulative allele frequency, not a carrier rate.
 
 Several variants, genes, or regions, or `--file` (`-` for stdin), answer for the whole
 list in one run with the toolbox's list functions: `get_variants`,
@@ -450,15 +468,23 @@ docker/open-ui.sh          # image: starts it in Podman and opens the page
   `CONTAINER_TOOL=docker PORT=9000 docker/open-ui.sh`.
 - Variants in a gene or region, and gene metrics, have a "Columns and grouping"
   section: search the table's columns by name or description, tick the ones to show,
-  or pick a column to count the variants by. The chosen columns go into the code.
+  or pick up to 5 columns to count the variants by and up to 20 aggregations (sum,
+  mean, approximate median, min, max, standard deviation, count or fraction true,
+  count of each value) to compute per group, or over all the variants when nothing
+  is grouped. The aggregation's column list holds only the values it applies to.
+  The chosen columns go into the code.
 - The list questions take pasted entries or an uploaded file (text, TSV, CSV, VCF,
   or BED; read as for `--file`), count the entries against the limit as you type, and
   name the ones the answer did not find. "Download .tsv" saves the rows shown, and a
   variant or constraint list shows a row for every entry.
 - Each question keeps its last answer. "Show code only" prints the code without
   running it, and "Edit in Your code" copies a recipe's code to Your code to change it.
-  Changing the question marks the answer shown as out of date, and a running question
-  can be cancelled.
+  Changing the question marks the answer shown as out of date.
+- While a question runs, the page shows what Hail is doing (starting Hail, running
+  the code, reading the first rows, counting the rows) and, for each Spark job, a bar
+  of the partitions done with an estimate of the time left. A long question runs
+  several jobs, so the bar starts again for each. Cancel stops the Spark job (and any
+  question waiting for it), so the next question starts right away.
 - The History panel lists every question with its code; click one to see its answer
   again with the form filled in. "Copy all code" and "Download .py" collect the code
   of every question in one file. History is kept in your browser only.
@@ -505,7 +531,8 @@ the cache once the first run finishes.
 
 The MCP server's tools:
 
-- **Recipes:** `lookup_variant`, `gene_variants` (with `columns` or `group_by`),
+- **Recipes:** `lookup_variant`, `gene_variants` (with `columns`, or `group_by`
+  and `aggregates`),
   `gene_constraint` (with `columns`). (The web page's other questions are recipes
   too, in `assistant/recipes.py`, but are not MCP tools yet; an assistant can run the
   same code with `run_toolbox_code`.)

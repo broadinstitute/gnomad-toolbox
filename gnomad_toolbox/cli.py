@@ -56,7 +56,9 @@ Examples:
   gnomad-toolbox variant --file candidates.vcf --data-type joint
   gnomad-toolbox gene PCSK9 --plof --lof-hc --max-af 0.001
   gnomad-toolbox gene PCSK9 --plof --group-by vep.most_severe_consequence
-  gnomad-toolbox gene PCSK9 LDLR APOB --plof --lof-hc --group-by gene_symbols
+  gnomad-toolbox gene PCSK9 LDLR APOB --plof --lof-hc --group-by gene_symbols \\
+      --aggregate 'sum:freq[adj].AF'
+  gnomad-toolbox gene PCSK9 --missense --aggregate mean:in_silico_predictors.cadd.phred
   gnomad-toolbox region 1-55039447-55064852 --plof
   gnomad-toolbox region --file panel.bed --group-by regions
   gnomad-toolbox columns exomes cadd
@@ -146,6 +148,40 @@ def column_option(table: str, default: str) -> Callable[[Callable], Callable]:
             f"repeat for several. Default: {default}."
         ),
     )
+
+
+def group_by_option(listed: str) -> Callable[[Callable], Callable]:
+    """
+    Option choosing the columns to group variants by.
+
+    :param listed: What a list of several genes or regions can also group by, e.g.
+        "gene_symbols counts each gene's variants".
+    :return: Click option.
+    """
+    return click.option(
+        "--group-by",
+        multiple=True,
+        help=(
+            "Count the variants per value of this column (e.g. "
+            "vep.most_severe_consequence) instead of listing them; repeat to group "
+            f"by several. For several {listed}."
+        ),
+    )
+
+
+aggregate_option = click.option(
+    "--aggregate",
+    "aggregates",
+    multiple=True,
+    metavar="NAME:COLUMN",
+    help=(
+        "Compute this for each group, or for all the variants without --group-by, "
+        "e.g. 'sum:freq[adj].AF' or mean:in_silico_predictors.cadd.phred; repeat for "
+        "several. NAME: sum, mean, median, min, max, stdev (numbers), count_true, "
+        "fraction_true (true/false), counts (text). `gnomad-toolbox columns` lists "
+        "what each column takes."
+    ),
+)
 
 
 def _bullets(title: str, items: List[str]) -> List[str]:
@@ -311,13 +347,8 @@ def variant(
 @column_option(
     "exomes", "adj AC, AN, AF, homozygote count, filters, most severe consequence"
 )
-@click.option(
-    "--group-by",
-    default=None,
-    help="Count the variants per value of this column (e.g. "
-    "vep.most_severe_consequence) instead of listing them; for several genes, "
-    "gene_symbols counts each gene's variants.",
-)
+@group_by_option("genes, gene_symbols counts each gene's variants")
+@aggregate_option
 @code_only_option
 @json_option
 @limit_option
@@ -335,7 +366,8 @@ def gene(
     include_failing: bool,
     data_type: str,
     columns: tuple,
-    group_by: Optional[str],
+    group_by: tuple,
+    aggregates: tuple,
     code_only: bool,
     as_json: bool,
     limit: int,
@@ -357,7 +389,8 @@ def gene(
         pass_only=not include_failing,
         data_type=data_type,
         columns=list(columns) or None,
-        group_by=group_by,
+        group_by=list(group_by) or None,
+        aggregates=list(aggregates) or None,
     )
     emit(recipe, code_only, as_json, limit, no_cache)
 
@@ -411,12 +444,8 @@ def constraint(
 @column_option(
     "exomes", "adj AC, AN, AF, homozygote count, filters, most severe consequence"
 )
-@click.option(
-    "--group-by",
-    default=None,
-    help="Count the variants per value of this column instead of listing them; for "
-    "several regions, regions counts each region's variants.",
-)
+@group_by_option("regions, regions counts each region's variants")
+@aggregate_option
 @code_only_option
 @json_option
 @limit_option
@@ -432,7 +461,8 @@ def region(
     include_failing: bool,
     data_type: str,
     columns: tuple,
-    group_by: Optional[str],
+    group_by: tuple,
+    aggregates: tuple,
     code_only: bool,
     as_json: bool,
     limit: int,
@@ -452,7 +482,8 @@ def region(
         pass_only=not include_failing,
         data_type=data_type,
         columns=list(columns) or None,
-        group_by=group_by,
+        group_by=list(group_by) or None,
+        aggregates=list(aggregates) or None,
     )
     emit(recipe, code_only, as_json, limit, no_cache)
 
@@ -473,6 +504,17 @@ def format_columns(d: Dict[str, Any]) -> str:
                 subsequent_indent="  ",
             )
         )
+    if any(c["aggregate"] for c in d["columns"]):
+        lines.append(
+            textwrap.fill(
+                "--aggregate NAME:COLUMN, with NAME sum, mean, median, min, max, or "
+                "stdev for numbers; count_true or fraction_true for true/false; counts "
+                "for text. For an entry such as freq[adj], name one of its fields, "
+                "e.g. freq[adj].AF.",
+                88,
+                subsequent_indent="  ",
+            )
+        )
     if not d["columns"]:
         lines.append("No columns match.")
     for category in d["categories"]:
@@ -481,6 +523,7 @@ def format_columns(d: Dict[str, Any]) -> str:
             if c["category"] != category:
                 continue
             group = ", --group-by" if c["groupable"] else ""
+            group += ", --aggregate" if c["aggregate"] else ""
             lines.append(f"  {c['id']}  ({c['type']}{group})")
             if c["description"]:
                 lines.append(

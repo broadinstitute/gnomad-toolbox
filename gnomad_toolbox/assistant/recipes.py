@@ -10,15 +10,19 @@ any Hail session that can read the public gnomAD bucket.
 import csv
 import re
 from dataclasses import asdict, dataclass, field
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Tuple, Union
 
 from gnomad_toolbox.assistant.columns import (
     DEFAULT_COLUMNS,
+    aggregate_words,
+    check_aggregates,
     check_columns,
     check_group_by,
     column_words,
     group_lines,
+    group_names,
     select_lines,
+    totals_lines,
 )
 from gnomad_toolbox.assistant.fields import load_release_globals
 from gnomad_toolbox.assistant.functions import public_functions
@@ -475,76 +479,132 @@ TABLE_KEYS = {
 }
 
 
+def _grouped(
+    table: str,
+    group_by: Optional[Union[str, Sequence[str]]],
+    aggregates: Optional[Union[str, Sequence[str]]],
+    listed: Optional[str],
+) -> Tuple[_Part, List[str], Dict[str, Any]]:
+    """
+    Render variant counts and aggregations per group, or over all the variants.
+
+    :param table: "exomes" or "genomes".
+    :param group_by: Column ID(s) to group variants by; None for one row of totals.
+    :param aggregates: Aggregations, e.g. ["sum:freq[adj].AF"]; None to only count.
+    :param listed: See _output.
+    :return: Part (code and steps), caveats, and the normalized group_by and
+        aggregates.
+    :raises ValueError: If a grouping column or an aggregation is not valid.
+    """
+    one = LIST_COLUMNS.get(listed or "", "")
+    extra = {listed: f"counts per listed {one}"} if listed else {}
+    ids = check_group_by(table, group_by, extra) if group_by is not None else []
+    specs = check_aggregates(table, aggregates) if aggregates is not None else []
+    computed = aggregate_words(table, specs)
+    steps = []
+    if ids:
+        code, _ = group_lines(
+            table, ids, specs, (listed, one) if listed in ids else None
+        )
+        if listed in ids:
+            steps.append(
+                f"explode gives each variant one row per listed {one} it is in "
+                f"({one}), so a variant in two listed {one}s counts for each; listed "
+                f"{one}s with no variants have no row."
+            )
+        keys = [
+            f"listed {one} ({one})" if i == listed else i if i == n else f"{i} ({n})"
+            for i, n in zip(ids, group_names(table, ids))
+        ]
+        steps.append(
+            f"group_by groups the variants by {_and(keys)}, aggregate counts the "
+            "variants in each group (n_variants)"
+            + (f" and computes {_and(computed)}" if computed else "")
+            + ", and order_by puts the largest group first; n_rows is the number of "
+            "groups."
+        )
+    else:
+        code, _ = totals_lines(table, specs)
+        steps.append(
+            "ht.aggregate computes, over all the variants, one row with their number "
+            f"(n_variants) and {_and(computed)}."
+        )
+    caveats = []
+    if any(i.endswith("filters") for i in ids):
+        caveats.append("filters [] (empty) is PASS.")
+    used = {s.split(":")[0] for s in specs}
+    numeric = [a for a in ("sum", "mean", "median", "min", "max", "stdev") if a in used]
+    if numeric:
+        caveats.append(
+            f"{_and(numeric)} {'skips' if len(numeric) == 1 else 'skip'} missing "
+            "values: a variant with no value in the column is left out, not "
+            "counted as 0."
+        )
+    if "median" in used:
+        caveats.append("median is approximate (hl.agg.approx_median).")
+    bools = [a for a in ("count_true", "fraction_true") if a in used]
+    if bools:
+        caveats.append(
+            f"{_and(bools)} {'counts' if len(bools) == 1 else 'count'} a missing "
+            "value as false."
+        )
+    if any(s.startswith("sum:") and s.endswith(".AF") for s in specs):
+        caveats.append(
+            "A sum of AF is a cumulative allele frequency: it approximates the share "
+            "of alleles carrying any of the variants only when they are rare and not "
+            "on the same chromosome, and each AF has its own AN. The carrier "
+            "frequency is about twice a small cumulative AF."
+        )
+    shape = {"columns": None, "group_by": ids or None, "aggregates": specs or None}
+    return _Part(code=code, steps=steps), caveats, shape
+
+
 def _output(
     table: str,
     columns: Optional[Sequence[str]],
-    group_by: Optional[str],
     default_step: Optional[str],
+    group_by: Optional[Union[str, Sequence[str]]] = None,
+    aggregates: Optional[Union[str, Sequence[str]]] = None,
     loftee_trimmed: bool = False,
     listed: Optional[str] = None,
-) -> Tuple[_Part, List[str]]:
+) -> Tuple[_Part, List[str], Dict[str, Any]]:
     """
-    Render the result: chosen columns of each row, or variant counts per value.
+    Render the result: chosen columns of each row, or counts and aggregations.
 
     :param table: "exomes", "genomes", or "constraint".
     :param columns: Column IDs to show (see columns.describe_columns); None for the
         default columns.
-    :param group_by: Column ID to group variants by and count them; None to list
-        them.
     :param default_step: Step explaining the default columns, if any.
+    :param group_by: Column ID(s) to group variants by and count them, largest group
+        first; None to list them (or, with aggregates, to aggregate them all).
+    :param aggregates: Aggregations of each group, or of all the variants without
+        group_by, each "NAME:COLUMN", e.g. "sum:freq[adj].AF" (see
+        columns.check_aggregates).
     :param loftee_trimmed: Whether filter_to_high_confidence_loftee trimmed
         vep.transcript_consequences to the gene's HC transcripts.
     :param listed: For lists, the column naming the listed genes or regions each
         variant is in ("gene_symbols" from filter_by_gene_symbols, or "regions" from
         filter_by_regions). Rows keep it, and group_by may name it (counts per
         listed gene or region).
-    :return: Part (code and steps) and caveats.
-    :raises ValueError: If both are given, or either is not valid for the table.
+    :return: Part (code and steps), caveats, and the normalized columns, group_by,
+        and aggregates, for the recipe's query.
+    :raises ValueError: If columns are given with group_by or aggregates, or any of
+        them is not valid for the table.
     """
-    if group_by is not None:
+    if group_by is not None or aggregates is not None:
         if columns is not None:
             raise ValueError(
-                "Choose columns or group_by, not both: a grouped answer has one row "
-                "per value"
+                "Choose columns, or group_by and aggregates, not both: a grouped or "
+                "aggregated answer has one row per group"
             )
-        if listed and group_by.strip() == listed:
-            one = LIST_COLUMNS[listed]
-            code = [
-                f'by_{one} = ht.explode(ht.{listed}, name="{one}")',
-                f"grouped = by_{one}.group_by(by_{one}.{one})",
-                "counts = grouped.aggregate(n_variants=hl.agg.count())",
-                "result = counts.order_by(hl.desc(counts.n_variants))",
-            ]
-            step = (
-                f"explode gives each variant one row per listed {one} it is in "
-                f"({one}), group_by and aggregate count each {one}'s variants "
-                f"(n_variants), and order_by puts the {one} with the most first; "
-                f"listed {one}s with no variants have no row."
-            )
-            return _Part(code=code, steps=[step]), []
-        try:
-            group_by = check_group_by(table, group_by)
-        except ValueError as e:
-            if not listed:
-                raise
-            raise ValueError(
-                f"{e}, or {listed} (counts per listed {LIST_COLUMNS[listed]})"
-            ) from None
-        code, name = group_lines(table, group_by)
-        step = (
-            f"group_by groups the variants by {group_by} (named {name}), aggregate "
-            "counts the variants in each group (n_variants), and order_by puts the "
-            "largest group first; n_rows is the number of groups."
-        )
-        caveats = (
-            ["filters [] (empty) is PASS."] if group_by.endswith("filters") else []
-        )
-        return _Part(code=code, steps=[step]), caveats
+        return _grouped(table, group_by, aggregates, listed)
     extra = [f"{listed}=ht.{listed}"] if listed else []
+    shape: Dict[str, Any] = {"columns": None, "group_by": None, "aggregates": None}
     if columns is None:
         code, _ = select_lines(table, DEFAULT_COLUMNS[table], extra)
-        return _Part(code=code, steps=[default_step] if default_step else []), []
+        return _Part(code=code, steps=[default_step] if default_step else []), [], shape
     ids = check_columns(table, columns)
+    shape["columns"] = ids
     code, _ = select_lines(table, ids, extra)
     step = (
         "ht.select keeps the chosen columns of each row, besides its key "
@@ -571,7 +631,7 @@ def _output(
             "vep115_transcript_consequences lists every VEP 115 transcript of the "
             "variant (Ensembl and RefSeq, in any gene)."
         )
-    return _Part(code=code, steps=[step]), caveats
+    return _Part(code=code, steps=[step]), caveats, shape
 
 
 def _check_max_af(max_af: Optional[float]) -> Optional[float]:
@@ -944,7 +1004,8 @@ def gene_variants(
     pass_only: bool = True,
     data_type: str = "exomes",
     columns: Optional[Sequence[str]] = None,
-    group_by: Optional[str] = None,
+    group_by: Optional[Union[str, Sequence[str]]] = None,
+    aggregates: Optional[Sequence[str]] = None,
 ) -> Recipe:
     """
     Build the toolbox code that lists a gene's variants with optional filters.
@@ -962,8 +1023,11 @@ def gene_variants(
     :param columns: Columns to show, by ID (see columns.describe_columns), e.g.
         ["freq[adj]", "in_silico_predictors.cadd.phred"]. Default: adj AC, AN, AF,
         homozygote count, filters, and most severe consequence.
-    :param group_by: Column ID to group the variants by and count them, e.g.
-        "vep.most_severe_consequence"; not with columns.
+    :param group_by: Column ID(s) to group the variants by and count them, e.g.
+        ["vep.most_severe_consequence", "filters"]; not with columns.
+    :param aggregates: Aggregations of each group, or of all the variants without
+        group_by, each "NAME:COLUMN", e.g. ["sum:freq[adj].AF",
+        "mean:in_silico_predictors.cadd.phred"]; not with columns.
     :return: Recipe.
     """
     gene = check_gene(gene)
@@ -1005,8 +1069,13 @@ def gene_variants(
             _max_af_filter(max_af, data_type),
         ]
     )
-    out, out_caveats = _output(
-        data_type, columns, group_by, VARIANT_ROWS_STEP, loftee_trimmed=lof_hc
+    out, out_caveats, shape = _output(
+        data_type,
+        columns,
+        VARIANT_ROWS_STEP,
+        group_by,
+        aggregates,
+        loftee_trimmed=lof_hc,
     )
     lines = _imports(body.functions, hail=True) + ["", *body.code, *out.code]
     return Recipe(
@@ -1019,8 +1088,7 @@ def gene_variants(
             "max_af": max_af,
             "pass_only": pass_only,
             "data_type": data_type,
-            "columns": check_columns(data_type, columns) if columns else None,
-            "group_by": group_by.strip() if group_by else None,
+            **shape,
         },
         code="\n".join(lines) + "\n",
         steps=body.steps + out.steps,
@@ -1047,7 +1115,8 @@ def region_variants(
     pass_only: bool = True,
     data_type: str = "exomes",
     columns: Optional[Sequence[str]] = None,
-    group_by: Optional[str] = None,
+    group_by: Optional[Union[str, Sequence[str]]] = None,
+    aggregates: Optional[Sequence[str]] = None,
 ) -> Recipe:
     """
     Build the toolbox code that lists the variants in a region with optional filters.
@@ -1063,8 +1132,11 @@ def region_variants(
     :param columns: Columns to show, by ID (see columns.describe_columns), e.g.
         ["freq[adj]", "in_silico_predictors.cadd.phred"]. Default: adj AC, AN, AF,
         homozygote count, filters, and most severe consequence.
-    :param group_by: Column ID to group the variants by and count them, e.g.
-        "vep.most_severe_consequence"; not with columns.
+    :param group_by: Column ID(s) to group the variants by and count them, e.g.
+        ["vep.most_severe_consequence", "filters"]; not with columns.
+    :param aggregates: Aggregations of each group, or of all the variants without
+        group_by, each "NAME:COLUMN", e.g. ["sum:freq[adj].AF",
+        "mean:in_silico_predictors.cadd.phred"]; not with columns.
     :return: Recipe.
     """
     contig, start, end = normalize_region(region)
@@ -1091,7 +1163,9 @@ def region_variants(
             _max_af_filter(max_af, data_type),
         ]
     )
-    out, out_caveats = _output(data_type, columns, group_by, VARIANT_ROWS_STEP)
+    out, out_caveats, shape = _output(
+        data_type, columns, VARIANT_ROWS_STEP, group_by, aggregates
+    )
     lines = _imports(body.functions, hail=True) + ["", *body.code, *out.code]
     return Recipe(
         name="region_variants",
@@ -1101,8 +1175,7 @@ def region_variants(
             "max_af": max_af,
             "pass_only": pass_only,
             "data_type": data_type,
-            "columns": check_columns(data_type, columns) if columns else None,
-            "group_by": group_by.strip() if group_by else None,
+            **shape,
         },
         code="\n".join(lines) + "\n",
         steps=body.steps + out.steps,
@@ -1132,7 +1205,7 @@ def gene_constraint(gene: str, columns: Optional[Sequence[str]] = None) -> Recip
     gene = check_gene(gene)
     version = release_version("exomes")
     constraint = VARIANT_DATA[version]["dataset_versions"]["constraint"]
-    out, _ = _output("constraint", columns, None, None)
+    out, _, _ = _output("constraint", columns, None)
     code = "\n".join(
         [
             "from gnomad_toolbox.filtering.constraint import get_gene_constraint",
@@ -1247,6 +1320,22 @@ def lookup_variants(
     )
 
 
+def _overlap_caveat(listed: str, where: str, shape: Dict[str, Any]) -> str:
+    """
+    Say how a variant in two listed genes or regions counts in a list's answer.
+
+    :param listed: "gene_symbols" or "regions".
+    :param where: e.g. "two listed genes".
+    :param shape: The normalized columns, group_by, and aggregates (see _output).
+    :return: Caveat.
+    """
+    if listed in (shape["group_by"] or []):
+        return f"A variant in {where} counts for each."
+    if shape["group_by"] or shape["aggregates"]:
+        return f"A variant in {where} counts once."
+    return f"A variant in {where} is one row, with both in {listed}."
+
+
 def gene_list_variants(
     genes: Sequence[str],
     plof: bool = False,
@@ -1259,7 +1348,8 @@ def gene_list_variants(
     pass_only: bool = True,
     data_type: str = "exomes",
     columns: Optional[Sequence[str]] = None,
-    group_by: Optional[str] = None,
+    group_by: Optional[Union[str, Sequence[str]]] = None,
+    aggregates: Optional[Sequence[str]] = None,
 ) -> Recipe:
     """
     Build the toolbox code that lists the variants of several genes.
@@ -1277,8 +1367,10 @@ def gene_list_variants(
     :param columns: Columns to show, by ID (see columns.describe_columns), besides
         gene_symbols. Default: adj AC, AN, AF, homozygote count, filters, and most
         severe consequence.
-    :param group_by: Column ID to group the variants by and count them, or
-        "gene_symbols" for counts per gene; not with columns.
+    :param group_by: Column ID(s) to group the variants by and count them;
+        "gene_symbols" counts per listed gene. Not with columns.
+    :param aggregates: Aggregations of each group, or of all the variants without
+        group_by, each "NAME:COLUMN", e.g. ["sum:freq[adj].AF"]; not with columns.
     :return: Recipe.
     """
     genes = _check_list(genes, check_gene, "genes", MAX_GENES)
@@ -1333,13 +1425,14 @@ def gene_list_variants(
             _max_af_filter(max_af, data_type),
         ]
     )
-    out, out_caveats = _output(
+    out, out_caveats, shape = _output(
         data_type,
         columns,
-        group_by,
         "The result has one row per variant with gene_symbols (the listed genes it "
         "is in), its adj AC, AN, AF, homozygote count, filters, and most severe "
         "consequence; n_rows is the count.",
+        group_by,
+        aggregates,
         loftee_trimmed=lof_hc,
         listed="gene_symbols",
     )
@@ -1360,8 +1453,7 @@ def gene_list_variants(
             "max_af": max_af,
             "pass_only": pass_only,
             "data_type": data_type,
-            "columns": check_columns(data_type, columns) if columns else None,
-            "group_by": group_by.strip() if group_by else None,
+            **shape,
         },
         code="\n".join(lines) + "\n",
         steps=body.steps + out.steps,
@@ -1373,7 +1465,7 @@ def gene_list_variants(
             "Gene symbols are matched in upper case, so GENCODE symbols with "
             "lower-case letters (e.g. C1orf112) are not found; a listed gene with no "
             "rows is either not found or has no variants passing the filters.",
-            "A variant in two listed genes is one row, with both in gene_symbols.",
+            _overlap_caveat("gene_symbols", "two listed genes", shape),
             *out_caveats,
         ],
     )
@@ -1389,7 +1481,8 @@ def region_list_variants(
     pass_only: bool = True,
     data_type: str = "exomes",
     columns: Optional[Sequence[str]] = None,
-    group_by: Optional[str] = None,
+    group_by: Optional[Union[str, Sequence[str]]] = None,
+    aggregates: Optional[Sequence[str]] = None,
 ) -> Recipe:
     """
     Build the toolbox code that lists the variants in several regions.
@@ -1403,8 +1496,10 @@ def region_list_variants(
     :param pass_only: Keep only variants that pass QC. Default is True.
     :param data_type: "exomes" or "genomes" (the joint table has no VEP).
     :param columns: Columns to show, by ID (see columns.describe_columns).
-    :param group_by: Column ID to group the variants by and count them, or
-        "regions" for counts per listed region; not with columns.
+    :param group_by: Column ID(s) to group the variants by and count them;
+        "regions" counts per listed region. Not with columns.
+    :param aggregates: Aggregations of each group, or of all the variants without
+        group_by, each "NAME:COLUMN", e.g. ["sum:freq[adj].AF"]; not with columns.
     :return: Recipe.
     """
     spans = _check_list(regions, normalize_region, "regions", MAX_REGIONS)
@@ -1450,13 +1545,14 @@ def region_list_variants(
             _max_af_filter(max_af, data_type),
         ]
     )
-    out, out_caveats = _output(
+    out, out_caveats, shape = _output(
         data_type,
         columns,
-        group_by,
         "The result has one row per variant with regions (the listed regions it is "
         "in), its adj AC, AN, AF, homozygote count, filters, and most severe "
         "consequence; n_rows is the count.",
+        group_by,
+        aggregates,
         listed="regions",
     )
     lines = _imports(body.functions, hail=True) + [
@@ -1474,8 +1570,7 @@ def region_list_variants(
             "max_af": max_af,
             "pass_only": pass_only,
             "data_type": data_type,
-            "columns": check_columns(data_type, columns) if columns else None,
-            "group_by": group_by.strip() if group_by else None,
+            **shape,
         },
         code="\n".join(lines) + "\n",
         steps=body.steps + out.steps,
@@ -1484,7 +1579,7 @@ def region_list_variants(
         caveats=[
             f"Only {data_type} (v{version}); the other data type is not checked. A "
             "variant can PASS in one data type and fail in the other.",
-            "A variant in overlapping regions is one row, with both in regions.",
+            _overlap_caveat("regions", "overlapping regions", shape),
             "Exome calls are sparse outside the capture targets; check AN (or the "
             "Coverage questions) before reading a missing variant as absent.",
             *out_caveats,
@@ -1506,7 +1601,7 @@ def gene_list_constraint(
     genes = _check_list(genes, check_gene, "genes", MAX_CONSTRAINT_GENES)
     version = release_version("exomes")
     constraint = VARIANT_DATA[version]["dataset_versions"]["constraint"]
-    out, _ = _output("constraint", columns, None, None)
+    out, _, _ = _output("constraint", columns, None)
     code = "\n".join(
         [
             "from gnomad_toolbox.filtering.constraint import get_gene_constraint",
@@ -2372,7 +2467,6 @@ def _missing_listed(
 def _summary_variant_list(recipe: Recipe, result: Any) -> Dict[str, Any]:
     """Summarize a gene's or region's variant list: the count and its filters."""
     q = recipe.query
-    n = result["n_rows"]
     cats = [CATEGORY_NAMES[c] for c in q["categories"]]
     bits = [", ".join(cats) if cats else "all consequences"]
     if q.get("lof_hc"):
@@ -2384,22 +2478,26 @@ def _summary_variant_list(recipe: Recipe, result: Any) -> Dict[str, Any]:
         bits.append(f"adj AF ≤ {q['max_af']}")
     data = _label(q["data_type"])
     qc = _list_qc(q["data_type"], q["pass_only"])
+    if q.get("aggregates") and not q.get("group_by"):
+        return _summary_totals(q, result, bits, data, qc)
     missing = []
     listed = "gene_symbols" if q.get("genes") else "regions" if q.get("regions") else ""
-    # Rows name their listed genes or regions unless grouped by another column; a
-    # truncated answer may leave some out.
-    if listed and q.get("group_by") in (None, listed) and not result.get("truncated"):
+    by = q.get("group_by") or []
+    # Rows name their listed genes or regions when they are variants or grouped by
+    # them; a truncated answer may leave some out.
+    if listed and (not by or listed in by) and not result.get("truncated"):
         missing = _missing_listed(q, listed, result["rows"])
     no_variants = (
         _missing(f"Listed {LIST_COLUMNS[listed]}s with no variants", missing)
         if listed
         else {}
     )
-    if q.get("group_by"):
+    if by:
         out = _summary_grouped(q, result, bits, data, qc)
         if missing:
             out["text"] += f" No variants for {_names(missing)}."
         return {**out, **no_variants}
+    n = result["n_rows"]
     noun = "variant" if n == 1 else "variants"
     return {
         "text": (
@@ -2425,6 +2523,17 @@ def _group_value(value: Any) -> str:
     return str(value)
 
 
+def _aggregate_value(value: Any) -> str:
+    """Show an aggregation's result in words, e.g. "0.0012" or "a 3, b 2, c 1, ..."."""
+    if isinstance(value, dict):
+        counts = sorted(value.items(), key=lambda kv: -(kv[1] or 0))
+        shown = ", ".join(f"{k} {format_number(n)}" for k, n in counts[:3])
+        return shown + (", ..." if len(counts) > 3 else "") if counts else "none"
+    if isinstance(value, bool) or not isinstance(value, (int, float, type(None))):
+        return str(value)
+    return format_number(value)
+
+
 def _summary_grouped(
     q: Dict[str, Any],
     result: Any,
@@ -2433,10 +2542,11 @@ def _summary_grouped(
     qc: List[Dict[str, str]],
 ) -> Dict[str, Any]:
     """
-    Summarize variant counts grouped by one column: the total and the largest group.
+    Summarize variant counts grouped by columns: the total and the largest group.
 
     :param q: Recipe query.
-    :param result: Table result, one row per value with n_variants, largest first.
+    :param result: Table result, one row per group (its group_by fields first) with
+        n_variants and any aggregations, largest first.
     :param bits: The filters, in words.
     :param data: Table name and version.
     :param qc: QC filter, as from _list_qc.
@@ -2447,38 +2557,99 @@ def _summary_grouped(
     total = sum(r["n_variants"] for r in rows)
     noun = "variant" if total == 1 else "variants"
     where = f"{_where(q)} ({data}): {'; '.join(bits)}"
-    by = LIST_COLUMNS.get(q["group_by"], q["group_by"])
+    keys = q["group_by"]
+    by = _and([LIST_COLUMNS.get(k, k) for k in keys])
+    listed = next((LIST_COLUMNS[k] for k in keys if k in LIST_COLUMNS), "")
+    if len(keys) == 1:
+        values = "value" if groups == 1 else "values"
+    else:
+        values = "group" if groups == 1 else "groups"
     if not rows:
         text = f"No variants in {where}."
     else:
         top = rows[0]
-        value = next(v for k, v in top.items() if k != "n_variants")
+        fields = list(top)
+        value = " / ".join(_group_value(top[k]) for k in fields[: len(keys)])
+        computed = fields[fields.index("n_variants") + 1 :]
+        first = (
+            f"; {computed[0]} = {_aggregate_value(top[computed[0]])}"
+            if computed
+            else ""
+        )
+        the = "the largest " if groups > 1 else ""
         largest = (
-            f"the largest {_group_value(value)} ({format_number(top['n_variants'])})"
+            f"{the}{value} ({format_number(top['n_variants'])} variants{first})"
+            if first
+            else f"{the}{value} ({format_number(top['n_variants'])})"
         )
         if result.get("truncated"):
             text = (
-                f"{where}. By {by}: {format_number(groups)} values; the "
+                f"{where}. By {by}: {format_number(groups)} {values}; the "
                 f"{len(rows)} largest hold {format_number(total)} variants, {largest}."
             )
-        elif q["group_by"] in LIST_COLUMNS:
-            # A variant in two listed genes or regions counts for each.
-            n_listed = len(q["genes"] if by == "gene" else q["regions"])
+        elif keys[0] in LIST_COLUMNS and len(keys) == 1:
+            n_listed = len(q["genes"] if listed == "gene" else q["regions"])
             text = (
-                f"{where}. {groups} of {n_listed} listed {by}s have variants; "
-                f"the most, {_group_value(value)}, has {format_number(top['n_variants'])}."
+                f"{where}. {groups} of {n_listed} listed {listed}s have variants; "
+                f"the most, {value}, has {format_number(top['n_variants'])}{first}."
             )
+        elif listed:
+            # A variant in two listed genes or regions counts for each.
+            text = f"{where}. By {by}: {groups} {values}, {largest}."
         else:
-            values = "value" if groups == 1 else "values"
             text = (
                 f"{format_number(total)} {noun} in {where}. By {by}: "
                 f"{groups} {values}, {largest}."
             )
+    plural = "group" if groups == 1 else "groups"
+    detail = f"{format_number(groups)} {plural} by {by}"
+    if listed:
+        detail += f"; a variant in two listed {listed}s counts for each"
     return {
         "text": text,
         "label": "Variants",
         "value": ("≥ " if result.get("truncated") else "") + format_number(total),
-        "detail": f"{format_number(groups)} groups by {by}",
+        "detail": detail,
+        "data": data,
+        "qc": qc,
+    }
+
+
+def _summary_totals(
+    q: Dict[str, Any],
+    result: Any,
+    bits: Sequence[str],
+    data: str,
+    qc: List[Dict[str, str]],
+) -> Dict[str, Any]:
+    """
+    Summarize aggregations over all the variants: the first number is the headline.
+
+    :param q: Recipe query.
+    :param result: Dict with n_variants and each aggregation.
+    :param bits: The filters, in words.
+    :param data: Table name and version.
+    :param qc: QC filter, as from _list_qc.
+    :return: Summary.
+    """
+    n = result["n_variants"]
+    noun = "variant" if n == 1 else "variants"
+    computed = [(k, v) for k, v in result.items() if k != "n_variants"]
+    parts = "; ".join(f"{k} = {_aggregate_value(v)}" for k, v in computed)
+    numbers = [
+        (k, v)
+        for k, v in computed
+        if v is None or (isinstance(v, (int, float)) and not isinstance(v, bool))
+    ]
+    label, value = numbers[0] if numbers else ("Variants", n)
+    return {
+        "text": (
+            f"{format_number(n)} {noun} in {_where(q)} ({data}): {'; '.join(bits)}. "
+            f"{parts}."
+        ),
+        "label": label,
+        "value": format_number(value),
+        "detail": f"over {format_number(n)} {noun}" if numbers else "",
         "data": data,
         "qc": qc,
     }
@@ -2907,7 +3078,9 @@ def answer(recipe: Recipe, limit: int = 50, use_cache: bool = True) -> Dict[str,
         min_rows).
     :param use_cache: Whether to reuse cached outputs of identical runs.
     :return: Dict with 'answer' (the result), 'summary' (see summarize), 'code',
-        'steps', 'filters_applied', 'filters_not_applied', 'caveats', and 'source'.
+        'steps', 'filters_applied', 'filters_not_applied', 'caveats', and 'source';
+        'error' instead of the answer if the run failed, and 'cancelled' if it was
+        cancelled.
     """
     run = run_code(recipe.code, limit=max(limit, min_rows(recipe)), use_cache=use_cache)
     out = asdict(recipe)
@@ -2917,6 +3090,8 @@ def answer(recipe: Recipe, limit: int = 50, use_cache: bool = True) -> Dict[str,
         out["summary"] = summarize(recipe, run["result"])
     else:
         out["error"] = run["error"]
+        if run.get("cancelled"):
+            out["cancelled"] = True
     out["source"] = {
         "tables_read": run.get("tables_read", []),
         "versions": {dt: release_version(dt) for dt in DATA_TYPES},

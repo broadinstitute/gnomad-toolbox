@@ -255,12 +255,15 @@ Edges are square or nearly square: 3px for the tag and stamps, 4px for controls,
 
 **Inputs.** `--raised`, a 1px `--field` border, 4px radius, padding 8px 10px. The question input is mono at 300px wide (full width under 560px). Checkboxes use `accent-color: var(--ink)`. An invalid input gets a `--fail` border. A label sits above its control in 14px `--ink-2`. Run options sit on the button row, pushed to the right.
 
-**Column picker.** A closed `<details>` below a form's options (variants in a gene or region; gene metrics), in a 1px `--rule` box on `--raised`, 4px radius. The summary is "Columns and grouping" ("Columns" for constraint), weight 600 at 14px, with a rotating SVG chevron. After it comes the state in 12px mono `--ink-2`: "default columns", "N columns" or "grouped by X". Opened, it shows:
-- **Controls:** a "Group the variants by" select (variant lists only; the first option is "Nothing: one row per variant"), a "Find a column" search, and small "Default columns" and "Clear" buttons.
+**Column picker.** A closed `<details>` below a form's options (variants in a gene or region; gene metrics), in a 1px `--rule` box on `--raised`, 4px radius. The summary is "Columns and grouping" ("Columns" for constraint), weight 600 at 14px, with a rotating SVG chevron. After it comes the state in 12px mono `--ink-2`: "default columns", "N columns", "grouped by X, Y · N aggregations" or "N aggregations over all variants". Opened, it shows:
+- **Group and aggregate** (variant lists only), a `--heading` 600 legend over two label-and-control lines (one column under 560px):
+  - **Group by:** a select whose first option is "Nothing: one row per variant" (choosing it ends all grouping), then one "Also group by" select per extra column with an SVG cross, and a small "Group by another column" button (up to 5). Each select and its cross stay on one line, the select shrinking to fit.
+  - **Aggregate:** one row per aggregation: a select of the aggregation, "of", a mono input listing only the values it applies to, and a cross; then "Add an aggregation" / "Add another" (up to 20) and a 14px `--ink-2` hint that n_variants is always counted.
+- **Controls:** a "Find a column" search, and small "Default columns" and "Clear" buttons.
 - **Chosen columns:** chips in 12px mono on `--tint` with an SVG cross that removes the column, in output order.
 - **Column list:** up to 440px tall and scrolling. Each table category is a closed `<details>` in `--heading` 600, with "N of M chosen". Its rows sit in a grid of columns at least 340px wide. Each row has a checkbox, the mono column ID and its type in `--ink-2`, then a 12px `--ink-2` description.
 
-While a column groups the variants, the list is disabled at 45% opacity and a note says why. Defaults are never sent: only a changed choice reaches the code. A change stamps the answer "Out of date".
+While the variants are grouped or aggregated, the list is disabled at 45% opacity and a note says what the answer will hold. Defaults are never sent: only a changed choice reaches the code. A change stamps the answer "Out of date".
 
 **Answer (signature component).** The parts come in this order:
 1. **Heading:** the variant ID in mono with base-coloured alleles, followed by the 16px `--ink-2` question kind and tables.
@@ -286,7 +289,13 @@ On a fresh answer the bars grow upward over 700ms, staggered by 60ms.
 
 **Stamps.** An inline box with a 2px `currentColor` border: 12px, 700, 0.08em tracking, uppercase, 3px radius. A 14px note follows it. "Out of date" uses `--stale`. "Code only, not run" and "Cancelled" use `--ink-2`. A stamp sits on top of the answer and never removes it.
 
-**Waiting state.** Five 7px `--qbar` "reading" bars, 44px tall, rise in turn (1.4s loop, staggered by 0.15s). Beside them, "Running in Hail… N s" at 22px tabular, a note, and a Cancel button. With reduced motion the bars stand still.
+**Waiting state.** Five 7px `--qbar` "reading" bars, 44px tall, rise in turn (1.4s loop, staggered by 0.15s). Beside them, in a column that may shrink to the screen:
+- "Running in Hail… N s" at 22px tabular ("Stopping… N s" after Cancel);
+- the step Hail is on, 16px `--ink` (e.g. "Starting Hail", "Reading the first rows", "Table 2 of 3 (genomes): counting the rows"; "Spark is cancelling the job." after Cancel);
+- while a Spark job runs, a progress bar: an 8px track, 360px wide at most, `--panel` with a 1px `--rule` border, filled with `--qbar` (width eased over 450ms, still with reduced motion), and beside it in 14px tabular `--ink-2` "Spark job: N of M partitions · about T left" ("estimating the time left" until a partition is done, "almost done" under a second). The bar is a `role="progressbar"` with `aria-valuenow`, and it starts again for each job;
+- a note, and a Cancel button ("Stopping…" and disabled once pressed).
+
+With reduced motion the bars stand still.
 
 **Tables.** A 1px `--rule` box. The head is sticky, on `--panel`, with a 2px ink underline. Rows have 1px hairlines. Cells are padded 6px 12px. Numeric columns are tabular and right-aligned (left-aligned in single-record tables). Field labels carry their raw field name in 12px mono `--ink-2`. A PASS cell is `--pass`, weight 600. A total row has a 2px ink top rule.
 

@@ -9,6 +9,9 @@ or a plain value. A dict of these is converted entry by entry.
 The checks in :func:`check_code` are a guard against accidents (writing files,
 exporting tables, shelling out), not a security sandbox: only run code you would run
 yourself.
+
+One run uses the session at a time. :func:`progress` reports what it is doing and
+how far its Spark job has got, and :func:`cancel` stops it.
 """
 
 import ast
@@ -18,17 +21,18 @@ import io
 import json
 import math
 import os
+import sys
 import tempfile
 import threading
 import time
 from importlib import metadata
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional, Tuple
 
 import hail as hl
 
 from gnomad_toolbox.assistant.environment import SetupError
 from gnomad_toolbox.assistant.functions import notes_for, toolbox_calls
-from gnomad_toolbox.assistant.session import cache_dir, init_hail
+from gnomad_toolbox.assistant.session import cache_dir, init_hail, spark_context
 
 ALLOWED_IMPORTS = {"hail", "gnomad_toolbox", "gnomad", "math", "collections", "typing"}
 FORBIDDEN_NAMES = {
@@ -78,6 +82,64 @@ CACHE_VERSION = 1
 # Printed output kept per run: enough for the schema of the largest release table.
 MAX_STDOUT = 100_000
 _RUN_LOCK = threading.Lock()
+CANCELLED = "Cancelled: Spark stopped the Hail job."
+# How often a cancelled run's new Spark jobs are cancelled, in seconds.
+CANCEL_EVERY_S = 0.2
+
+
+class _Runs:
+    """
+    The runs of this process: which one holds the session, and what it is doing.
+
+    Each run takes a ticket in order. Cancelling cancels every ticket issued so far:
+    the run holding the session and the runs waiting for it.
+    """
+
+    def __init__(self) -> None:
+        self.lock = threading.Lock()
+        self.issued = 0
+        self.active = 0
+        self.cancel_upto = 0
+        self.waiting = 0
+        self.step = ""
+        self.started = 0.0
+        self.watching = False
+        # Each Spark stage seen running: when it was first seen and its tasks done.
+        self.stages: Dict[int, Tuple[float, int]] = {}
+
+    def ticket(self) -> int:
+        """Take a ticket and wait for the session."""
+        with self.lock:
+            self.issued += 1
+            self.waiting += 1
+            return self.issued
+
+    def start(self, ticket: int) -> bool:
+        """Start a run that holds the session; False if it was cancelled meanwhile."""
+        with self.lock:
+            self.waiting -= 1
+            if ticket <= self.cancel_upto:
+                return False
+            self.active, self.started, self.stages = ticket, time.time(), {}
+            return True
+
+    def set_step(self, text: str) -> None:
+        """Say what the run is doing."""
+        with self.lock:
+            self.step = text
+
+    def finish(self) -> None:
+        """End the run."""
+        with self.lock:
+            self.active, self.step = 0, ""
+
+    def cancelled(self, ticket: int) -> bool:
+        """Tell whether a run was cancelled."""
+        with self.lock:
+            return ticket <= self.cancel_upto
+
+
+_RUNS = _Runs()
 
 
 class CodeRejected(ValueError):
@@ -169,27 +231,54 @@ def to_json(value: Any) -> Any:
     return str(value)
 
 
-def collect(value: Any, limit: int) -> Any:
+def _step(label: str, what: str) -> None:
+    """Say what the run is doing, e.g. "Table 2 of 3 (genomes): counting the rows"."""
+    _RUNS.set_step(f"{label}: {what}" if label else what[0].upper() + what[1:])
+
+
+def collect(value: Any, limit: int, label: str = "") -> Any:
     """
     Run the actions needed to turn ``result`` into data.
 
     :param value: The code's ``result``.
     :param limit: Maximum rows returned per Table.
+    :param label: Which part of the result this is, for progress, e.g. "Table 2 of 3
+        (genomes)".
     :return: JSON-serializable data.
     """
     if isinstance(value, hl.Table):
         # One pass when the Table fits in the limit; count() only when it does not.
+        _step(label, "reading the first rows")
         rows = value.take(limit + 1)
-        n_rows = len(rows) if len(rows) <= limit else value.count()
+        if len(rows) <= limit:
+            n_rows = len(rows)
+        else:
+            _step(label, "counting the rows")
+            n_rows = value.count()
         return {
             "n_rows": n_rows,
             "rows": [to_json(r) for r in rows[:limit]],
             "truncated": n_rows > limit,
         }
     if isinstance(value, hl.expr.Expression):
+        _step(label, "computing the result")
         return to_json(hl.eval(value))
     if isinstance(value, dict):
-        return {str(k): collect(v, limit) for k, v in value.items()}
+        lazy = [
+            k for k, v in value.items() if isinstance(v, (hl.Table, hl.expr.Expression))
+        ]
+        return {
+            str(k): collect(
+                v,
+                limit,
+                (
+                    f"Table {lazy.index(k) + 1} of {len(lazy)} ({k})"
+                    if k in lazy and len(lazy) > 1
+                    else label
+                ),
+            )
+            for k, v in value.items()
+        }
     return to_json(value)
 
 
@@ -212,6 +301,45 @@ def record_reads(paths: List[str]):
         yield
     finally:
         hl.read_table = original
+
+
+class _ThreadStdout(io.TextIOBase):
+    """Standard output that keeps one thread's writes and passes the rest on."""
+
+    def __init__(self, captured: io.StringIO, other: Any) -> None:
+        super().__init__()
+        self.thread = threading.current_thread()
+        self.captured = captured
+        self.other = other
+
+    def write(self, text: str) -> int:
+        """Write to the capture from the capturing thread, else to the original."""
+        if threading.current_thread() is self.thread:
+            return self.captured.write(text)
+        return self.other.write(text)
+
+    def flush(self) -> None:
+        """Flush the original."""
+        self.other.flush()
+
+
+@contextlib.contextmanager
+def capture_stdout(captured: io.StringIO):
+    """
+    Capture what this thread prints while the block runs.
+
+    Unlike contextlib.redirect_stdout, other threads keep printing where they did,
+    e.g. the web server logging progress requests during a run.
+
+    :param captured: Buffer that receives the output.
+    :return: Context manager.
+    """
+    original = sys.stdout
+    sys.stdout = _ThreadStdout(captured, original)
+    try:
+        yield
+    finally:
+        sys.stdout = original
 
 
 def _cache_path(code: str, limit: int) -> str:
@@ -245,7 +373,8 @@ def run_code(code: str, limit: int = 50, use_cache: bool = True) -> Dict[str, An
     :param use_cache: Whether to reuse and store outputs of identical earlier runs.
         Default is True.
     :return: Dict with 'ok', 'code', 'result' or 'error', 'tables_read',
-        'toolbox_functions' (with their filter notes), 'runtime_s', and 'cache'.
+        'toolbox_functions' (with their filter notes), 'runtime_s', and 'cache';
+        'cancelled' is true if :func:`cancel` stopped the run.
     """
     out: Dict[str, Any] = {"code": code}
     try:
@@ -264,21 +393,32 @@ def run_code(code: str, limit: int = 50, use_cache: bool = True) -> Dict[str, An
     namespace: Dict[str, Any] = {"__name__": "__toolbox_run__", "hl": hl}
     stdout = io.StringIO()
     # One run at a time: the session, read recording, and stdout capture are global.
+    ticket = _RUNS.ticket()
     with _RUN_LOCK:
+        if not _RUNS.start(ticket):
+            return {**out, "ok": False, "cancelled": True, "error": CANCELLED}
         start = time.time()
         try:
+            _RUNS.set_step(
+                "Starting Hail" if spark_context() is None else "Running the code"
+            )
             init_hail()
-            with record_reads(paths), contextlib.redirect_stdout(stdout):
+            _RUNS.set_step("Running the code")
+            with record_reads(paths), capture_stdout(stdout):
                 exec(compile(code, "<toolbox code>", "exec"), namespace)  # noqa: S102
                 data = collect(namespace["result"], limit)
         except Exception as e:  # Any failure of the code is reported, not raised.
+            stopped = _RUNS.cancelled(ticket)
             return {
                 **out,
                 "ok": False,
-                "error": _short_error(e),
+                **({"cancelled": True} if stopped else {}),
+                "error": CANCELLED if stopped else _short_error(e),
                 "tables_read": paths,
                 "runtime_s": round(time.time() - start, 1),
             }
+        finally:
+            _RUNS.finish()
     record = {
         "ok": True,
         "result": data,
@@ -291,6 +431,111 @@ def run_code(code: str, limit: int = 50, use_cache: bool = True) -> Dict[str, An
     if use_cache:
         _write_atomic(path, record)
     return {**out, **record, "cache": "miss"}
+
+
+def _spark_job() -> Optional[Dict[str, Any]]:
+    """
+    Report the Spark stages running now, as one job's progress.
+
+    :return: Dict with 'stages', 'tasks' (partitions to process), 'done', 'running',
+        'elapsed_s' (since the first of them was seen), and 'eta_s' (time left at
+        the rate so far; None until a task is done); None if no stage is running.
+    """
+    sc = spark_context()
+    if sc is None:
+        return None
+    try:
+        tracker = sc.statusTracker()
+        infos = [tracker.getStageInfo(i) for i in tracker.getActiveStageIds()]
+    except Exception:  # The tracker is best-effort; no progress is not an error.
+        return None
+    infos = [i for i in infos if i is not None and i.numTasks]
+    if not infos:
+        return None
+    now = time.time()
+    with _RUNS.lock:
+        for i in infos:
+            _RUNS.stages.setdefault(i.stageId, (now, i.numCompletedTasks))
+        seen = [_RUNS.stages[i.stageId] for i in infos]
+    tasks = sum(i.numTasks for i in infos)
+    done = sum(i.numCompletedTasks for i in infos)
+    elapsed = now - min(t for t, _ in seen)
+    # The rate counts only the tasks done while watching, so a stage first seen
+    # half done does not look instant.
+    rate = (done - sum(d for _, d in seen)) / elapsed if elapsed > 0 else 0
+    return {
+        "stages": len(infos),
+        "tasks": tasks,
+        "done": done,
+        "running": sum(i.numActiveTasks for i in infos),
+        "elapsed_s": round(elapsed, 1),
+        "eta_s": round((tasks - done) / rate, 1) if rate > 0 else None,
+    }
+
+
+def progress() -> Dict[str, Any]:
+    """
+    Report what the run holding the session is doing, for a progress bar.
+
+    :return: Dict with 'running', 'waiting' (runs waiting for the session),
+        'stopping' (cancelled but not stopped yet), 'step' (e.g. "Starting Hail" or
+        "Table 2 of 3 (genomes): counting the rows"), 'elapsed_s', and 'job' (see
+        _spark_job; None between Spark jobs).
+    """
+    with _RUNS.lock:
+        active, waiting, step = _RUNS.active, _RUNS.waiting, _RUNS.step
+        started, stopping = _RUNS.started, 0 < _RUNS.active <= _RUNS.cancel_upto
+    return {
+        "running": bool(active),
+        "waiting": waiting,
+        "stopping": stopping,
+        "step": step,
+        "elapsed_s": round(time.time() - started, 1) if active else None,
+        "job": _spark_job() if active else None,
+    }
+
+
+def cancel() -> Dict[str, Any]:
+    """
+    Cancel the run holding the session and the runs waiting for it.
+
+    Spark cancels the run's jobs, and every job it starts until it ends, so its code
+    fails fast and the next run starts. Work outside Spark jobs (starting Hail,
+    reading table metadata) finishes first.
+
+    :return: Dict with 'cancelled': whether a run was running or waiting.
+    """
+    with _RUNS.lock:
+        if not _RUNS.active and not _RUNS.waiting:
+            return {"cancelled": False}
+        _RUNS.cancel_upto = _RUNS.issued
+        watch = not _RUNS.watching
+        _RUNS.watching = True
+    if watch:
+        threading.Thread(
+            target=_stop_jobs, name="cancel-hail-jobs", daemon=True
+        ).start()
+    return {"cancelled": True}
+
+
+def _stop_jobs() -> None:
+    """Cancel Spark jobs until no cancelled run holds the session."""
+    while True:
+        # Stop watching under the same lock as the check, so a cancel that comes
+        # in meanwhile either is seen here or starts a new watcher.
+        with _RUNS.lock:
+            if not 0 < _RUNS.active <= _RUNS.cancel_upto:
+                _RUNS.watching = False
+                return
+        try:
+            sc = spark_context()
+            if sc is not None:
+                sc.cancelAllJobs()
+        except Exception:  # A session that cannot cancel jobs has nothing to stop.
+            with _RUNS.lock:
+                _RUNS.watching = False
+            return
+        time.sleep(CANCEL_EVERY_S)
 
 
 def _short_error(e: BaseException) -> str:

@@ -8,7 +8,7 @@ needs are downloaded.
 """
 
 import os
-from typing import Dict, Mapping, Optional
+from typing import Any, Dict, Mapping, Optional
 from urllib.parse import unquote, urlparse
 
 import hail as hl
@@ -93,3 +93,12 @@ def init_hail(master: str = "local[*]") -> None:
         idempotent=True,
     )
     _INITIALIZED = True
+
+
+def spark_context() -> Optional[Any]:
+    """
+    Return the Spark context of the session, for job progress and cancelling jobs.
+
+    :return: pyspark SparkContext, or None before init_hail has started the session.
+    """
+    return hl.current_backend().sc if _INITIALIZED else None

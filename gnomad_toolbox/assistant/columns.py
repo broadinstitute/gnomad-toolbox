@@ -7,7 +7,8 @@ the frequency index dicts in the release globals. A column's ID is its path in t
 table, e.g. "in_silico_predictors.cadd.phred", "vep.transcript_consequences.hgvsp" (a
 field of each VEP transcript), or "freq[afr_adj]" (one entry of an array indexed by a
 global index dict). Recipes turn chosen columns into an explicit ``ht.select(...)``, or
-group variants by one column and count them, so the code shown is still the code run.
+group variants by columns and count and aggregate each group (e.g. the sum of
+"freq[adj].AF"), so the code shown is still the code run.
 """
 
 import functools
@@ -16,7 +17,7 @@ import keyword
 import os
 import re
 from dataclasses import dataclass
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Tuple, Union
 
 from gnomad_toolbox.assistant.fields import FIELD_DOCS, load_release_globals
 from gnomad_toolbox.assistant.reference import GEN_ANC_LABELS
@@ -25,6 +26,8 @@ SCHEMAS_PATH = os.path.join(os.path.dirname(__file__), "data", "table_schemas.js
 TABLES = ("exomes", "genomes", "joint", "constraint")
 LINE_LENGTH = 88
 MAX_COLUMNS = 80
+MAX_GROUP_BY = 5
+MAX_AGGREGATES = 20
 # Structs whose fields are named without the struct's name in answers, as gnomAD
 # usually names them (vep.most_severe_consequence -> most_severe_consequence).
 NAMESPACES = ("vep", "info", "in_silico_predictors", "allele_info", "histograms")
@@ -106,6 +109,7 @@ CATEGORIES = {
     "mis": "Missense (mis)",
     "syn": "Synonymous (syn)",
 }
+NUMERIC = ("int32", "int64", "float32", "float64")
 CONSTRAINT_GENE = "Gene and transcript"
 # Picker order: the columns most answers need first.
 CATEGORY_ORDER = [
@@ -424,6 +428,7 @@ class Column:
     :param key: Index dict key of an indexed entry, e.g. "afr_adj".
     :param var: Variable holding an indexed entry in the code, e.g. "afr".
     :param stats: Fields of an indexed entry, e.g. ("AC", "AN", "AF", ...).
+    :param stat_types: Types of those fields, e.g. ("int32", "int32", "float64", ...).
     """
 
     id: str
@@ -438,6 +443,65 @@ class Column:
     key: str = ""
     var: str = ""
     stats: Tuple[str, ...] = ()
+    stat_types: Tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class Aggregation:
+    """
+    One way to summarize a column's values over the variants of a group.
+
+    :param code: Hail code, with {} for the value, e.g. "hl.agg.sum({})".
+    :param words: What it computes, with {} for the value, e.g. "sum of {}".
+    :param types: Value types it takes.
+    """
+
+    code: str
+    words: str
+    types: Tuple[str, ...]
+
+
+# Aggregations by name. In answers, an aggregation is named by its name and the value's
+# name, e.g. sum_AF or mean_cadd_phred.
+AGGREGATIONS = {
+    "sum": Aggregation("hl.agg.sum({})", "sum of {}", NUMERIC),
+    "mean": Aggregation("hl.agg.mean({})", "mean of {}", NUMERIC),
+    "median": Aggregation(
+        "hl.agg.approx_median({})", "approximate median of {}", NUMERIC
+    ),
+    "min": Aggregation("hl.agg.min({})", "smallest {}", NUMERIC),
+    "max": Aggregation("hl.agg.max({})", "largest {}", NUMERIC),
+    "stdev": Aggregation("hl.agg.stats({}).stdev", "standard deviation of {}", NUMERIC),
+    "count_true": Aggregation(
+        "hl.agg.count_where({})", "number of variants where {} is true", ("bool",)
+    ),
+    "fraction_true": Aggregation(
+        "hl.agg.fraction({})", "fraction of variants where {} is true", ("bool",)
+    ),
+    "counts": Aggregation(
+        "hl.agg.counter({})", "number of variants with each value of {}", ("str",)
+    ),
+}
+
+
+@dataclass(frozen=True)
+class Value:
+    """
+    A value variants can be aggregated by: a column, or a field of an indexed entry.
+
+    :param id: e.g. "in_silico_predictors.cadd.phred" or "freq[adj].AF".
+    :param name: Name in the answer, e.g. "cadd_phred" or "AF".
+    :param type: Type, e.g. "float64".
+    :param expr: Hail expression, e.g. "ht.in_silico_predictors.cadd.phred", or
+        "adj.AF" for a field of the indexed entry held in the variable adj.
+    :param column: Column it is, or is a field of.
+    """
+
+    id: str
+    name: str
+    type: str
+    expr: str
+    column: Column
 
 
 def parse_type(text: str) -> Any:
@@ -626,6 +690,7 @@ def _indexed_columns(
     array = path[-1]
     index, keys = _index_dict(table, struct, array)
     fields = [f for f, _ in element[1]]
+    types = {f: type_name(t) for f, t in element[1]}
     stats = tuple(sorted(fields, key=lambda f: (STAT_ORDER + fields).index(f)))
     prefix = f"{struct}_" if struct else ""
     type_ = f"struct{{{', '.join(stats)}}}"
@@ -649,6 +714,7 @@ def _indexed_columns(
                 key=key,
                 var=var,
                 stats=stats,
+                stat_types=tuple(types[s] for s in stats),
             )
         )
     return out
@@ -793,6 +859,46 @@ def _by_id(table: str) -> Dict[str, Column]:
     return {c.id: c for c in table_columns(table)}
 
 
+def aggregations_for(type_: str) -> List[str]:
+    """
+    Name the aggregations that take values of a type.
+
+    :param type_: Type, e.g. "float64".
+    :return: Aggregation names, e.g. ["sum", "mean", ...]; [] if there are none.
+    """
+    return [name for name, a in AGGREGATIONS.items() if type_ in a.types]
+
+
+@functools.lru_cache(maxsize=None)
+def table_values(table: str) -> Dict[str, Value]:
+    """
+    Map the IDs of the values variants can be aggregated by to the values.
+
+    Values are the columns that are numbers or true/false, the text columns variants
+    can be grouped by, and each number field of an indexed entry (e.g.
+    "freq[adj].AF"). The constraint table has none: its rows are transcripts.
+
+    :param table: Table name.
+    :return: Dict of value ID to value, in column order.
+    """
+    out: Dict[str, Value] = {}
+    if _check_table(table) == "constraint":
+        return out
+    for c in table_columns(table):
+        if c.key:
+            for name, stat, type_ in zip(c.names, c.stats, c.stat_types):
+                if aggregations_for(type_):
+                    id_ = f"{c.id}.{stat}"
+                    out[id_] = Value(id_, name, type_, f"{c.var}.{stat}", c)
+        elif (
+            not c.subfield
+            and aggregations_for(c.type)
+            and (c.type != "str" or c.groupable)
+        ):
+            out[c.id] = Value(c.id, c.names[0], c.type, c.path, c)
+    return out
+
+
 def describe_columns(
     table: str, search: Optional[str] = None, groupable_only: bool = False
 ) -> Dict[str, Any]:
@@ -804,8 +910,12 @@ def describe_columns(
         word of this (case-insensitive), e.g. "cadd" or "nfe freq".
     :param groupable_only: Keep only columns that can group variants.
     :return: Dict with 'table', 'version', 'key' (always shown), 'defaults' (shown
-        when none are chosen), 'categories' (in order), and 'columns', each with
-        'id', 'names', 'type', 'category', 'description', and 'groupable'.
+        when none are chosen), 'categories' (in order), 'aggregations' (each
+        aggregation's name, what it computes, its Hail code, and the types it takes),
+        and 'columns', each with 'id', 'names', 'type', 'category', 'description',
+        'groupable', and 'aggregate' (the values it gives aggregations: its own ID,
+        or for an indexed entry one ID per field, e.g. "freq[adj].AF", each with its
+        name, type, and aggregations).
     """
     words = (search or "").lower().split()
     columns = [
@@ -814,6 +924,9 @@ def describe_columns(
         if (c.groupable or not groupable_only)
         and all(w in " ".join([c.id, *c.names, c.description]).lower() for w in words)
     ]
+    values: Dict[str, List[Value]] = {}
+    for v in table_values(table).values():
+        values.setdefault(v.column.id, []).append(v)
     schema = table_schemas()[table]
     return {
         "table": table,
@@ -824,6 +937,14 @@ def describe_columns(
             dict.fromkeys(c.category for c in columns),
             key=lambda name: (CATEGORY_ORDER + [name]).index(name),
         ),
+        "aggregations": {
+            name: {
+                "words": a.words.format("x"),
+                "code": a.code.format("x"),
+                "types": list(a.types),
+            }
+            for name, a in AGGREGATIONS.items()
+        },
         "columns": [
             {
                 "id": c.id,
@@ -832,6 +953,15 @@ def describe_columns(
                 "category": c.category,
                 "description": c.description,
                 "groupable": c.groupable,
+                "aggregate": [
+                    {
+                        "id": v.id,
+                        "name": v.name,
+                        "type": v.type,
+                        "aggregations": aggregations_for(v.type),
+                    }
+                    for v in values.get(c.id, [])
+                ],
             }
             for c in columns
         ],
@@ -865,24 +995,112 @@ def check_columns(table: str, ids: Sequence[str]) -> List[str]:
     return ids
 
 
-def check_group_by(table: str, column: str) -> str:
+def check_group_by(
+    table: str,
+    ids: Union[str, Sequence[str]],
+    extra: Optional[Dict[str, str]] = None,
+) -> List[str]:
     """
-    Validate a column to group variants by.
+    Validate the columns to group variants by.
 
     :param table: Table name.
-    :param column: Column ID.
-    :return: The ID.
-    :raises ValueError: If it is not a groupable column of the table.
+    :param ids: Column ID, or IDs, e.g. ["vep.most_severe_consequence", "filters"].
+    :param extra: Other IDs allowed, with what grouping by them gives, e.g.
+        {"gene_symbols": "counts per listed gene"}.
+    :return: The IDs, in order, without repeats.
+    :raises ValueError: If there are none or more than MAX_GROUP_BY, or one is not a
+        groupable column of the table.
     """
-    column = column.strip()
-    found = _by_id(_check_table(table)).get(column)
-    if found is None or not found.groupable:
-        choices = ", ".join(c.id for c in table_columns(table) if c.groupable)
+    extra = extra or {}
+    if isinstance(ids, str):
+        ids = [ids]
+    if not all(isinstance(i, str) for i in ids):
+        raise ValueError("group_by must be a column ID or a list of column IDs")
+    ids = list(dict.fromkeys(i.strip() for i in ids))
+    if not ids:
+        raise ValueError("Choose at least one column to group by")
+    if len(ids) > MAX_GROUP_BY:
+        raise ValueError(f"Group by at most {MAX_GROUP_BY} columns")
+    known = _by_id(_check_table(table))
+    for i in ids:
+        found = known.get(i)
+        if i not in extra and (found is None or not found.groupable):
+            choices = ", ".join(c.id for c in table_columns(table) if c.groupable)
+            raise ValueError(
+                f"{i!r} cannot group variants in the {table} table; choose one of "
+                f"{choices}" + "".join(f", or {k} ({v})" for k, v in extra.items())
+            )
+    return ids
+
+
+def check_aggregates(table: str, specs: Union[str, Sequence[str]]) -> List[str]:
+    """
+    Validate aggregations, each written "NAME:VALUE", e.g. "sum:freq[adj].AF".
+
+    :param table: Table name.
+    :param specs: Aggregation, or aggregations, e.g. ["mean:in_silico_predictors.
+        cadd.phred", "count_true:region_flags.lcr"].
+    :return: The aggregations, without spaces around ":", in order, without repeats.
+    :raises ValueError: If there are none or more than MAX_AGGREGATES, or one is not
+        an aggregation that applies to a value of the table (see table_values).
+    """
+    if isinstance(specs, str):
+        specs = [specs]
+    if not all(isinstance(s, str) for s in specs):
         raise ValueError(
-            f"{column!r} cannot group variants in the {table} table; choose one of "
-            f"{choices}"
+            "aggregates must be a list of NAME:COLUMN strings, e.g. 'sum:freq[adj].AF'"
         )
-    return column
+    values = table_values(_check_table(table))
+    out = []
+    for spec in specs:
+        name, sep, value_id = (part.strip() for part in spec.partition(":"))
+        if not sep or name not in AGGREGATIONS:
+            raise ValueError(
+                f"{spec.strip()!r} is not an aggregation; write NAME:COLUMN, e.g. "
+                f"'sum:freq[adj].AF', with NAME one of {', '.join(AGGREGATIONS)}"
+            )
+        value = values.get(value_id)
+        if value is None:
+            raise ValueError(
+                f"{value_id!r} cannot be aggregated in the {table} table: choose a "
+                "number, true/false, or groupable text column, or a field of an "
+                "indexed entry such as freq[adj].AF (list_table_columns, or the column "
+                "picker, gives each column's aggregations)"
+            )
+        allowed = aggregations_for(value.type)
+        if name not in allowed:
+            raise ValueError(
+                f"{name} does not apply to {value_id} ({value.type}); choose "
+                f"{', '.join(allowed)}"
+            )
+        out.append(f"{name}:{value_id}")
+    out = list(dict.fromkeys(out))
+    if not out:
+        raise ValueError("Choose at least one aggregation")
+    if len(out) > MAX_AGGREGATES:
+        raise ValueError(f"Choose at most {MAX_AGGREGATES} aggregations")
+    return out
+
+
+def _split_last_call(arg: str) -> str:
+    """
+    Split an argument at its last bracket pair, as black splits a line too long.
+
+    :param arg: Argument source on one line, e.g. "x=hl.agg.sum(ht.a.b)".
+    :return: The argument on three lines: up to the opening bracket, the inside
+        indented, and the closing bracket with what follows it; the argument
+        unchanged if it has no brackets.
+    """
+    close = max(arg.rfind(")"), arg.rfind("]"))
+    if close < 0:
+        return arg
+    depth = 0
+    for i in range(close, -1, -1):
+        depth += arg[i] in ")]"
+        depth -= arg[i] in "(["
+        if not depth:
+            return f"{arg[: i + 1]}\n    {arg[i + 1 : close]}\n{arg[close:]}"
+    return arg
 
 
 def call_lines(head: str, args: Sequence[str], indent: int = 0) -> List[str]:
@@ -905,6 +1123,8 @@ def call_lines(head: str, args: Sequence[str], indent: int = 0) -> List[str]:
         return [f"{pad}{head}(", inner, f"{pad})"]
     lines = [f"{pad}{head}("]
     for a in args:
+        if "\n" not in a and len(f"{pad}    {a},") > LINE_LENGTH:
+            a = _split_last_call(a)
         lines += [f"{pad}    {line}" for line in a.split("\n")]
         lines[-1] += ","
     return lines + [f"{pad})"]
@@ -982,22 +1202,129 @@ def select_lines(
     return lines + call_lines("result = ht.select", args), names
 
 
-def group_lines(table: str, column: str) -> Tuple[List[str], str]:
+def _aggregate_args(table: str, specs: Sequence[str]) -> Tuple[List[str], List[str]]:
     """
-    Render the code that counts variants per value of a column, largest group first.
+    Render the arguments that count the variants and compute each aggregation.
 
     :param table: Table name.
-    :param column: Valid groupable column ID (see check_group_by).
-    :return: Code lines and the grouping field's name in the answer.
+    :param specs: Valid aggregations (see check_aggregates).
+    :return: Code lines holding the indexed entries the aggregations read (e.g.
+        'adj = ht.freq[ht.freq_index_dict["adj"]]'), and the arguments, starting with
+        "n_variants=hl.agg.count()".
     """
-    c = _by_id(table)[column]
-    name = c.names[0]
-    lines = [
-        *call_lines("grouped = ht.group_by", [f"{name}={c.path}"]),
-        "counts = grouped.aggregate(n_variants=hl.agg.count())",
+    values = table_values(table)
+    entries: List[str] = []
+    args = ["n_variants=hl.agg.count()"]
+    for spec in specs:
+        name, value_id = spec.split(":", 1)
+        v = values[value_id]
+        if v.column.key:
+            entry = _entry_lines(v.column)
+            if entry[0] not in entries:
+                entries += entry
+        args.append(f"{name}_{v.name}={AGGREGATIONS[name].code.format(v.expr)}")
+    return entries, args
+
+
+def _arg_names(args: Sequence[str]) -> List[str]:
+    """
+    Return the names of keyword arguments, checking that none repeats.
+
+    :param args: Arguments, e.g. ["n_variants=hl.agg.count()"].
+    :return: Names, e.g. ["n_variants"].
+    :raises ValueError: If two arguments have the same name.
+    """
+    names = [a.split("=")[0] for a in args]
+    repeated = sorted({n for n in names if names.count(n) > 1})
+    if repeated:
+        raise ValueError(
+            f"Two fields of the answer would both be named {repeated[0]!r}"
+        )
+    return names
+
+
+def group_lines(
+    table: str,
+    ids: Sequence[str],
+    aggregates: Sequence[str] = (),
+    explode: Optional[Tuple[str, str]] = None,
+) -> Tuple[List[str], List[str]]:
+    """
+    Render the code that groups variants, counts and aggregates each group, largest first.
+
+    :param table: Table name.
+    :param ids: Valid column IDs to group by (see check_group_by).
+    :param aggregates: Valid aggregations (see check_aggregates).
+    :param explode: An array column among ids and the name of one of its entries,
+        e.g. ("gene_symbols", "gene"). Each variant first gets one row per entry, so
+        it counts once for each.
+    :return: Code lines and the answer's field names.
+    """
+    known = _by_id(table)
+    lines: List[str] = []
+    keys: List[str] = []
+    for i in ids:
+        if explode and i == explode[0]:
+            lines.append(f'ht = ht.explode(ht.{i}, name="{explode[1]}")')
+            keys.append(f"{explode[1]}=ht.{explode[1]}")
+        else:
+            keys.append(f"{known[i].names[0]}={known[i].path}")
+    entries, args = _aggregate_args(table, aggregates)
+    names = _arg_names(keys + args)
+    lines += [
+        *entries,
+        *call_lines("grouped = ht.group_by", keys),
+        *call_lines("counts = grouped.aggregate", args),
         "result = counts.order_by(hl.desc(counts.n_variants))",
     ]
-    return lines, name
+    return lines, names
+
+
+def totals_lines(table: str, aggregates: Sequence[str]) -> Tuple[List[str], List[str]]:
+    """
+    Render the code that counts and aggregates all the variants, as one row.
+
+    :param table: Table name.
+    :param aggregates: Valid aggregations (see check_aggregates).
+    :return: Code lines and the answer's field names.
+    """
+    entries, args = _aggregate_args(table, aggregates)
+    names = _arg_names(args)
+    lines = [
+        *entries,
+        *call_lines("totals = hl.struct", args),
+        "result = ht.aggregate(totals)",
+    ]
+    return lines, names
+
+
+def aggregate_words(table: str, aggregates: Sequence[str]) -> List[str]:
+    """
+    Describe aggregations in words, naming each with its field in the answer.
+
+    :param table: Table name.
+    :param aggregates: Valid aggregations.
+    :return: e.g. ["sum_AF (sum of freq[adj].AF)"].
+    """
+    values = table_values(table)
+    out = []
+    for spec in aggregates:
+        name, value_id = spec.split(":", 1)
+        words = AGGREGATIONS[name].words.format(value_id)
+        out.append(f"{name}_{values[value_id].name} ({words})")
+    return out
+
+
+def group_names(table: str, ids: Sequence[str]) -> List[str]:
+    """
+    Return the answer's names of the columns variants are grouped by.
+
+    :param table: Table name.
+    :param ids: Valid column IDs (an ID that is not a column is its own name).
+    :return: Names, e.g. ["most_severe_consequence"].
+    """
+    known = _by_id(table)
+    return [known[i].names[0] if i in known else i for i in ids]
 
 
 def column_words(table: str, ids: Sequence[str]) -> str:

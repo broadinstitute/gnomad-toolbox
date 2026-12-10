@@ -121,6 +121,22 @@ def test_recipe_browser_pages(no_hail) -> None:
             "not both",
         ),
         ("/api/region", {"region": "1-1-2", "group_by": "freq[adj]"}, "cannot group"),
+        ("/api/gene", {"gene": "PCSK9", "group_by": ["filters", 3]}, "column ID"),
+        (
+            "/api/gene",
+            {"gene": "PCSK9", "aggregates": "sum:freq[adj].AF"},
+            "list of NAME:COLUMN strings",
+        ),
+        (
+            "/api/region",
+            {"region": "1-1-2", "aggregates": ["sum:filters"]},
+            "cannot be aggregated",
+        ),
+        (
+            "/api/gene_list",
+            {"genes": ["PCSK9"], "aggregates": ["mean:region_flags.lcr"]},
+            "mean does not apply",
+        ),
         ("/api/constraint", {"gene": "PCSK9", "columns": ["filters"]}, "not a column"),
         ("/api/columns", {"table": "nope"}, "table must be one of"),
         ("/api/run", {"code": "  "}, "result"),
@@ -166,6 +182,37 @@ def test_columns_catalog_and_choices(no_hail) -> None:
         "/api/gene", {"gene": "PCSK9", "group_by": "", "code_only": True}
     )
     assert status == 200 and "group_by" not in data["code"]
+    status, data = web.handle_api(
+        "/api/gene",
+        {
+            "gene": "PCSK9",
+            "group_by": ["vep.most_severe_consequence", "filters"],
+            "aggregates": ["sum:freq[adj].AF", "counts:vep.variant_class"],
+            "code_only": True,
+        },
+    )
+    assert status == 200, data
+    assert "filters=ht.filters" in data["code"]
+    assert "    counts_variant_class=hl.agg.counter(ht.vep.variant_class)," in (
+        data["code"]
+    )
+    status, data = web.handle_api(
+        "/api/region_list",
+        {"regions": ["1-100-200"], "aggregates": ["max:freq[adj].AF"], "code_only": True},
+    )
+    assert status == 200 and "result = ht.aggregate(totals)" in data["code"]
+    status, data = web.handle_api(
+        "/api/gene", {"gene": "PCSK9", "aggregates": [], "code_only": True}
+    )
+    assert status == 200 and "aggregate" not in data["code"]
+
+
+def test_progress_and_cancel_endpoints(no_hail) -> None:
+    """With nothing running, progress is idle and cancel stops nothing."""
+    status, data = web.handle_api("/api/progress", {})
+    assert status == 200
+    assert (data["running"], data["waiting"], data["job"]) == (False, 0, None)
+    assert web.handle_api("/api/cancel", {}) == (200, {"cancelled": False})
 
 
 def test_list_endpoints(no_hail) -> None:

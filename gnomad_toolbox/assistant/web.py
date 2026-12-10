@@ -50,7 +50,7 @@ from gnomad_toolbox.assistant.recipes import (
     region_variants,
     variant_pext,
 )
-from gnomad_toolbox.assistant.runner import run_code
+from gnomad_toolbox.assistant.runner import cancel, progress, run_code
 
 PAGE_PATH = os.path.join(os.path.dirname(__file__), "data", "ui.html")
 # The page can show the gnomAD browser in a frame; answers never come from it.
@@ -136,19 +136,40 @@ def _columns(payload: Dict[str, Any]) -> Optional[List[str]]:
     return value
 
 
-def _group_by(payload: Dict[str, Any]) -> Optional[str]:
+def _group_by(payload: Dict[str, Any]) -> Optional[List[str]]:
     """
-    Read the optional column to group variants by.
+    Read the optional columns to group variants by.
 
     :param payload: Request JSON.
-    :return: Column ID, or None (also for "") to list the variants.
-    :raises ValueError: If it is not a string.
+    :return: Column IDs (one ID is a list of one), or None (also for "" and []) to
+        not group the variants.
+    :raises ValueError: If it is neither a column ID nor a list of them.
     """
     value = payload.get("group_by")
-    if value in (None, ""):
+    if value in (None, "", []):
         return None
-    if not isinstance(value, str):
-        raise ValueError("group_by must be a column ID")
+    if isinstance(value, str):
+        return [value]
+    if not isinstance(value, list) or not all(isinstance(c, str) for c in value):
+        raise ValueError("group_by must be a column ID or a list of column IDs")
+    return value
+
+
+def _aggregates(payload: Dict[str, Any]) -> Optional[List[str]]:
+    """
+    Read the optional aggregations of each group, or of all the variants.
+
+    :param payload: Request JSON.
+    :return: Aggregations, e.g. ["sum:freq[adj].AF"], or None (also for []).
+    :raises ValueError: If it is not a list of strings.
+    """
+    value = payload.get("aggregates")
+    if value in (None, []):
+        return None
+    if not isinstance(value, list) or not all(isinstance(a, str) for a in value):
+        raise ValueError(
+            "aggregates must be a list of NAME:COLUMN strings, e.g. 'sum:freq[adj].AF'"
+        )
     return value
 
 
@@ -228,6 +249,7 @@ def _gene(payload: Dict[str, Any]) -> Dict[str, Any]:
             data_type=_data_type(payload),
             columns=_columns(payload),
             group_by=_group_by(payload),
+            aggregates=_aggregates(payload),
         ),
         payload,
     )
@@ -287,6 +309,7 @@ def _gene_list(payload: Dict[str, Any]) -> Dict[str, Any]:
             data_type=_data_type(payload),
             columns=_columns(payload),
             group_by=_group_by(payload),
+            aggregates=_aggregates(payload),
         ),
         payload,
     )
@@ -311,6 +334,7 @@ def _region_list(payload: Dict[str, Any]) -> Dict[str, Any]:
             data_type=_data_type(payload),
             columns=_columns(payload),
             group_by=_group_by(payload),
+            aggregates=_aggregates(payload),
         ),
         payload,
     )
@@ -411,6 +435,7 @@ def _region(payload: Dict[str, Any]) -> Dict[str, Any]:
             data_type=_data_type(payload),
             columns=_columns(payload),
             group_by=_group_by(payload),
+            aggregates=_aggregates(payload),
         ),
         payload,
     )
@@ -657,6 +682,26 @@ def _run(payload: Dict[str, Any]) -> Dict[str, Any]:
     return {**out, "browser_pages": browser_pages(code)}
 
 
+def _progress(payload: Dict[str, Any]) -> Dict[str, Any]:
+    """
+    Report the progress of the run in Hail, for the page's progress bar.
+
+    :param payload: Request JSON (unused).
+    :return: See runner.progress.
+    """
+    return progress()
+
+
+def _cancel(payload: Dict[str, Any]) -> Dict[str, Any]:
+    """
+    Cancel the run in Hail (and any waiting for it).
+
+    :param payload: Request JSON (unused).
+    :return: See runner.cancel.
+    """
+    return cancel()
+
+
 ROUTES = {
     "/api/variant": _variant,
     "/api/gene": _gene,
@@ -676,6 +721,8 @@ ROUTES = {
     "/api/run": _run,
     "/api/columns": _table_columns,
     "/api/read_list": _read_list,
+    "/api/progress": _progress,
+    "/api/cancel": _cancel,
 }
 
 
