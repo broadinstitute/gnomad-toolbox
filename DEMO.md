@@ -633,6 +633,32 @@ main and are not fixed here unless noted.
       decile cutoffs put 869 genes one decile off (decile 0 would have 1,859 genes,
       not 1,826). Finding 12 implied the v4.1.2 bins match that global. Use the
       `upper_bin_*` fields.
+19. **New toolbox functions (step 3, pext).** In `filtering/pext.py`; checked live on
+    pext v10:
+    - `get_pext_regions`: a gene's coding bases as stretches of equal pext, with
+      the mean over GTEx tissues and any requested tissues. PCSK9 gives the same 13
+      regions, bounds, and means as the browser's gene table (`pext.regions`);
+      SCN2A gives the same 30. TTN (114,586 bases, 397 regions) takes 3.5 s. NaN
+      (the gene is not expressed, e.g. OR4F5) becomes 0, as in the browser's data
+      pipeline.
+    - `get_pext_for_variants`: one row per variant and gene annotation. A variant
+      with two consequences in a gene has two rows (1-55044011-A-C: missense 0.50
+      and start_lost 0.39, at another transcript's start codon). Indels get the
+      base-level score of their position, and variants outside coding bases get an
+      empty row.
+    - `annotate_pext`: adds `pext` and `pext_level` to a variant table, reading only
+      the pext rows at its positions. Of PCSK9's 181 HC pLoFs, 55 get an
+      annotation-level score, 83 (frameshifts) a base-level one, and 43 none (41
+      intronic splice sites and 2 insertions just outside an exon). 4.9 s.
+    - Finding: the annotation-level table has only missense, synonymous,
+      stop-gained, start-lost, and incomplete-terminal-codon SNVs in coding bases. It
+      has no splice-site rows, so intronic splice variants have no pext. Its scores
+      are never above the base-level score of the same position (checked on PCSK9
+      and SCN2A).
+    - Finding: no gene in the browser's gene table
+      (`gnomad.genes.GRCh38.GENCODEv39.pext.flags.ht`, 61,487 genes) has a pext
+      flag, so that table gives no gene the browser's `low_max_pext` warning. The
+      toolbox therefore does not read it.
 
 ## Known limitations
 

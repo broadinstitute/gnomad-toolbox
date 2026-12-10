@@ -52,12 +52,20 @@ from gnomad_toolbox.filtering.frequency import (
     get_frequencies_by_group,
     get_joint_frequencies,
 )
+from gnomad_toolbox.filtering.pext import (
+    annotate_pext,
+    get_pext_for_variants,
+    get_pext_regions,
+)
 from gnomad_toolbox.filtering.variant import (
     annotate_clinvar,
     filter_by_gene_symbol,
     get_variant_qc,
 )
-from gnomad_toolbox.filtering.vep import filter_by_consequence_category
+from gnomad_toolbox.filtering.vep import (
+    filter_by_consequence_category,
+    filter_to_high_confidence_loftee,
+)
 
 pytestmark = pytest.mark.live
 
@@ -376,3 +384,30 @@ def test_constraint_functions_live() -> None:
     assert s.n_background_genes == 17839
     one = summarize_gene_list_constraint(["PCSK9"]).pooled.lof
     assert one.oe_ci_upper == pytest.approx(pcsk9.lof.oe_ci.upper, rel=1e-12)
+
+
+def test_pext_functions_live() -> None:
+    """The pext regions match the browser's; variants fall back to base level."""
+    init_hail()
+    regions = get_pext_regions("pcsk9", tissues="liver").collect()
+    assert len(regions) == 13 and sum(r.bases for r in regions) == 2076
+    first = regions[0]
+    assert str(first.interval) == "[chr1:55039838-55040044]"
+    assert round(first.exp_prop_mean, 6) == 0.504409
+    assert 0 < first.Liver <= 1
+    rows = get_pext_for_variants(
+        ["1-55039870-G-A", "1-55044011-A-C", "1-55000000-A-G"]
+    ).collect()
+    found = sorted((r.locus.position, r.most_severe_consequence, r.pext_level) for r in rows)
+    assert found == [
+        (55000000, None, None),
+        (55039870, "stop_gained", "annotation_level"),
+        (55044011, "missense_variant", "annotation_level"),
+        (55044011, "start_lost", "annotation_level"),
+    ]
+    ht = filter_to_high_confidence_loftee(
+        gene_symbol="PCSK9", ht=filter_by_gene_symbol("PCSK9", data_type="exomes")
+    )
+    ht = annotate_pext(ht, "PCSK9")
+    levels = ht.aggregate(hl.agg.counter(ht.pext_level))
+    assert levels == {"annotation_level": 55, "base_level": 83, None: 43}

@@ -64,7 +64,9 @@ How to answer:
   find_low_coverage_regions; for constraint across genes: get_all_gene_constraint
   (one row per gene), filter_by_constraint (LOEUF, LOEUF decile, pLI, missense Z
   cutoffs), and summarize_gene_list_constraint (a gene list's pooled obs/exp and
-  LOEUF, and its LOEUF compared with other genes).
+  LOEUF, and its LOEUF compared with other genes); for expression (pext):
+  get_pext_regions (a gene's pext regions, as on the browser), get_pext_for_variants,
+  and annotate_pext (add pext to a variant table).
 - Every answer must contain: the answer with its data type (exomes, genomes, or
   joint) and gnomAD version; the exact `code` from the tool result in a ```python
   block, unchanged; what each step does; the filters applied and the filters NOT

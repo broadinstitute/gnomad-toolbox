@@ -427,7 +427,60 @@ FUNCTION_NOTES: Dict[str, Dict[str, Any]] = {
     "get_pext_for_variant": {
         "does": "Returns the annotation-level pext (expression) scores for a variant.",
         "applies": ["One variant."],
-        "does_not_apply": [],
+        "does_not_apply": [
+            "Indels and variants outside coding bases have no row; "
+            "get_pext_for_variants falls back to the base-level score.",
+        ],
+    },
+    "get_pext_regions": {
+        "does": (
+            "pext along genes' coding bases, one row per stretch of bases with the "
+            "same scores, as on the browser's gene page (PCSK9: 13 regions): "
+            "interval, bases, exp_prop_mean (mean over GTEx tissues), and requested "
+            "tissues (any case, or 'all')."
+        ),
+        "applies": [
+            "Base-level pext Table (v10, GTEx v10), the gene's own rows; NaN (gene "
+            "not expressed) is 0, as on the browser.",
+        ],
+        "does_not_apply": [
+            "Only coding bases have rows (no UTRs or introns).",
+            "No cutoff is applied; choose one and say which.",
+        ],
+    },
+    "get_pext_for_variants": {
+        "does": (
+            "pext of variants: one row per variant and gene annotation with "
+            "most_severe_consequence, lof, pext, and pext_level."
+        ),
+        "applies": [
+            "Annotation-level score (SNVs in coding bases; a row per consequence, "
+            "e.g. missense and start_lost); else the base-level score of the "
+            "position (indels), pext_level='base_level'.",
+            "NaN (gene not expressed) is 0.",
+        ],
+        "does_not_apply": [
+            "Variants outside coding bases (e.g. intronic splice sites) get one row "
+            "with pext missing.",
+        ],
+    },
+    "annotate_pext": {
+        "does": (
+            "Adds pext and pext_level to a variant Table (keyed by locus and "
+            "alleles), e.g. to keep pLoFs in expressed exons: "
+            "ht.filter(ht.pext >= 0.2)."
+        ),
+        "applies": [
+            "Annotation-level score, else the base-level score of the position; "
+            "in gene_symbol if given, else the highest over genes (and over a "
+            "variant's consequences).",
+            "Reads only the pext rows at the Table's positions (one job collects "
+            "them first), so narrow the Table to genes, regions or variants first.",
+        ],
+        "does_not_apply": [
+            "Intronic splice-site variants have no pext (missing; a filter on pext "
+            "drops them).",
+        ],
     },
     "get_variant_count_by_freq_bin": {
         "does": "Counts variants in adj allele frequency bins.",

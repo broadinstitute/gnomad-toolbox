@@ -27,6 +27,7 @@ from evals.hail_grade import (
     evaluate_table,
     init_hail,
     release_globals,
+    release_table,
 )
 from gnomad_toolbox.analysis.general import get_variant_count_by_freq_bin
 from gnomad_toolbox.assistant.columns import DEFAULT_COLUMNS
@@ -2403,3 +2404,225 @@ def test_pooled_oe_matches_loeuf() -> None:
     assert oe.oe_ci_upper == pytest.approx(1.1441346736692857, rel=1e-12)
     assert oe.oe_ci_lower == pytest.approx(0.7416265467075939, rel=1e-12)
     assert filtering_constraint._pooled_oe(0, 0.0).oe is None
+
+
+PEXT_TISSUES = ["Liver", "Brain_Cortex"]
+
+
+@pytest.fixture
+def stand_in_pext(stand_in_reads, monkeypatch):
+    """Read stand-in pext tables (two tissues) whose globals hl.eval sees."""
+    init_hail()
+    tissue = hl.tstruct(
+        transcript_expression=hl.tfloat64, expression_proportion=hl.tfloat64
+    )
+    globals_type = hl.tstruct(
+        tissues=hl.tarray(hl.tstr), exp_prop_mean_tissues=hl.tarray(hl.tstr)
+    )
+    base = dict(
+        locus=hl.tlocus("GRCh38"),
+        gene_id=hl.tstr,
+        gene_symbol=hl.tstr,
+        exp_prop_mean=hl.tfloat64,
+        **{t: tissue for t in PEXT_TISSUES},
+    )
+    annotation = dict(
+        alleles=hl.tarray(hl.tstr),
+        most_severe_consequence=hl.tstr,
+        lof=hl.tstr,
+        lof_flags=hl.tstr,
+        **base,
+    )
+
+    def read(path, **kw):
+        level = "annotation_level" in path
+        t = hl.ttable(
+            globals_type,
+            hl.tstruct(**(annotation if level else base)),
+            ["locus", "alleles"] if level else ["locus"],
+        )
+        return hl.Table(
+            ir.TableRead(ir.TableNativeReader(path, None, False), _assert_type=t)
+        )
+
+    pext_globals = {"tissues": PEXT_TISSUES, "exp_prop_mean_tissues": PEXT_TISSUES}
+    monkeypatch.setattr(hl, "read_table", read)
+    monkeypatch.setattr(
+        hl,
+        "eval",
+        lambda expr, *a, **k: _to_hail(
+            evaluate(expr._ir, {"global": pext_globals}), expr.dtype
+        ),
+    )
+
+
+def test_pext_tissue_names(stand_in_pext) -> None:
+    """Tissues match in any case; "all" gives every tissue; unknown ones fail."""
+    ht = _get_dataset(dataset="pext", data_type="base_level", version="v10")
+    assert filtering_pext._tissue_names(ht, None) == []
+    assert filtering_pext._tissue_names(ht, " liver") == ["Liver"]
+    assert filtering_pext._tissue_names(ht, ["BRAIN_cortex", "Liver"]) == [
+        "Brain_Cortex",
+        "Liver",
+    ]
+    assert filtering_pext._tissue_names(ht, "All") == PEXT_TISSUES
+    with pytest.raises(ValueError, match="Unknown pext tissue.*Tissues: Liver"):
+        filtering_pext._tissue_names(ht, ["Liver", "Heart"])
+
+
+def test_pext_score_is_zero_for_nan() -> None:
+    """A NaN (the gene is not expressed) or missing score becomes 0."""
+    init_hail()
+    for value, expected in [(0.5, 0.5), (float("nan"), 0.0), (None, 0.0)]:
+        expr = filtering_pext._score(hl.literal(value, dtype=hl.tfloat64))
+        assert evaluate(expr._ir, {}) == expected
+
+
+def test_pext_regions_merge_equal_bases() -> None:
+    """Consecutive bases of a gene with the same scores form one region."""
+    init_hail()
+    rows = [
+        ("GENEA", "ENSG1", "chr1", 100, (0.5, 0.4)),
+        ("GENEA", "ENSG1", "chr1", 101, (0.5, 0.4)),
+        # A different tissue score starts a new region.
+        ("GENEA", "ENSG1", "chr1", 102, (0.5, 0.3)),
+        # So does a gap, with the same scores.
+        ("GENEA", "ENSG1", "chr1", 200, (0.5, 0.3)),
+        # And another gene at the next base.
+        ("GENEB", "ENSG2", "chr1", 201, (0.5, 0.3)),
+    ]
+    regions = filtering_pext._pext_regions(rows, "GRCh38")
+    assert [(r.gene_symbol, str(r.interval), r.bases, r.scores) for r in regions] == [
+        ("GENEA", "[chr1:100-101]", 2, (0.5, 0.4)),
+        ("GENEA", "[chr1:102-102]", 1, (0.5, 0.3)),
+        ("GENEA", "[chr1:200-200]", 1, (0.5, 0.3)),
+        ("GENEB", "[chr1:201-201]", 1, (0.5, 0.3)),
+    ]
+
+
+def test_get_pext_regions(stand_in_pext, monkeypatch) -> None:
+    """Regions name the gene, its bases, the mean, and each requested tissue."""
+    rows = _gencode()
+    monkeypatch.setattr(
+        filtering_variant,
+        "get_gencode_features",
+        lambda genes, **kw: [r for r in rows if r.gene in {g.upper() for g in genes}],
+    )
+    values = [("GENEA", "ENSG1", "chr1", p, (0.9, 0.8)) for p in range(2000, 2101)]
+    values += [("GENEA", "ENSG1", "chr1", p, (0.1, 0.0)) for p in range(3000, 3101)]
+    monkeypatch.setattr(hl.Table, "aggregate", lambda self, expr: values[::-1])
+    made = []
+    monkeypatch.setattr(
+        hl.Table,
+        "parallelize",
+        lambda rows, schema, **kw: made.append((rows, schema)),
+    )
+    filtering_pext.get_pext_regions("genea", tissues="liver")
+    out, schema = made[0]
+    assert list(schema) == [
+        "gene_symbol",
+        "gene_id",
+        "interval",
+        "bases",
+        "exp_prop_mean",
+        "Liver",
+    ]
+    assert [(str(r.interval), r.bases, r.exp_prop_mean, r.Liver) for r in out] == [
+        ("[chr1:2000-2100]", 101, 0.9, 0.8),
+        ("[chr1:3000-3100]", 101, 0.1, 0.0),
+    ]
+    with pytest.raises(ValueError, match="No GENCODE gene matches"):
+        filtering_pext.get_pext_regions("NOTAGENE")
+
+
+def _locus(position: int) -> hl.Locus:
+    """Return a chr1 GRCh38 locus."""
+    return hl.Locus("chr1", position, "GRCh38")
+
+
+def test_variant_pext_rows() -> None:
+    """Annotation-level rows first, then base-level rows, else one empty row."""
+    init_hail()
+    variants = [
+        hl.Struct(locus=_locus(100), alleles=["A", "G"]),
+        hl.Struct(locus=_locus(200), alleles=["A", "AT"]),
+        hl.Struct(locus=_locus(300), alleles=["C", "T"]),
+        hl.Struct(locus=_locus(100), alleles=["A", "G"]),
+    ]
+    annotation = dict(gene_symbol="GENEA", gene_id="ENSG1", lof=None, lof_flags=None)
+    annotations = [
+        hl.Struct(
+            locus=_locus(100),
+            alleles=["A", "G"],
+            most_severe_consequence=csq,
+            pext=pext,
+            **annotation,
+        )
+        for csq, pext in [("missense_variant", 0.5), ("start_lost", 0.4)]
+    ]
+    bases = [
+        hl.Struct(locus=_locus(100), gene_symbol="GENEA", gene_id="ENSG1", pext=0.5),
+        hl.Struct(locus=_locus(200), gene_symbol="GENEA", gene_id="ENSG1", pext=0.7),
+    ]
+    rows = filtering_pext._variant_pext_rows(variants, annotations, bases)
+    assert [
+        (r.locus.position, r.most_severe_consequence, r.pext, r.pext_level)
+        for r in rows
+    ] == [
+        (100, "missense_variant", 0.5, "annotation_level"),
+        (100, "start_lost", 0.4, "annotation_level"),
+        (200, None, 0.7, "base_level"),
+        (300, None, None, None),
+    ]
+    assert rows[2].gene_symbol == "GENEA" and rows[3].gene_symbol is None
+
+
+def test_get_pext_for_variants(stand_in_pext, monkeypatch) -> None:
+    """Both pext Tables are read at the variants, and the rows are combined."""
+    annotations = [
+        hl.Struct(
+            locus=_locus(55039870),
+            alleles=["G", "A"],
+            gene_symbol="PCSK9",
+            gene_id="ENSG00000169174",
+            most_severe_consequence="stop_gained",
+            lof="HC",
+            lof_flags=None,
+            pext=0.5,
+        )
+    ]
+    bases = [
+        hl.Struct(
+            locus=_locus(55039870),
+            gene_symbol="PCSK9",
+            gene_id="ENSG00000169174",
+            pext=0.5,
+        )
+    ]
+    monkeypatch.setattr(
+        hl.Table,
+        "collect",
+        lambda self: annotations if "alleles" in self.row else bases,
+    )
+    made = []
+    monkeypatch.setattr(
+        hl.Table, "parallelize", lambda rows, schema, **kw: made.append((rows, kw))
+    )
+    filtering_pext.get_pext_for_variants(["1-55039870-G-A", "1-55039871-C-CT"])
+    rows, kw = made[0]
+    assert kw["key"] == ["locus", "alleles"]
+    assert [(r.alleles, r.lof, r.pext_level) for r in rows] == [
+        (["G", "A"], "HC", "annotation_level"),
+        (["C", "CT"], None, None),
+    ]
+
+
+def test_annotate_pext_plan(stand_in_pext, monkeypatch) -> None:
+    """annotate_pext adds a score and its level, and needs the pext build."""
+    ht = release_table("exomes")
+    monkeypatch.setattr(
+        hl.Table, "aggregate", lambda self, expr: {("chr1", 55039870)}
+    )
+    out = filtering_pext.annotate_pext(ht, "pcsk9")
+    assert out.pext.dtype == hl.tfloat64 and out.pext_level.dtype == hl.tstr
+    assert list(out.key) == ["locus", "alleles"]
