@@ -623,6 +623,21 @@ def test_pext_along_a_gene() -> None:
     assert labels(strip.get_yticklabels()) == ["PCSK9"]
 
 
+@pytest.mark.parametrize(
+    "tissue,name",
+    [
+        ("Cells_Culturedfibroblasts", "Cells - Cultured fibroblasts"),
+        ("Brain_Spinalcord_cervicalc_1", "Brain - Spinal cord (cervical c-1)"),
+        ("WholeBlood", "Whole Blood"),
+        ("Liver", "Liver"),
+        ("Organ_Newpart_x", "Organ - Newpart x"),
+    ],
+)
+def test_tissue_names(tissue, name) -> None:
+    """Tissue fields of the pext Table are labelled with GTEx's tissue names."""
+    assert plotting._tissue_name(tissue) == name
+
+
 def test_pext_tissues_highest_first() -> None:
     """Tissues are ordered by the first row's score; those out of the mean are grey."""
     series = [
@@ -632,7 +647,7 @@ def test_pext_tissues_highest_first() -> None:
     tissues = ["Liver", "Brain_Cortex", "Lung"]
     fig = _draw_pext_tissues(series, tissues, ["Liver", "Lung"], "x")
     ax = fig.get_axes()[0]
-    assert labels(ax.get_yticklabels()) == ["Lung", "Liver", "Brain Cortex"]
+    assert labels(ax.get_yticklabels()) == ["Lung", "Liver", "Brain - Cortex"]
     grey = [same_color(t.get_color(), plotting.MUTED) for t in ax.get_yticklabels()]
     assert grey == [False, False, True]
     assert [t.get_text() for t in ax.get_legend().get_texts()] == [

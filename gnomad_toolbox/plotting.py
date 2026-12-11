@@ -85,6 +85,64 @@ MAX_ONE_PASS_PARTITIONS = 200
 GROUP_NOUNS = {"gene_symbols": "gene", "regions": "region"}
 # Colours of the genes plot_pext draws, in order.
 GENE_COLORS = [BLUE, ORANGE, AQUA, RED, VIOLET]
+# GTEx's names of the pext Table's tissue fields (GTEx tissue IDs without their
+# punctuation), for figure labels.
+GTEX_TISSUE_NAMES = {
+    "Adipose_Subcutaneous": "Adipose - Subcutaneous",
+    "Adipose_Visceral_Omentum": "Adipose - Visceral (Omentum)",
+    "AdrenalGland": "Adrenal Gland",
+    "Artery_Aorta": "Artery - Aorta",
+    "Artery_Coronary": "Artery - Coronary",
+    "Artery_Tibial": "Artery - Tibial",
+    "Bladder": "Bladder",
+    "Brain_Amygdala": "Brain - Amygdala",
+    "Brain_Anteriorcingulatecortex_BA24": "Brain - Anterior cingulate cortex (BA24)",
+    "Brain_Caudate_basalganglia": "Brain - Caudate (basal ganglia)",
+    "Brain_CerebellarHemisphere": "Brain - Cerebellar Hemisphere",
+    "Brain_Cerebellum": "Brain - Cerebellum",
+    "Brain_Cortex": "Brain - Cortex",
+    "Brain_FrontalCortex_BA9": "Brain - Frontal Cortex (BA9)",
+    "Brain_Hippocampus": "Brain - Hippocampus",
+    "Brain_Hypothalamus": "Brain - Hypothalamus",
+    "Brain_Nucleusaccumbens_basalganglia": "Brain - Nucleus accumbens (basal ganglia)",
+    "Brain_Putamen_basalganglia": "Brain - Putamen (basal ganglia)",
+    "Brain_Spinalcord_cervicalc_1": "Brain - Spinal cord (cervical c-1)",
+    "Brain_Substantianigra": "Brain - Substantia nigra",
+    "Breast_MammaryTissue": "Breast - Mammary Tissue",
+    "Cells_Culturedfibroblasts": "Cells - Cultured fibroblasts",
+    "Cells_EBV_transformedlymphocytes": "Cells - EBV-transformed lymphocytes",
+    "Cervix_Ectocervix": "Cervix - Ectocervix",
+    "Cervix_Endocervix": "Cervix - Endocervix",
+    "Colon_Sigmoid": "Colon - Sigmoid",
+    "Colon_Transverse": "Colon - Transverse",
+    "Esophagus_GastroesophagealJunction": "Esophagus - Gastroesophageal Junction",
+    "Esophagus_Mucosa": "Esophagus - Mucosa",
+    "Esophagus_Muscularis": "Esophagus - Muscularis",
+    "FallopianTube": "Fallopian Tube",
+    "Heart_AtrialAppendage": "Heart - Atrial Appendage",
+    "Heart_LeftVentricle": "Heart - Left Ventricle",
+    "Kidney_Cortex": "Kidney - Cortex",
+    "Kidney_Medulla": "Kidney - Medulla",
+    "Liver": "Liver",
+    "Lung": "Lung",
+    "MinorSalivaryGland": "Minor Salivary Gland",
+    "Muscle_Skeletal": "Muscle - Skeletal",
+    "Nerve_Tibial": "Nerve - Tibial",
+    "Ovary": "Ovary",
+    "Pancreas": "Pancreas",
+    "Pituitary": "Pituitary",
+    "Prostate": "Prostate",
+    "Skin_NotSunExposed_Suprapubic": "Skin - Not Sun Exposed (Suprapubic)",
+    "Skin_SunExposed_Lowerleg": "Skin - Sun Exposed (Lower leg)",
+    "SmallIntestine_TerminalIleum": "Small Intestine - Terminal Ileum",
+    "Spleen": "Spleen",
+    "Stomach": "Stomach",
+    "Testis": "Testis",
+    "Thyroid": "Thyroid",
+    "Uterus": "Uterus",
+    "Vagina": "Vagina",
+    "WholeBlood": "Whole Blood",
+}
 # Labels of coverage Table fields.
 METRIC_LABELS = {
     "mean": "mean depth (reads)",
@@ -2067,6 +2125,20 @@ def plot_pext_by_tissue(ht: hl.Table, title: Optional[str] = None) -> Figure:
     )
 
 
+def _tissue_name(tissue: str) -> str:
+    """
+    Name a pext tissue field as GTEx names the tissue.
+
+    :param tissue: Field of the pext Table, e.g. "Cells_Culturedfibroblasts".
+    :return: GTEx name, e.g. "Cells - Cultured fibroblasts"; a field GTEX_TISSUE_NAMES
+        does not have is named from its parts, e.g. "Cells - Culturedfibroblasts".
+    """
+    if tissue in GTEX_TISSUE_NAMES:
+        return GTEX_TISSUE_NAMES[tissue]
+    first, _, rest = tissue.partition("_")
+    return f"{first} - {rest.replace('_', ' ')}" if rest else first
+
+
 def _draw_pext_tissues(
     series: List[Tuple[str, Optional[float], Sequence[Optional[float]]]],
     tissues: List[str],
@@ -2132,7 +2204,7 @@ def _draw_pext_tissues(
                 label=mean_label,
             )
         )
-        ax.set_yticks(y, [tissues[i].replace("_", " ") for i in order])
+        ax.set_yticks(y, [_tissue_name(tissues[i]) for i in order])
         ax.set_ylim(n - 0.5, -0.5)
         ax.set_xlim(-0.03, 1.03)
         ax.set_xticks([0, 0.25, 0.5, 0.75, 1], ["0", "0.25", "0.5", "0.75", "1"])
