@@ -39,7 +39,7 @@ from matplotlib.figure import Figure
 from gnomad_toolbox.assistant.environment import SetupError
 from gnomad_toolbox.assistant.fields import RUNNING_AT_SCALE
 from gnomad_toolbox.assistant.functions import notes_for, toolbox_calls
-from gnomad_toolbox.assistant.session import init_hail, spark_context
+from gnomad_toolbox.assistant.session import init_hail, session_alive, spark_context
 from gnomad_toolbox.load_data import cache_dir
 from gnomad_toolbox.plotting import figure_bytes
 
@@ -626,9 +626,7 @@ def run_code(
                     name="watch-run-time",
                     daemon=True,
                 ).start()
-            _RUNS.set_step(
-                "Starting Hail" if spark_context() is None else "Running the code"
-            )
+            _RUNS.set_step("Running the code" if session_alive() else "Starting Hail")
             init_hail()
             _RUNS.set_step("Running the code")
             with record_reads(paths), capture_stdout(stdout):

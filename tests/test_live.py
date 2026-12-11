@@ -11,6 +11,7 @@ import time
 
 import hail as hl
 import pytest
+from pyspark import SparkContext
 
 from gnomad_toolbox.assistant.recipes import (
     age_distribution,
@@ -32,7 +33,7 @@ from gnomad_toolbox.assistant.recipes import (
 )
 from gnomad_toolbox.assistant import runner
 from gnomad_toolbox.assistant.runner import CANCELLED, cancel, progress, run_code
-from gnomad_toolbox.assistant.session import init_hail
+from gnomad_toolbox.assistant.session import init_hail, session_alive
 from gnomad_toolbox.at_scale.common_clinvar_pathogenic import common_clinvar_pathogenic
 from gnomad_toolbox.at_scale.knockout_genes import knockout_genes
 from gnomad_toolbox.at_scale.plof_frequency_bins import count_plof_by_freq_bin
@@ -602,3 +603,14 @@ def test_at_scale_scripts_live() -> None:
     (c282y,) = common_clinvar_pathogenic(ht).collect()
     assert (c282y.locus.position, c282y.alleles) == (26092913, ["G", "A"])
     assert c282y.fafmax.faf95_max_gen_anc == "nfe" and c282y.clinvar.gold_stars == 2
+
+
+def test_session_restarts_after_java_stops() -> None:
+    """When the JVM of the session stops, the next run starts a new session."""
+    init_hail()
+    SparkContext._gateway.proc.kill()
+    SparkContext._gateway.proc.wait(30)
+    assert not session_alive()
+    out = run_code("result = hl.eval(hl.literal(20) + 1)", use_cache=False)
+    assert out["ok"] and out["result"] == 21
+    assert session_alive()

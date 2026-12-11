@@ -12,6 +12,8 @@ from typing import Any, Dict, Mapping, Optional
 from urllib.parse import unquote, urlparse
 
 import hail as hl
+from hail.utils.java import Env
+from pyspark import SparkContext
 
 from gnomad_toolbox.assistant.environment import check_runtime
 from gnomad_toolbox.load_data import cache_dir
@@ -78,6 +80,8 @@ def init_hail(master: str = "local[*]") -> None:
     Java and the GCS connector are checked first, so a missing or mismatched one
     fails with its fix instead of a JVM error. The JVM's temporary directory follows
     ``$TMPDIR`` when it is set, so Spark writes where the Python process may write.
+    If the session's Java process has stopped since it started (it can, after the
+    computer sleeps for hours), a new session is started.
 
     :param master: Spark master. Default uses all local cores.
     :return: None.
@@ -85,7 +89,9 @@ def init_hail(master: str = "local[*]") -> None:
     """
     global _INITIALIZED
     if _INITIALIZED:
-        return
+        if session_alive():
+            return
+        _forget_session()
     check_runtime()
     tmp = os.environ.get("TMPDIR")
     options = os.environ.get("JAVA_TOOL_OPTIONS", "")
@@ -107,6 +113,50 @@ def init_hail(master: str = "local[*]") -> None:
         idempotent=True,
     )
     _INITIALIZED = True
+
+
+def session_alive() -> bool:
+    """
+    Check that the session has started and its Java process still answers.
+
+    :return: True if Hail is started and its JVM answered a call.
+    """
+    if not _INITIALIZED:
+        return False
+    try:
+        hl.current_backend().sc._jvm.java.lang.System.currentTimeMillis()
+    except Exception:  # A stopped JVM refuses the gateway's connection.
+        return False
+    return True
+
+
+def _forget_session() -> None:
+    """
+    Drop a session whose Java process has stopped, so the next start makes a new one.
+
+    Hail and pyspark keep the session and its Java gateway in class attributes, and
+    ``hl.stop()`` cannot finish without the JVM, so they are cleared here.
+
+    :return: None.
+    """
+    global _INITIALIZED
+    gateway = SparkContext._gateway
+    try:
+        hl.stop()
+    except Exception:  # Stopping calls the JVM that has stopped.
+        pass
+    try:
+        if gateway is not None:
+            gateway.close()
+    except Exception:  # Only the Python side of the gateway is left to close.
+        pass
+    Env._hc = None
+    Env._dummy_table = None
+    Env._seed_generator = None
+    SparkContext._active_spark_context = None
+    SparkContext._gateway = None
+    SparkContext._jvm = None
+    _INITIALIZED = False
 
 
 def spark_context() -> Optional[Any]:

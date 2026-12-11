@@ -700,3 +700,47 @@ def test_get_gene_constraint_takes_a_list(gene, kept) -> None:
 def test_gene_symbol_case(given, symbol) -> None:
     """Symbols take the constraint Table's case: upper, with "orf" in lower case."""
     assert _gene_symbol_case(given) == symbol
+
+
+def test_init_hail_restarts_a_stopped_session(monkeypatch, tmp_path) -> None:
+    """A session whose Java process stopped is dropped and started again."""
+    calls = []
+    monkeypatch.setattr(session, "_INITIALIZED", True)
+    monkeypatch.setattr(session, "check_runtime", lambda: None)
+    monkeypatch.setattr(session, "session_alive", lambda: False)
+    monkeypatch.setattr(session, "_forget_session", lambda: calls.append("forget"))
+    monkeypatch.setattr(session.hl, "init", lambda **kw: calls.append("init"))
+    monkeypatch.setenv("GNOMAD_TOOLBOX_CACHE_DIR", str(tmp_path))
+    session.init_hail()
+    assert calls == ["forget", "init"]
+
+
+def test_init_hail_keeps_a_live_session(monkeypatch) -> None:
+    """A session whose Java process answers is kept."""
+    monkeypatch.setattr(session, "_INITIALIZED", True)
+    monkeypatch.setattr(session, "session_alive", lambda: True)
+    monkeypatch.setattr(session.hl, "init", lambda **kw: pytest.fail("restarted"))
+    session.init_hail()
+
+
+def test_forget_session_clears_a_dead_gateway(monkeypatch) -> None:
+    """Hail and pyspark forget a session whose JVM is gone, though hl.stop() fails."""
+
+    def dead(*args, **kwargs):
+        raise ConnectionRefusedError(61, "Connection refused")
+
+    class Gateway:
+        close = dead
+
+    monkeypatch.setattr(session, "_INITIALIZED", True)
+    monkeypatch.setattr(session.hl, "stop", dead)
+    monkeypatch.setattr(session.Env, "_hc", object())
+    monkeypatch.setattr(session.Env, "_dummy_table", object())
+    monkeypatch.setattr(session.SparkContext, "_active_spark_context", object())
+    monkeypatch.setattr(session.SparkContext, "_gateway", Gateway())
+    monkeypatch.setattr(session.SparkContext, "_jvm", object())
+    session._forget_session()
+    assert session.Env._hc is None and session.Env._dummy_table is None
+    assert session.SparkContext._active_spark_context is None
+    assert session.SparkContext._gateway is None and session.SparkContext._jvm is None
+    assert not session._INITIALIZED and not session.session_alive()
