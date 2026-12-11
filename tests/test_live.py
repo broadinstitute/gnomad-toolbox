@@ -59,6 +59,7 @@ from gnomad_toolbox.filtering.frequency import (
 )
 from gnomad_toolbox.filtering.pext import (
     annotate_pext,
+    get_pext_for_variant,
     get_pext_for_variants,
     get_pext_regions,
 )
@@ -67,6 +68,7 @@ from gnomad_toolbox.filtering.variant import (
     filter_by_gene_symbol,
     filter_by_gene_symbols,
     filter_by_intervals,
+    get_age_distribution,
     get_variant_qc,
     get_variants,
 )
@@ -77,9 +79,12 @@ from gnomad_toolbox.filtering.vep import (
 from gnomad_toolbox.load_data import get_gnomad_release
 from gnomad_toolbox.plotting import (
     figure_bytes,
+    plot_age_distribution,
     plot_coverage,
     plot_frequencies_by_group,
     plot_gene_constraint,
+    plot_pext,
+    plot_pext_by_tissue,
     plot_variant_counts,
     plot_variant_frequencies,
     plot_variants,
@@ -175,6 +180,49 @@ def test_region_and_list_plots_live() -> None:
         out = answer(recipe, limit=5, use_cache=False)
         assert out["ok"], (name, out.get("error"))
         assert base64.b64decode(out["figure"]["data"]).startswith(b"\x89PNG"), name
+
+
+def test_pext_age_and_bin_plots_live() -> None:
+    """pext, carrier ages, and frequency bins draw a PNG and leave the answer as it was."""
+    recipes = {
+        "pext": variant_pext("1-55039870-G-A", plot=True),
+        "pext_gene": region_pext("PCSK9", plot=True),
+        "pext_region": region_pext("1-55039447-55045000", plot=True),
+        "ages": age_distribution("1-55051215-G-GA", plot=True),
+        "bins": freq_bin_counts("1-55039447-55064852", data_type="genomes", plot=True),
+    }
+    outs = {}
+    for name, recipe in recipes.items():
+        outs[name] = out = answer(recipe, limit=5, use_cache=False)
+        assert out["ok"], (name, out.get("error"))
+        assert base64.b64decode(out["figure"]["data"]).startswith(b"\x89PNG"), name
+        # Persisted rows read back from Hail's temporary directory are not listed.
+        assert all(p.startswith("gs://") for p in out["source"]["tables_read"]), name
+    assert outs["bins"]["answer"]["singletons"] == 2819
+    assert outs["pext_gene"]["answer"]["summary"]["bases"] == 2076
+    out = answer(variant_pext("1-55051215-G-GA", plot=True), use_cache=False)
+    assert not out["ok"] and "no rows" in out["error"]
+
+
+def test_plot_pext_and_ages_live() -> None:
+    """The pext and age plot functions on toolbox Tables."""
+    ht = get_pext_for_variant("1-55039870-G-A")
+    fig = plot_pext_by_tissue(ht)
+    ax = fig.get_axes()[0]
+    assert len(ax.get_yticklabels()) == 50
+    assert ax.get_title(loc="left") == "1-55039870-G-A: pext by GTEx tissue"
+    fig = plot_pext(get_pext_regions("PCSK9"), gene="PCSK9")
+    assert fig.get_axes()[1].get_yticklabels()[0].get_text() == "PCSK9"
+    tables = {
+        dt: get_age_distribution("1-55051215-G-GA", data_type=dt)
+        for dt in ("exomes", "genomes")
+    }
+    fig = plot_age_distribution(tables)
+    top = fig.get_axes()[0]
+    hist = tables["exomes"].age_distributions.age_hist_het.collect()[0]
+    het = sum(hist.bin_freq) + hist.n_smaller + hist.n_larger
+    assert f"exomes: {het:,} heterozygous" in top.texts[-1].get_text()
+    assert len(fig.get_axes()) == 2
 
 
 def test_plot_variant_counts_matches_group_by_live() -> None:

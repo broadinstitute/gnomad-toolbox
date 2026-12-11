@@ -237,6 +237,22 @@ RECIPES = {
     "constraint_list_plot": lambda: gene_list_constraint(
         ["PCSK9", "LDLR", "APOB"], plot=True
     ),
+    "age_plot": lambda: age_distribution("1-55051215-G-GA", plot=True),
+    "age_genomes_plot": lambda: age_distribution(
+        "1-55051215-G-GA", data_types=["genomes"], plot=True
+    ),
+    "freq_bins_plot": lambda: freq_bin_counts("PCSK9", plot=True),
+    "freq_bins_region_plot": lambda: freq_bin_counts(
+        "1-55039447-55064852",
+        af_cutoffs=[0.01, 0.001],
+        singletons=False,
+        pass_only=False,
+        data_type="genomes",
+        plot=True,
+    ),
+    "pext_plot": lambda: variant_pext("1-55039870-G-A", plot=True),
+    "pext_gene_plot": lambda: region_pext("PCSK9", plot=True),
+    "pext_region_plot": lambda: region_pext("1-55039447-55045000", plot=True),
 }
 
 
@@ -442,6 +458,50 @@ def test_list_and_region_plot_code() -> None:
     for name in ("region", "variant_list", "gene_list", "region_list"):
         recipe = RECIPES[name]()
         assert "figure" not in recipe.code and recipe.query["plot"] is False
+
+
+def test_age_bins_and_pext_plot_code() -> None:
+    """Ages, frequency bins, and pext plot from the rows the answer reads."""
+    age = RECIPES["age_plot"]()
+    assert age.query["plot"] is True
+    line = (
+        'figure = plot_age_distribution(\n    {"exomes": exomes, "genomes": genomes},\n'
+        '    title="Ages of 1-55051215-G-GA carriers (gnomAD v4.1.1)",\n)'
+    )
+    persist = 'genomes = genomes.persist("MEMORY_ONLY")'
+    assert age.code.index(persist) < age.code.index(line) < age.code.index("result =")
+    genomes = RECIPES["age_genomes_plot"]().code
+    assert '{"genomes": genomes}' in genomes and "exomes =" not in genomes
+    bins = RECIPES["freq_bins_plot"]()
+    assert bins.query["plot"] is True
+    # The plot is given the bins' own cutoffs, so empty bins are drawn as 0.
+    assert (
+        "figure = plot_variant_count_by_freq_bin(\n    result,\n"
+        "    af_cutoffs=[0.0001, 0.001, 0.01],\n    singletons=True,\n"
+        "    doubletons=True,\n" in bins.code
+    )
+    region_bins = RECIPES["freq_bins_region_plot"]().code
+    assert "af_cutoffs=[0.001, 0.01],\n    singletons=False,\n" in region_bins
+    assert 'title="chr1:55039447-55064852 variants by frequency (genomes v4.1.1)"' in (
+        region_bins
+    )
+    assert "(exomes v4.1.1, PASS)" in bins.code
+    pext = RECIPES["pext_plot"]()
+    line = 'figure = plot_pext_by_tissue(ht, title="1-55039870-G-A pext by tissue (v10)")'
+    assert pext.code.index('ht.persist("MEMORY_ONLY")') < pext.code.index(line)
+    assert pext.code.index(line) < pext.code.index("result =")
+    assert any("nothing to draw" in c for c in pext.caveats)
+    gene = RECIPES["pext_gene_plot"]().code
+    line = 'figure = plot_pext(ht, gene="PCSK9", title="PCSK9 (pext v10, '
+    assert gene.index('ht.persist("MEMORY_ONLY")') < gene.index(line)
+    assert gene.index(line) < gene.index("summary =")
+    assert "the figure, summary, and base list read them once" in gene
+    region = RECIPES["pext_region_plot"]().code
+    assert 'region="chr1:55039447-55045000",' in region and "gene=" not in region
+    for name in ("age", "freq_bins_gene", "pext", "pext_gene", "pext_region"):
+        recipe = RECIPES[name]()
+        assert "figure" not in recipe.code and recipe.query["plot"] is False
+    assert "figure, summary" not in RECIPES["pext_gene"]().code
 
 
 def test_plot_of_too_many_variants() -> None:

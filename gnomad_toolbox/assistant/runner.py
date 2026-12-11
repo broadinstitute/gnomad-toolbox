@@ -467,7 +467,9 @@ def record_reads(paths: List[str]):
     """
     Record every path passed to ``hl.read_table`` while the block runs.
 
-    A table read with no other arguments is read once per process and reused.
+    A table read with no other arguments is read once per process and reused. Hail
+    reads a persisted Table back from its temporary directory; those reads are not
+    tables the code read, so they are neither recorded nor kept.
 
     :param paths: List that receives the paths.
     :return: Context manager.
@@ -475,6 +477,8 @@ def record_reads(paths: List[str]):
     original = hl.read_table
 
     def read_table(path, *args, **kwargs):
+        if os.path.basename(str(path).rstrip("/")).startswith("persist_"):
+            return original(path, *args, **kwargs)
         paths.append(path)
         if args or kwargs:
             return original(path, *args, **kwargs)

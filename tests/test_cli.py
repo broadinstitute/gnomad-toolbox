@@ -207,6 +207,17 @@ def test_plot_input_errors(no_hail, tmp_path) -> None:
             'by="regions", groups=regions',
         ),
         (["constraint", "PCSK9", "LDLR"], "figure = plot_gene_constraint(ht)"),
+        (["pext", "1-55039870-G-A"], "figure = plot_pext_by_tissue(ht"),
+        (["pext", "PCSK9"], 'figure = plot_pext(ht, gene="PCSK9"'),
+        (["pext", "1-55039447-55045000"], 'region="chr1:55039447-55045000"'),
+        (
+            ["ages", "1-55051215-G-GA", "--data-type", "genomes"],
+            '{"genomes": genomes}, title="Ages of 1-55051215-G-GA',
+        ),
+        (
+            ["freq-bins", "PCSK9", "--af-cutoff", "0.01", "--af-cutoff", "0.001"],
+            "    result,\n    af_cutoffs=[0.001, 0.01],\n",
+        ),
     ],
 )
 def test_list_and_region_plots(no_hail, args, call) -> None:
@@ -214,6 +225,32 @@ def test_list_and_region_plots(no_hail, args, call) -> None:
     out = invoke(*args, "--plot", "x.png", "--code-only")
     assert out.exit_code == 0, out.output
     assert call in out.output
+
+
+def test_pext_ages_and_freq_bins(no_hail) -> None:
+    """The pext command takes a variant, gene, or region; ages and freq-bins too."""
+    out = invoke("pext", "1-55039870-G-A", "--no-tissues", "--code-only")
+    assert out.exit_code == 0, out.output
+    assert "get_pext_for_variant(" in out.output and "tissues =" not in out.output
+    out = invoke("pext", "PCSK9", "--code-only")
+    assert 'ht.filter(ht.gene_symbol.upper() == "PCSK9")' in out.output
+    assert "figure" not in out.output
+    out = invoke("ages", "1-55051215-G-GA", "--code-only")
+    assert 'data_type="exomes"' in out.output and 'data_type="genomes"' in out.output
+    out = invoke(
+        "freq-bins",
+        "1-55039447-55064852",
+        "--no-doubletons",
+        "--include-failing",
+        "--data-type",
+        "genomes",
+        "--code-only",
+    )
+    assert out.exit_code == 0, out.output
+    assert "doubletons=False" in out.output and "pass_only=False" in out.output
+    assert "filter_by_intervals(" in out.output
+    out = invoke("ages", "PCSK9", "--code-only")
+    assert out.exit_code == 2
 
 
 def test_run_writes_the_figure(monkeypatch, tmp_path) -> None:

@@ -82,7 +82,10 @@ How to answer:
   and annotate_pext (add pext to a variant table). For a figure, assign one from
   gnomad_toolbox.plotting to `figure` (plot_frequencies_by_group,
   plot_variant_frequencies, plot_gene_constraint, plot_variants,
-  plot_variant_counts, plot_coverage for read depth along a gene or region); it is
+  plot_variant_counts, plot_coverage for read depth along a gene or region,
+  plot_pext for pext along a gene or region, plot_pext_by_tissue for a variant's
+  pext in each tissue, plot_age_distribution for carrier ages,
+  plot_variant_count_by_freq_bin for get_variant_count_by_freq_bin's counts); it is
   returned as an image.
 - Every answer must contain: the answer with its data type (exomes, genomes, or
   joint) and gnomAD version; the exact `code` from the tool result in a ```python

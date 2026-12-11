@@ -577,6 +577,63 @@ FUNCTION_NOTES: Dict[str, Dict[str, Any]] = {
         "applies": ["Bases without a coverage row are gaps, counted in a note."],
         "does_not_apply": ["No sample or genotype filter (all samples' reads)."],
     },
+    "plot_pext": {
+        "does": (
+            "Draws pext (exp_prop_mean, the mean over GTEx tissues) at each base "
+            "from the base-level pext Table narrowed to a gene or region, or from "
+            "get_pext_regions' Table, one line per gene (up to 5); with gene=, "
+            "along its coding exons, introns shortened, with the exons drawn "
+            "below; with region=, to scale. Returns a matplotlib Figure. Assign it "
+            "to `figure`."
+        ),
+        "applies": [
+            "With gene=, only that gene's rows are drawn.",
+            "Where the gene is not expressed (NaN or missing), the score is drawn "
+            "as 0, as on the browser, and counted in a note.",
+        ],
+        "does_not_apply": [
+            "Per-tissue scores are not drawn (see plot_pext_by_tissue)."
+        ],
+    },
+    "plot_pext_by_tissue": {
+        "does": (
+            "Draws a variant's pext in each GTEx tissue, highest first, from "
+            "get_pext_for_variant's Table before any select (one marker per gene "
+            "and consequence, up to 3), with a dashed line at exp_prop_mean; "
+            "returns a matplotlib Figure. Assign it to `figure`."
+        ),
+        "applies": [
+            "Tissues left out of exp_prop_mean are named in grey.",
+            "A tissue where the gene is not expressed (NaN) is drawn at 0.",
+        ],
+        "does_not_apply": [
+            "A Table without rows (e.g. an indel) raises an error: nothing to draw.",
+        ],
+    },
+    "plot_age_distribution": {
+        "does": (
+            "Draws a variant's heterozygous and homozygous carriers in each age "
+            "bin, from get_age_distribution's Table for exomes or genomes (or a "
+            "dict of them, one panel each), with a line for the number each bin "
+            "would have if carriers' ages were spread like all samples' (the "
+            "age_distribution global); returns a matplotlib Figure. Assign it to "
+            "`figure`."
+        ),
+        "applies": ["Only samples whose age is known are counted."],
+        "does_not_apply": [
+            "Not for the joint Table: pass the exomes and genomes Tables.",
+        ],
+    },
+    "plot_variant_count_by_freq_bin": {
+        "does": (
+            "Draws get_variant_count_by_freq_bin's counts as bars, rarest first "
+            "(reads nothing more); given the same af_cutoffs, singletons, and "
+            "doubletons, bins without variants are drawn as 0. Returns a "
+            "matplotlib Figure. Assign it to `figure`."
+        ),
+        "applies": [],
+        "does_not_apply": ["Plots the counts as given: no filter of its own."],
+    },
     "figure_bytes": {
         "does": (
             "Renders a figure to PNG, SVG, or PDF bytes in memory (the runner "

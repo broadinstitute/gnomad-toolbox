@@ -288,6 +288,10 @@ def test_run_and_recipe_options(monkeypatch) -> None:
             "plot_variant_counts(",
         ),
         ("/api/constraint_list", {"genes": "PCSK9\nLDLR"}, "plot_gene_constraint(ht)"),
+        ("/api/age", {"variant": "1-55051215-G-GA"}, "plot_age_distribution("),
+        ("/api/freq_bins", {"where": "PCSK9"}, "plot_variant_count_by_freq_bin("),
+        ("/api/pext", {"variant": "1-55039870-G-A"}, "plot_pext_by_tissue(ht"),
+        ("/api/pext_region", {"where": "PCSK9"}, 'plot_pext(ht, gene="PCSK9"'),
     ],
 )
 def test_plot_checkbox_adds_the_figure(no_hail, path, payload, call) -> None:

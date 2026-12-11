@@ -84,10 +84,13 @@ Open items after step 4 (`c1f7985`, 2026-12-10). "Finding N" refers to
 - [ ] The runner's guard refuses `savefig` and matplotlib imports, but not pandas
       writers: `ht.to_pandas().to_csv("x.csv")` (or `to_parquet`, `to_pickle`, ...)
       passes the check.
-- [ ] Plots cover variants (one or up to 40), genes and regions (one or a list),
-      constraint, and coverage. Not yet: pext, carrier ages, and frequency bins. A list
-      of more than 40 variants has no figure (one row per variant). The MCP server has
-      no coverage tool, so a coverage figure there goes through `run_toolbox_code`.
+- [ ] A list of more than 40 variants has no figure (one row per variant). The MCP
+      server has no coverage, pext, age, or frequency-bin tool, so those figures there
+      go through `run_toolbox_code`.
+- [ ] `plot_variant_count_by_freq_bin` draws empty bins as 0 only when given the same
+      cutoffs: `get_variant_count_by_freq_bin` leaves empty bins out of its counts.
+      Returning every bin (with 0) from the toolbox function would make the cutoffs
+      unnecessary in the plot call.
 - [ ] A gene or region list with a figure reads its variants twice (the counts, then
       the answer): about 4 s more for three genes. Persisting would read them once but
       keeps full rows, VEP included, in memory, which could be gigabytes for 100 genes;

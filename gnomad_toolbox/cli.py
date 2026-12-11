@@ -28,17 +28,22 @@ from gnomad_toolbox.assistant.functions import list_toolbox_functions
 from gnomad_toolbox.assistant.recipes import (
     DATA_TYPES,
     Recipe,
+    age_distribution,
     answer,
+    freq_bin_counts,
     gene_constraint,
     gene_list_constraint,
     gene_list_variants,
     gene_variants,
     lookup_variant,
     lookup_variants,
+    normalize_variant,
     read_list,
     region_coverage,
     region_list_variants,
+    region_pext,
     region_variants,
+    variant_pext,
 )
 from gnomad_toolbox.assistant.runner import (
     FIGURE_FORMATS,
@@ -82,6 +87,10 @@ Examples:
   gnomad-toolbox constraint PCSK9 --plot pcsk9_constraint.pdf
   gnomad-toolbox constraint PCSK9 --code-only
   gnomad-toolbox coverage PCSK9 --plot pcsk9_depth.png
+  gnomad-toolbox pext 1-55039870-G-A --plot pext_tissues.png
+  gnomad-toolbox pext PCSK9 --plot pcsk9_pext.png
+  gnomad-toolbox ages 1-55051215-G-GA --plot carrier_ages.png
+  gnomad-toolbox freq-bins PCSK9 --plot pcsk9_bins.png
   gnomad-toolbox constraint --file genes.txt --json
   gnomad-toolbox constraint --file genes.txt --plot loeuf_ranked.png
   gnomad-toolbox run my_query.py
@@ -671,6 +680,150 @@ def coverage(
         region_coverage, where, data_type=data_type, plot=plot_path is not None
     )
     emit(recipe, code_only, as_json, limit, no_cache, plot_path)
+
+
+def is_variant(text: str) -> bool:
+    """
+    Tell a variant ID from a gene symbol or region.
+
+    :param text: Command-line argument.
+    :return: Whether it is a variant ID, e.g. 1-55039870-G-A.
+    """
+    try:
+        normalize_variant(text)
+    except ValueError:
+        return False
+    return True
+
+
+@main.command()
+@click.argument("where")
+@click.option(
+    "--no-tissues",
+    is_flag=True,
+    help="For a variant: leave out its score in each GTEx tissue.",
+)
+@plot_option
+@code_only_option
+@json_option
+@limit_option
+@no_cache_option
+def pext(
+    where: str,
+    no_tissues: bool,
+    plot_path: Optional[str],
+    code_only: bool,
+    as_json: bool,
+    limit: int,
+    no_cache: bool,
+) -> None:
+    """
+    Show pext for a GRCh38 SNV (e.g. 1-55039870-G-A), a gene, or a region.
+
+    --plot draws a variant's score in each GTEx tissue, or the score at each base
+    along a gene's coding exons or across a region.
+    """
+    plot = plot_path is not None
+    if is_variant(where):
+        recipe = build(variant_pext, where, tissues=not no_tissues, plot=plot)
+    else:
+        recipe = build(region_pext, where, plot=plot)
+    emit(recipe, code_only, as_json, limit, no_cache, plot_path)
+
+
+@main.command()
+@click.argument("variant")
+@click.option(
+    "--data-type",
+    "data_types",
+    multiple=True,
+    type=click.Choice(["exomes", "genomes"]),
+    help="Release table(s) to read; repeat for both. Default: both.",
+)
+@plot_option
+@code_only_option
+@json_option
+@no_cache_option
+def ages(
+    variant: str,
+    data_types: tuple,
+    plot_path: Optional[str],
+    code_only: bool,
+    as_json: bool,
+    no_cache: bool,
+) -> None:
+    """
+    Show the ages of a GRCh38 variant's carriers, e.g. 1-55051215-G-GA.
+
+    --plot draws the carriers in each age bin, with a line for the number expected
+    from all samples' ages.
+    """
+    recipe = build(
+        age_distribution,
+        variant,
+        data_types=data_types or ("exomes", "genomes"),
+        plot=plot_path is not None,
+    )
+    emit(recipe, code_only, as_json, 50, no_cache, plot_path)
+
+
+@main.command(name="freq-bins")
+@click.argument("where")
+@click.option(
+    "--af-cutoff",
+    "af_cutoffs",
+    multiple=True,
+    type=float,
+    help="AF bin edge; repeat for several. Default: 0.0001, 0.001, and 0.01.",
+)
+@click.option(
+    "--no-singletons", is_flag=True, help="Count singletons with the AF bins."
+)
+@click.option(
+    "--no-doubletons", is_flag=True, help="Count doubletons with the AF bins."
+)
+@click.option(
+    "--include-failing", is_flag=True, help="Count variants that fail QC filters."
+)
+@click.option(
+    "--data-type",
+    default="exomes",
+    show_default=True,
+    type=click.Choice(["exomes", "genomes"]),
+    help="Release table to read.",
+)
+@plot_option
+@code_only_option
+@json_option
+@no_cache_option
+def freq_bins(
+    where: str,
+    af_cutoffs: tuple,
+    no_singletons: bool,
+    no_doubletons: bool,
+    include_failing: bool,
+    data_type: str,
+    plot_path: Optional[str],
+    code_only: bool,
+    as_json: bool,
+    no_cache: bool,
+) -> None:
+    """
+    Count a gene's or GRCh38 region's variants by adj AC and AF bin.
+
+    --plot draws the number of variants in each bin, rarest first.
+    """
+    recipe = build(
+        freq_bin_counts,
+        where,
+        af_cutoffs=af_cutoffs or (0.0001, 0.001, 0.01),
+        singletons=not no_singletons,
+        doubletons=not no_doubletons,
+        pass_only=not include_failing,
+        data_type=data_type,
+        plot=plot_path is not None,
+    )
+    emit(recipe, code_only, as_json, 50, no_cache, plot_path)
 
 
 def format_columns(d: Dict[str, Any]) -> str:

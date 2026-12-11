@@ -817,6 +817,10 @@ APOB</textarea></label>
       </div>
       <p class="hint">Counts every variant in the gene or region (no consequence filter) by
         its adj AC and AF, with the toolbox's get_variant_count_by_freq_bin.</p>
+      <div class="row">
+        <span class="hint">Also show:</span>
+        <label><input type="checkbox" name="plot"> figure of the variant count in each bin</label>
+      </div>
       <div class="buttons">
         <button class="primary" type="submit" value="run">Count variants</button>
         <button class="secondary" type="submit" value="code">Show code only</button>
@@ -835,6 +839,10 @@ APOB</textarea></label>
       </div>
       <p class="hint">Ages of the heterozygous and homozygous carriers, in 5-year bins,
         for the samples whose age is known.</p>
+      <div class="row">
+        <span class="hint">Also show:</span>
+        <label><input type="checkbox" name="plot"> figure of the carriers in each age bin against all samples' ages</label>
+      </div>
       <div class="buttons">
         <button class="primary" type="submit" value="run">Get carrier ages</button>
         <button class="secondary" type="submit" value="code">Show code only</button>
@@ -915,6 +923,10 @@ APOB</textarea></label>
       </div>
       <p class="hint">pext v10 annotation-level scores: the share of the gene's expression
         from transcripts on which the variant has its consequence. SNVs only.</p>
+      <div class="row">
+        <span class="hint">Also show:</span>
+        <label><input type="checkbox" name="plot"> figure of the score in each GTEx tissue</label>
+      </div>
       <div class="buttons">
         <button class="primary" type="submit" value="run">Get pext</button>
         <button class="secondary" type="submit" value="code">Show code only</button>
@@ -928,6 +940,10 @@ APOB</textarea></label>
       </div>
       <p class="hint">pext v10 base-level scores (mean over GTEx tissues) at each base of
         the gene's exons, with a summary.</p>
+      <div class="row">
+        <span class="hint">Also show:</span>
+        <label><input type="checkbox" name="plot"> figure of the score along the bases</label>
+      </div>
       <div class="buttons">
         <button class="primary" type="submit" value="run">Get pext</button>
         <button class="secondary" type="submit" value="code">Show code only</button>
@@ -2578,6 +2594,10 @@ const FIGURE_ALT = {
   constraint_list: "Observed/expected ratios with 95% confidence intervals for each transcript " +
     "(past 40 transcripts, pLoF o/e ranked by LOEUF).",
   coverage: "Mean read depth at each base, with the bases below 20 reads shaded.",
+  freq_bins: "Number of variants in each frequency bin, as bars from AC 0 to the most common.",
+  age: "Carriers in each age bin, as bars, with a line for the number expected from all samples' ages.",
+  pext: "The variant's pext score in each GTEx tissue, highest first, with a dashed line at the mean.",
+  pext_region: "pext (mean over GTEx tissues) at each base, along the gene's coding exons or across the region.",
   run: "The figure the code assigned to figure.",
 };
 const FIGURE_TYPES = { png: "image/png", svg: "image/svg+xml", pdf: "application/pdf" };

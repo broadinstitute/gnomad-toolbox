@@ -334,8 +334,11 @@ def test_record_reads_reads_each_table_once(monkeypatch) -> None:
         hl.read_table("x", _intervals=[])
     with runner.record_reads(paths):
         later = hl.read_table("x")
+        # A persisted Table read back from Hail's temporary directory.
+        hl.read_table("/cache/hail-tmp/persist_TableAbC123")
     assert first is again is later
-    assert reads == ["x", "x"] and paths == ["x"] * 4
+    assert reads == ["x", "x", "/cache/hail-tmp/persist_TableAbC123"]
+    assert paths == ["x"] * 4
 
 
 class _FakeSpark:

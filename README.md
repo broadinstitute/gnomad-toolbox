@@ -391,6 +391,10 @@ gnomad-toolbox coverage PCSK9 --plot pcsk9_depth.png  # read depth along the gen
 gnomad-toolbox region 1-55039447-55064852 --plof      # both ends included
 gnomad-toolbox region 1-55039447-55045000 --plot region.png  # variants to scale
 gnomad-toolbox gene PCSK9 LDLR APOB --plof --plot counts.png  # bars per gene
+gnomad-toolbox pext 1-55039870-G-A --plot tissues.png # pext in each GTEx tissue
+gnomad-toolbox pext PCSK9 --plot pext.png             # pext along the gene
+gnomad-toolbox ages 1-55051215-G-GA --plot ages.png   # carriers' ages
+gnomad-toolbox freq-bins PCSK9 --plot bins.png        # variants by AC and AF bin
 gnomad-toolbox variant 1-55051215-G-GA X-31241164-C-T # several at once
 gnomad-toolbox variant --file my_variants.vcf         # or a list from a file
 gnomad-toolbox gene --file genes.txt --plof --group-by gene_symbols
@@ -452,7 +456,7 @@ place of `gnomad-toolbox`.
 
 ### Plots
 
-`gnomad_toolbox.plotting` draws six figures from the Tables toolbox functions return.
+`gnomad_toolbox.plotting` draws ten figures from what toolbox functions return.
 Each reads only the fields it draws, refuses to collect more than `max_rows` rows (so
 it never reads a whole release table), and returns a matplotlib `Figure` without
 writing anything:
@@ -465,6 +469,10 @@ writing anything:
 | `plot_variants` | a variant Table narrowed to a gene or region, with any filters | each variant's adj AF by position, coloured by consequence: along the gene's exons with introns shortened (`gene=`), or across the region to scale (`region=`) |
 | `plot_variant_counts` | a variant Table of several genes (`filter_by_gene_symbols`) or regions (`filter_by_regions`), with any filters | each gene's or region's variant count as a bar split by consequence, counted in one pass |
 | `plot_coverage` | the coverage Table narrowed to a gene or region | mean depth (or `median_approx`, `over_N`) at each base, shading bases below a cutoff |
+| `plot_pext` | base-level pext narrowed to a gene or region, or `get_pext_regions` | `exp_prop_mean` at each base, one line per gene: along the gene's coding exons (`gene=`) or across the region (`region=`); unexpressed bases at 0 |
+| `plot_pext_by_tissue` | `get_pext_for_variant` (one SNV) | the variant's pext in each GTEx tissue, highest first, with a dashed line at the mean; tissues left out of the mean in grey |
+| `plot_age_distribution` | `get_age_distribution` for one variant, or a dict of exomes and genomes | carriers (heterozygous, homozygous stacked) in each age bin, against the number expected from all samples' ages |
+| `plot_variant_count_by_freq_bin` | the counts `get_variant_count_by_freq_bin` returns (nothing more is read) | variants in each AC and AF bin, rarest first; given the same cutoffs, empty bins as 0 |
 
 ```python
 from gnomad_toolbox.filtering.variant import filter_by_gene_symbol
@@ -475,7 +483,8 @@ fig = plot_variants(ht, gene="PCSK9")  # shown inline in a notebook
 fig.savefig("pcsk9_variants.png", dpi=200, bbox_inches="tight")
 ```
 
-`--plot FILE` on `variant`, `gene`, `region`, `constraint`, and `coverage` adds the plot
+`--plot FILE` on `variant`, `gene`, `region`, `constraint`, `coverage`, `pext`, `ages`,
+and `freq-bins` adds the plot
 call to the code shown and writes the figure (`.png`, `.svg`, or `.pdf`), for one entry
 or a list (a list of variants up to 40); `run FILE --plot FILE` writes the figure your
 code assigns to `figure`. The MCP recipe tools take `plot=True` and return the figure

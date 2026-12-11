@@ -474,6 +474,7 @@ def _age(payload: Dict[str, Any]) -> Dict[str, Any]:
         lambda: age_distribution(
             str(payload.get("variant", "")),
             data_types=_data_types(payload, ("exomes", "genomes")),
+            plot=_flag(payload, "plot"),
         ),
         payload,
     )
@@ -494,6 +495,7 @@ def _freq_bins(payload: Dict[str, Any]) -> Dict[str, Any]:
             doubletons=_flag(payload, "doubletons", True),
             pass_only=_flag(payload, "pass_only", True),
             data_type=_data_type(payload),
+            plot=_flag(payload, "plot"),
         ),
         payload,
     )
@@ -508,7 +510,9 @@ def _pext(payload: Dict[str, Any]) -> Dict[str, Any]:
     """
     return _recipe_response(
         lambda: variant_pext(
-            str(payload.get("variant", "")), tissues=_flag(payload, "tissues", True)
+            str(payload.get("variant", "")),
+            tissues=_flag(payload, "tissues", True),
+            plot=_flag(payload, "plot"),
         ),
         payload,
     )
@@ -521,7 +525,10 @@ def _pext_region(payload: Dict[str, Any]) -> Dict[str, Any]:
     :param payload: Request JSON.
     :return: Response.
     """
-    return _recipe_response(lambda: region_pext(str(payload.get("where", ""))), payload)
+    return _recipe_response(
+        lambda: region_pext(str(payload.get("where", "")), plot=_flag(payload, "plot")),
+        payload,
+    )
 
 
 def _coverage(payload: Dict[str, Any]) -> Dict[str, Any]:

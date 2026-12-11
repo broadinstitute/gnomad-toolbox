@@ -31,6 +31,7 @@ from matplotlib.lines import Line2D
 from matplotlib.patches import Rectangle
 from matplotlib.ticker import FixedLocator, MaxNLocator, StrMethodFormatter
 
+from gnomad_toolbox.analysis.general import AC_BINS, _freq_bin_names, _freq_bin_sort_key
 from gnomad_toolbox.filtering.frequency import _frequency_fields
 from gnomad_toolbox.filtering.variant import _gene_regions
 from gnomad_toolbox.filtering.vep import (
@@ -48,6 +49,7 @@ from gnomad_toolbox.load_data import (
 INK, SECONDARY, MUTED = "#0b0b0b", "#52514e", "#898781"
 GRID, AXIS, SURFACE = "#e1e0d9", "#c3c2b7", "#ffffff"
 BLUE, ORANGE, AQUA, RED = "#2a78d6", "#eb6834", "#1baf7a", "#e34948"
+VIOLET = "#4a3aa7"
 # Body text size in points.
 BASE_SIZE = 14
 # Consequence categories in legend order: colour, marker, and label. "other" is
@@ -81,6 +83,8 @@ MAX_FOREST_ROWS = 40
 MAX_ONE_PASS_PARTITIONS = 200
 # What one value of each list field names, e.g. a gene of "gene_symbols".
 GROUP_NOUNS = {"gene_symbols": "gene", "regions": "region"}
+# Colours of the genes plot_pext draws, in order.
+GENE_COLORS = [BLUE, ORANGE, AQUA, RED, VIOLET]
 # Labels of coverage Table fields.
 METRIC_LABELS = {
     "mean": "mean depth (reads)",
@@ -1065,7 +1069,7 @@ class _Track:
 
 
 def _gene_model(
-    ht: hl.Table, gene: str, exon_padding_bp: int
+    locus: hl.Expression, gene: str, exon_padding_bp: int
 ) -> Tuple[
     str, Dict[str, List[Tuple[int, int]]], Dict[str, List[Tuple[str, int, int]]]
 ]:
@@ -1076,13 +1080,14 @@ def _gene_model(
     padded and kept inside the gene), from GENCODE rows that are kept in a local
     cache after the first read.
 
-    :param ht: Table keyed by locus; its reference genome picks the GENCODE version.
+    :param locus: Locus or interval field of the Table drawn; its reference genome
+        picks the GENCODE version.
     :param gene: Gene symbol, in any case.
     :param exon_padding_bp: Number of base pairs to pad the features.
     :return: The gene's GENCODE symbol, its ranges by contig, and its boxes by contig
         (feature, first, last).
     """
-    build = get_reference_genome(ht.locus).name
+    build = get_reference_genome(locus).name
     version = RESOURCES_BY_BUILD[build].reference_data.gencode.default_version
     features = get_gencode_features(gene, version=version)
     regions = _gene_regions(features, exon_padding_bp)
@@ -1103,13 +1108,13 @@ def _gene_model(
     return symbol, ranges, boxes
 
 
-def _parse_region(region: str, ht: hl.Table) -> Tuple[str, int, int]:
+def _parse_region(region: str, locus: hl.Expression) -> Tuple[str, int, int]:
     """
     Read a region, naming its contig as the Table's reference genome does.
 
     :param region: Region, both ends included, e.g. "chr1:55039447-55064852",
         "1:55039447-55064852", or "1-55039447-55064852" (commas allowed).
-    :param ht: Table keyed by locus.
+    :param locus: Locus or interval field of the Table drawn.
     :return: Contig (e.g. "chr1" for GRCh38), first and last position.
     """
     match = re.fullmatch(
@@ -1127,7 +1132,7 @@ def _parse_region(region: str, ht: hl.Table) -> Tuple[str, int, int]:
     if start > end:
         raise ValueError(f"The region {region!r} starts after it ends.")
     name = name.upper()
-    if get_reference_genome(ht.locus).name == "GRCh38":
+    if get_reference_genome(locus).name == "GRCh38":
         contig = "chrM" if name.startswith("M") else f"chr{name}"
     else:
         contig = "MT" if name.startswith("M") else name
@@ -1289,7 +1294,7 @@ def plot_variants(
     if gene and region:
         raise ValueError("Give plot_variants a gene or a region, not both.")
     _require_fields(ht, function, ["vep"])
-    span = _parse_region(region, ht) if region else None
+    span = _parse_region(region, ht.locus) if region else None
     root, meta, _ = _frequency_fields(ht, function)
     rows = _collect(
         ht.select(
@@ -1310,7 +1315,7 @@ def plot_variants(
             "category": [r.category for r in rows],
         }
     )
-    model = _gene_model(ht, gene, exon_padding_bp) if gene else None
+    model = _gene_model(ht.locus, gene, exon_padding_bp) if gene else None
     return _draw_variants(data, model, exon_padding_bp, title, span)
 
 
@@ -1655,7 +1660,7 @@ def plot_coverage(
     if gene and region:
         raise ValueError("Give plot_coverage a gene or a region, not both.")
     _require_fields(ht, function, [metric])
-    span = _parse_region(region, ht) if region else None
+    span = _parse_region(region, ht.locus) if region else None
     rows = _collect(
         ht.select(value=hl.float64(ht[metric])), max_rows, "bases", function
     )
@@ -1668,8 +1673,32 @@ def plot_coverage(
             "value": [r.value for r in rows],
         }
     )
-    model = _gene_model(ht, gene, exon_padding_bp) if gene else None
+    model = _gene_model(ht.locus, gene, exon_padding_bp) if gene else None
     return _draw_coverage(data, model, metric, cutoff, title, span)
+
+
+def _along(
+    track: _Track, positions: pd.Series, values: pd.Series
+) -> Tuple[np.ndarray, np.ndarray]:
+    """
+    Lay out per-base values along a track, as a line broken between ranges.
+
+    :param track: Track.
+    :param positions: Position of each value.
+    :param values: Values.
+    :return: Places on the axis and values, with NaN at bases without a value and
+        between ranges (so a line has a gap there).
+    """
+    by_position = pd.Series(
+        np.asarray(values, dtype=float), index=np.asarray(positions, dtype=np.int64)
+    )
+    by_position = by_position[~by_position.index.duplicated()]
+    xs, ys = [], []
+    for start, end in zip(track.starts, track.ends):
+        bases = np.arange(start, end + 1)
+        xs += [track.x(bases), [np.nan]]
+        ys += [by_position.reindex(bases).to_numpy(), [np.nan]]
+    return np.concatenate(xs), np.concatenate(ys).astype(float)
 
 
 def _metric_label(metric: str) -> str:
@@ -1707,13 +1736,7 @@ def _draw_coverage(
     gene = model[0] if model else None
     contig, track, boxes = _track_for(data["contig"], data["position"], model, span)
     on_contig = data[data["contig"] == contig]
-    values = dict(zip(on_contig["position"], on_contig["value"]))
-    xs, ys = [], []
-    for start, end in zip(track.starts, track.ends):
-        positions = np.arange(start, end + 1)
-        xs += [track.x(positions), [np.nan]]
-        ys += [[values.get(int(p), np.nan) for p in positions], [np.nan]]
-    x, y = np.concatenate(xs), np.concatenate(ys).astype(float)
+    x, y = _along(track, on_contig["position"], on_contig["value"])
     bases = int(np.isfinite(y).sum())
     missing = int(np.isfinite(x).sum()) - bases
     if title is None:
@@ -1756,4 +1779,692 @@ def _draw_coverage(
         if strip is not None:
             _draw_gene_model(strip, track, boxes, gene)
         _x_axis(strip if strip is not None else ax, track, contig, gene)
+    return fig
+
+
+def plot_pext(
+    ht: hl.Table,
+    gene: Optional[str] = None,
+    region: Optional[str] = None,
+    title: Optional[str] = None,
+    max_rows: int = 500_000,
+) -> Figure:
+    """
+    Plot pext along a gene's coding bases or across a region, one line per gene.
+
+    pext (proportion expressed across transcripts) is the share of a gene's
+    expression in GTEx from the transcripts that include a base, from 0 (not
+    expressed) to 1; the line is `exp_prop_mean`, the mean over GTEx tissues. Takes
+    the base-level pext Table narrowed to a gene or region (one row per base and
+    gene), or the Table get_pext_regions returns (one row per stretch of bases with
+    the same score). With `gene`, only its rows are drawn, along its coding exons
+    with each intron shortened to one short gap, and its exons are drawn below; with
+    `region`, the region is drawn to scale. pext covers coding bases only, so other
+    bases are gaps. Where the gene is not expressed in GTEx (NaN or missing), the
+    score is drawn as 0, as on the browser, and counted in a note.
+
+    Example::
+
+        ht = get_gnomad_release(dataset="pext", data_type="base_level")
+        ht = filter_by_gene_symbol("PCSK9", ht=ht)
+        fig = plot_pext(ht, gene="PCSK9")
+
+        fig = plot_pext(get_pext_regions("PCSK9"), gene="PCSK9")
+
+    :param ht: Base-level pext Table narrowed to a gene or region, or a Table from
+        get_pext_regions.
+    :param gene: Optional gene symbol whose coding exons to draw. Default is None.
+    :param region: Optional region to draw, both ends included, e.g.
+        "chr1:55039000-55040000"; not with `gene`. Default is None (without `gene`,
+        the rows' own span, to scale).
+    :param title: Optional title. Default is the gene or region.
+    :param max_rows: Most rows to read. Default is 500,000.
+    :return: Figure.
+    """
+    function = "plot_pext"
+    if gene and region:
+        raise ValueError("Give plot_pext a gene or a region, not both.")
+    stretches = "interval" in ht.row
+    _require_fields(
+        ht,
+        function,
+        ["gene_symbol", "exp_prop_mean", "interval" if stretches else "locus"],
+    )
+    locus = ht.interval.start if stretches else ht.locus
+    span = _parse_region(region, locus) if region else None
+    if stretches:
+        rows = _collect(
+            ht.select("gene_symbol", "interval", "exp_prop_mean"),
+            max_rows,
+            "rows",
+            function,
+        )
+        data = _pext_stretches(rows)
+    else:
+        rows = _collect(
+            ht.select("gene_symbol", "exp_prop_mean"), max_rows, "bases", function
+        )
+        data = pd.DataFrame(
+            {
+                "contig": [r.locus.contig for r in rows],
+                "position": [r.locus.position for r in rows],
+                "gene": [r.gene_symbol for r in rows],
+                "value": np.array([r.exp_prop_mean for r in rows], dtype=float),
+            }
+        )
+    if data.empty:
+        raise ValueError("The Table has no rows to plot.")
+    model = None
+    others = 0
+    if gene:
+        model = _gene_model(locus, gene, 0)
+        same = data["gene"].fillna("").str.upper() == model[0].upper()
+        others = int((~same).sum())
+        data = data[same]
+        if data.empty:
+            raise ValueError(f"The Table has no rows of {model[0]}.")
+    return _draw_pext(data, model, title, span, others)
+
+
+def _pext_stretches(rows: list) -> pd.DataFrame:
+    """
+    Spread get_pext_regions rows (stretches of equal score) out to one row per base.
+
+    :param rows: Rows with gene_symbol, interval, and exp_prop_mean.
+    :return: One row per base: contig, position, gene, value.
+    """
+    parts = []
+    for r in rows:
+        interval = r.interval
+        first = interval.start.position + (0 if interval.includes_start else 1)
+        last = interval.end.position - (0 if interval.includes_end else 1)
+        value = np.nan if r.exp_prop_mean is None else float(r.exp_prop_mean)
+        parts.append(
+            pd.DataFrame(
+                {
+                    "contig": interval.start.contig,
+                    "position": np.arange(first, last + 1),
+                    "gene": r.gene_symbol,
+                    "value": value,
+                }
+            )
+        )
+    if not parts:
+        return pd.DataFrame(columns=["contig", "position", "gene", "value"])
+    return pd.concat(parts, ignore_index=True)
+
+
+def _draw_pext(
+    data: pd.DataFrame,
+    model: Optional[Tuple[str, Dict[str, list], Dict[str, list]]],
+    title: Optional[str],
+    span: Optional[Tuple[str, int, int]] = None,
+    others: int = 0,
+) -> Figure:
+    """
+    Draw pext at each base, one line per gene.
+
+    :param data: One row per base and gene: contig, position, gene, value (NaN where
+        the gene is not expressed).
+    :param model: Gene model from _gene_model, or None for the region or the rows'
+        own span.
+    :param title: Optional title.
+    :param span: Region to draw (contig, first, last), or None.
+    :param others: Number of rows of other genes left out, for the note.
+    :return: Figure.
+    """
+    gene = model[0] if model else None
+    contig, track, boxes = _track_for(data["contig"], data["position"], model, span)
+    elsewhere = int((data["contig"] != contig).sum()) if span else 0
+    data = data[data["contig"] == contig].assign(x=lambda d: track.x(d["position"]))
+    outside = int(data["x"].isna().sum()) + elsewhere
+    inside = data[data["x"].notna()].assign(gene=lambda d: d["gene"].fillna(""))
+    genes = list(dict.fromkeys(inside.sort_values("position")["gene"]))
+    if len(genes) > len(GENE_COLORS):
+        raise ValueError(
+            f"plot_pext draws up to {len(GENE_COLORS)} genes, and these rows have "
+            f"{len(genes)}; plot one gene or a smaller region."
+        )
+    not_expressed = int(inside["value"].isna().sum())
+    gaps = int((track.ends - track.starts + 1).sum()) - inside["position"].nunique()
+    where = f"{contig}:{int(track.starts[0]):,}-{int(track.ends[-1]):,}"
+    if title is None:
+        title = gene or where
+
+    with rc_context(_style()):
+        fig, ax, strip = _gene_figure(gene)
+        handles = []
+        for color, name in zip(GENE_COLORS, genes):
+            rows = inside[inside["gene"] == name]
+            x, y = _along(track, rows["position"], rows["value"].fillna(0.0))
+            if len(genes) == 1:
+                ax.fill_between(
+                    x, 0, y, color=color, alpha=0.12, linewidth=0, step="mid"
+                )
+            ax.plot(x, y, color=color, linewidth=1.5, drawstyle="steps-mid", zorder=3)
+            handles.append(Line2D([], [], color=color, linewidth=2, label=name))
+        ax.set_ylim(0, 1.05)
+        ax.set_yticks([0, 0.25, 0.5, 0.75, 1], ["0", "0.25", "0.5", "0.75", "1"])
+        ax.set_ylabel("pext (mean over GTEx tissues)")
+        _finish(ax, grid="y")
+        pad = 10
+        if len(genes) > 1:
+            _legend(ax, handles, len(handles))
+            pad = 34
+        _title(ax, title, pad=pad)
+        notes = []
+        if not_expressed:
+            notes.append(
+                f"{not_expressed:,} bases where the gene is not expressed in GTEx "
+                "drawn at 0"
+            )
+        if gaps:
+            notes.append(f"{gaps:,} bases without a pext row (gaps)")
+        if outside:
+            notes.append(
+                f"{outside:,} bases outside "
+                + (where if span else f"{gene}'s coding exons")
+                + " not drawn"
+            )
+        if others:
+            notes.append(f"{others:,} bases of other genes not drawn")
+        if notes:
+            _note(ax, "\n".join(notes), pad=pad)
+        if strip is not None:
+            _draw_gene_model(strip, track, boxes, gene)
+        _x_axis(strip if strip is not None else ax, track, contig, gene)
+    return fig
+
+
+def plot_pext_by_tissue(ht: hl.Table, title: Optional[str] = None) -> Figure:
+    """
+    Plot a variant's pext score in each GTEx tissue, highest first.
+
+    pext (proportion expressed across transcripts) is the share of a gene's
+    expression in a tissue from the transcripts on which the variant has its
+    consequence, from 0 to 1. Takes the Table get_pext_for_variant returns (the
+    variant's annotation-level rows: one per gene and consequence, up to three), or
+    base-level pext rows at one position. Each tissue is a row, with one marker per
+    Table row. The dashed line is that row's exp_prop_mean, the mean over the tissues
+    in the Table's exp_prop_mean_tissues global; tissues left out of that mean are
+    named in grey. Where the gene is not expressed in a tissue (NaN), the score is
+    drawn as 0, as on the browser.
+
+    Example::
+
+        ht = get_pext_for_variant("1-55039870-G-A")
+        fig = plot_pext_by_tissue(ht)
+
+    :param ht: Table from get_pext_for_variant, before any select (each tissue is a
+        field with an expression_proportion).
+    :param title: Optional title. Default is "<variant>: pext by GTEx tissue".
+    :return: Figure.
+    """
+    function = "plot_pext_by_tissue"
+    _require_fields(ht, function, ["gene_symbol", "exp_prop_mean"])
+    tissues = [
+        name
+        for name, dtype in ht.row.dtype.items()
+        if isinstance(dtype, hl.tstruct) and "expression_proportion" in dtype
+    ]
+    if not tissues:
+        raise ValueError(
+            f"{function} needs the tissue fields of a pext Table (each with an "
+            "expression_proportion); pass the Table get_pext_for_variant returns, "
+            "before any select."
+        )
+    consequence = (
+        {"consequence": ht.most_severe_consequence}
+        if "most_severe_consequence" in ht.row
+        else {}
+    )
+    mean_tissues = (
+        ht.exp_prop_mean_tissues
+        if "exp_prop_mean_tissues" in ht.globals
+        else hl.missing(hl.tarray(hl.tstr))
+    )
+    rows = _collect(
+        ht.select(
+            "gene_symbol",
+            "exp_prop_mean",
+            **consequence,
+            scores=hl.array([hl.float64(ht[t].expression_proportion) for t in tissues]),
+            mean_tissues=mean_tissues,
+        ),
+        len(SERIES),
+        "rows (genes and consequences)",
+        function,
+    )
+    if not rows:
+        raise ValueError(
+            "The Table has no rows: annotation-level pext has single-nucleotide "
+            "variants in coding bases only, so indels and non-coding variants have "
+            "none."
+        )
+    variants = {(r.locus, tuple(r.get("alleles") or ())) for r in rows}
+    if len(variants) > 1:
+        raise ValueError(
+            f"{function} draws one variant, and the Table has {len(variants)}; pass "
+            "one to get_pext_for_variant."
+        )
+    locus, alleles = next(iter(variants))
+    variant = (
+        _variant_id(locus, alleles) if alleles else f"{locus.contig}:{locus.position:,}"
+    )
+    series = [
+        (
+            " · ".join(str(v) for v in (r.gene_symbol, r.get("consequence")) if v),
+            r.exp_prop_mean,
+            r.scores,
+        )
+        for r in rows
+    ]
+    return _draw_pext_tissues(
+        series,
+        tissues,
+        rows[0].mean_tissues,
+        title or f"{variant}: pext by GTEx tissue",
+    )
+
+
+def _draw_pext_tissues(
+    series: List[Tuple[str, Optional[float], Sequence[Optional[float]]]],
+    tissues: List[str],
+    mean_tissues: Optional[Sequence[str]],
+    title: str,
+) -> Figure:
+    """
+    Draw pext scores by tissue, one row per tissue and one marker per series.
+
+    :param series: (label, exp_prop_mean, score in each tissue) of each row of the
+        Table; NaN or None is no expression.
+    :param tissues: Tissue names, in the order of the scores.
+    :param mean_tissues: Tissues exp_prop_mean averages over, or None if unknown.
+    :param title: Title.
+    :return: Figure.
+    """
+    raw = [np.array(scores, dtype=float) for _, _, scores in series]
+    scores = [np.nan_to_num(r, nan=0.0) for r in raw]
+    unexpressed = int(np.any(np.isnan(np.vstack(raw)), axis=0).sum())
+    order = sorted(range(len(tissues)), key=lambda i: (-scores[0][i], tissues[i]))
+    in_mean = set(mean_tissues) if mean_tissues else set(tissues)
+    left_out = [t for t in tissues if t not in in_mean]
+    means = [
+        0.0 if mean is None or math.isnan(mean) else float(mean)
+        for _, mean, _ in series
+    ]
+    n = len(tissues)
+    averaged = n - len(left_out)
+
+    with rc_context(_style()):
+        fig = Figure(figsize=(11, 2.2 + 0.24 * n), layout="constrained")
+        ax = fig.add_subplot()
+        y = np.arange(n)
+        handles: List[Line2D] = []
+        for (label, _, _), values, mean, (color, marker) in zip(
+            series, scores, means, SERIES
+        ):
+            ax.axvline(mean, color=color, linestyle="--", linewidth=1.2, zorder=2)
+            ax.scatter(
+                values[order],
+                y,
+                s=42,
+                marker=marker,
+                color=color,
+                edgecolors=SURFACE,
+                linewidths=0.6,
+                zorder=3,
+            )
+            handles.append(_marker(color, marker, label))
+        # The dashed line is named in the legend: with one series, by its value.
+        mean_label = (
+            f"mean {means[0]:.2f} over {averaged} tissues"
+            if len(series) == 1
+            else f"means over {averaged} tissues"
+        )
+        handles.append(
+            Line2D(
+                [],
+                [],
+                color=SERIES[0][0] if len(series) == 1 else SECONDARY,
+                linestyle="--",
+                linewidth=1.2,
+                label=mean_label,
+            )
+        )
+        ax.set_yticks(y, [tissues[i].replace("_", " ") for i in order])
+        ax.set_ylim(n - 0.5, -0.5)
+        ax.set_xlim(-0.03, 1.03)
+        ax.set_xticks([0, 0.25, 0.5, 0.75, 1], ["0", "0.25", "0.5", "0.75", "1"])
+        ax.set_xlabel("pext: share of the gene's expression")
+        _finish(ax, grid="x")
+        ax.tick_params(axis="y", length=0)
+        for tick, i in zip(ax.get_yticklabels(), order):
+            if tissues[i] not in in_mean:
+                tick.set_color(MUTED)
+        ncol = 2 if len(handles) <= 2 else 2 + (len(handles) % 2 == 1)
+        _legend(ax, handles, ncol)
+        pad = 10 + 24 * math.ceil(len(handles) / ncol)
+        notes = []
+        if left_out:
+            notes.append(f"grey: not in the mean ({len(left_out)})")
+        if unexpressed:
+            notes.append(
+                f"no expression, drawn at 0: {unexpressed} "
+                + ("tissue" if unexpressed == 1 else "tissues")
+            )
+        _title(ax, title, pad=pad)
+        if notes:
+            _note(ax, "\n".join(notes), pad=pad)
+    return fig
+
+
+def plot_age_distribution(
+    ht: Union[hl.Table, Dict[str, hl.Table]], title: Optional[str] = None
+) -> Figure:
+    """
+    Plot the ages of a variant's carriers against those expected from all samples.
+
+    Takes the Table get_age_distribution returns for one variant from exomes or
+    genomes, or a dict of them by name, e.g. {"exomes": ..., "genomes": ...}: one
+    panel each. The bars are the variant's heterozygous (and homozygous) carriers in
+    each age bin, with those younger than the first bin and older than the last at
+    the ends. The line is how many carriers each bin would have if their ages were
+    spread as all samples' ages are (the Table's age_distribution global), so
+    carriers older or younger than the rest stand out. Only samples whose age is
+    known are counted. A Table without rows (the variant is not in that release
+    table) is named in a note.
+
+    Example::
+
+        ht = get_age_distribution("1-55051215-G-GA", data_type="exomes")
+        fig = plot_age_distribution(ht)
+
+    :param ht: Table from get_age_distribution for one variant, or a dict of up to
+        three of them by name.
+    :param title: Optional title. Default is "Ages of <variant> carriers".
+    :return: Figure.
+    """
+    function = "plot_age_distribution"
+    tables = ht if isinstance(ht, dict) else {"": ht}
+    if not 1 <= len(tables) <= len(SERIES):
+        raise ValueError(
+            f"{function} draws 1 to {len(SERIES)} Tables, not {len(tables)}."
+        )
+    panels, absent, variants = [], [], set()
+    for name, table in tables.items():
+        if "age_distributions" not in table.row:
+            raise ValueError(
+                f"{function} draws the Table get_age_distribution returns for exomes "
+                "or genomes (with age_distributions); for joint data, pass the "
+                "exomes and genomes Tables."
+            )
+        everyone = (
+            table.age_distribution
+            if "age_distribution" in table.globals
+            else hl.missing(table.age_distributions.age_hist_het.dtype)
+        )
+        rows = _collect(
+            table.select(hists=table.age_distributions, everyone=everyone),
+            MAX_GROUP_ROWS,
+            "rows",
+            function,
+        )
+        if not rows:
+            absent.append(name)
+            continue
+        variants |= {(r.locus, tuple(r.alleles)) for r in rows}
+        hists = rows[0].hists
+        panels.append((name, hists.age_hist_het, hists.age_hist_hom, rows[0].everyone))
+    if len(variants) > 1:
+        raise ValueError(
+            f"{function} draws one variant; pass `variant` to get_age_distribution."
+        )
+    if not panels:
+        raise ValueError(
+            "The Table has no rows: the variant is not in this release table."
+        )
+    variant = _variant_id(*next(iter(variants)))
+    return _draw_ages(panels, absent, title or f"Ages of {variant} carriers")
+
+
+def _age_counts(hist: Optional[Any], bins: int) -> np.ndarray:
+    """
+    Read an age histogram as counts: younger than the first bin, each bin, older.
+
+    :param hist: Histogram with bin_freq, n_smaller, and n_larger, or None.
+    :param bins: Number of bins between its edges.
+    :return: Counts; zeros for a missing histogram.
+    """
+    if hist is None:
+        return np.zeros(bins + 2)
+    return np.array(
+        [hist.n_smaller or 0, *[f or 0 for f in hist.bin_freq], hist.n_larger or 0],
+        dtype=float,
+    )
+
+
+def _draw_ages(
+    panels: List[Tuple[str, Any, Any, Any]], absent: List[str], title: str
+) -> Figure:
+    """
+    Draw each Table's carriers by age bin, against those expected from all samples.
+
+    :param panels: (name, heterozygous, homozygous, all samples) age histograms of
+        each Table with the variant; any may be None.
+    :param absent: Names of the Tables without the variant.
+    :param title: Title.
+    :return: Figure.
+    """
+    hists = [h for p in panels for h in p[1:] if h is not None]
+    edges = list(hists[0].bin_edges) if hists else list(range(30, 85, 5))
+    bins = len(edges) - 1
+    labels = [f"<{edges[0]:g}"]
+    labels += [f"{a:g}–{b:g}" for a, b in zip(edges[:-1], edges[1:])]
+    labels += [f">{edges[-1]:g}"]
+    data = []
+    for name, het, hom, everyone in panels:
+        het_n, hom_n = _age_counts(het, bins), _age_counts(hom, bins)
+        carriers = het_n.sum() + hom_n.sum()
+        all_n = _age_counts(everyone, bins)
+        expected = all_n / all_n.sum() * carriers if all_n.sum() and carriers else None
+        data.append((name, het_n, hom_n, expected))
+    any_hom = any(hom_n.sum() > 0 for _, _, hom_n, _ in data)
+    x = np.arange(len(labels))
+
+    with rc_context(_style()):
+        fig = Figure(figsize=(11, 1.6 + 2.8 * len(data)), layout="constrained")
+        axes = fig.subplots(len(data), 1, sharex=True, squeeze=False)[:, 0]
+        notes = ["carriers with a known age"]
+        for ax, (name, het_n, hom_n, expected) in zip(axes, data):
+            ax.bar(x, het_n, width=0.7, color=BLUE, edgecolor=SURFACE, zorder=2)
+            if any_hom:
+                ax.bar(
+                    x,
+                    hom_n,
+                    bottom=het_n,
+                    width=0.7,
+                    color=ORANGE,
+                    edgecolor=SURFACE,
+                    zorder=2,
+                )
+            top = float((het_n + hom_n).max())
+            if expected is not None:
+                ax.stairs(
+                    expected,
+                    np.arange(len(labels) + 1) - 0.5,
+                    baseline=None,
+                    color=INK,
+                    zorder=3,
+                )
+                top = max(top, float(expected.max()))
+            elif not top:
+                ax.text(
+                    0.5,
+                    0.5,
+                    "no carriers with a known age",
+                    transform=ax.transAxes,
+                    ha="center",
+                    va="center",
+                    color=SECONDARY,
+                    fontsize=BASE_SIZE - 2,
+                )
+            ax.set_ylim(0, top * 1.15 if top > 0 else 1)
+            ax.yaxis.set_major_locator(MaxNLocator(5, integer=True))
+            ax.yaxis.set_major_formatter(StrMethodFormatter("{x:,.0f}"))
+            ax.set_ylabel(f"{name} carriers" if name else "carriers")
+            _finish(ax, grid="y")
+            ax.tick_params(axis="x", length=0)
+            counts = (
+                f"{int(het_n.sum()):,} heterozygous, {int(hom_n.sum()):,} homozygous"
+            )
+            notes.append(f"{name}: {counts}" if name else counts)
+        axes[-1].set_xticks(x, labels)
+        axes[-1].set_xlabel("age (years)")
+        handles: List[Union[Line2D, Rectangle]] = [
+            Rectangle((0, 0), 1, 1, facecolor=BLUE, linewidth=0, label="heterozygous")
+        ]
+        if any_hom:
+            handles.append(
+                Rectangle(
+                    (0, 0), 1, 1, facecolor=ORANGE, linewidth=0, label="homozygous"
+                )
+            )
+        if any(expected is not None for *_, expected in data):
+            handles.append(
+                Line2D(
+                    [],
+                    [],
+                    color=INK,
+                    linewidth=2,
+                    label="expected from all samples' ages",
+                )
+            )
+        _legend(axes[0], handles, len(handles))
+        _title(axes[0], title, pad=34)
+        if absent:
+            notes.append(f"not in {', '.join(absent)}")
+        _note(axes[0], "\n".join(notes), pad=34)
+    return fig
+
+
+def plot_variant_count_by_freq_bin(
+    counts: Dict[str, int],
+    af_cutoffs: Optional[Sequence[float]] = None,
+    singletons: bool = False,
+    doubletons: bool = False,
+    title: Optional[str] = None,
+) -> Figure:
+    """
+    Plot how many variants are in each frequency bin, rarest first.
+
+    Takes the counts get_variant_count_by_freq_bin returns, so nothing more is read.
+    Each bin is a bar: AC 0 (no allele in a high-quality genotype), then singletons
+    and doubletons if they were counted apart, then the allele frequency bins. The
+    counts have only the bins with variants; to draw the others as 0, pass the
+    af_cutoffs, singletons, and doubletons given to get_variant_count_by_freq_bin.
+
+    Example::
+
+        ht = filter_by_gene_symbol("PCSK9", data_type="exomes")
+        cutoffs = [0.0001, 0.001, 0.01]
+        counts = get_variant_count_by_freq_bin(
+            af_cutoffs=cutoffs, singletons=True, doubletons=True, ht=ht
+        )
+        fig = plot_variant_count_by_freq_bin(
+            counts, af_cutoffs=cutoffs, singletons=True, doubletons=True
+        )
+
+    :param counts: Number of variants in each bin, from get_variant_count_by_freq_bin.
+    :param af_cutoffs: Optional AF cutoffs given to get_variant_count_by_freq_bin, to
+        draw its bins without variants as 0. Default is None (the bins in `counts`).
+    :param singletons: With `af_cutoffs`, whether singletons were counted in their own
+        bin. Default is False, as in get_variant_count_by_freq_bin.
+    :param doubletons: With `af_cutoffs`, whether doubletons were counted in their own
+        bin. Default is False, as in get_variant_count_by_freq_bin.
+    :param title: Optional title. Default is "Variants by frequency bin".
+    :return: Figure.
+    """
+    if af_cutoffs is None:
+        names = sorted(counts, key=_freq_bin_sort_key)
+    else:
+        names = _freq_bin_names(list(af_cutoffs), singletons, doubletons)
+        extra = [n for n in counts if n not in names and n != "Missing"]
+        if extra:
+            raise ValueError(
+                f"The counts have bins these cutoffs do not make ({', '.join(extra)}); "
+                "pass the af_cutoffs, singletons, and doubletons given to "
+                "get_variant_count_by_freq_bin."
+            )
+        names += [n for n in counts if n == "Missing"]
+    if not names:
+        raise ValueError("The counts are empty: there are no variants to plot.")
+    return _draw_freq_bins([(n, int(counts.get(n, 0))) for n in names], title)
+
+
+def _freq_bin_tick(name: str) -> str:
+    """
+    Label a bin of get_variant_count_by_freq_bin on an axis.
+
+    :param name: Bin name, e.g. "AC0", "doubletons - 0.01%", or ">1.0%".
+    :return: Label, e.g. "AC 0", "AF 0.01–0.1%", or "AF ≥ 1%"; an AC bin that runs
+        into an AF bin takes two lines.
+    """
+
+    def percent(text: str) -> str:
+        return f"{float(text.lstrip('<>').rstrip('%')):g}"
+
+    if name in AC_BINS:
+        return f"AC {AC_BINS[name]}"
+    if name == "Missing":
+        return "no AC"
+    if name.startswith(">"):
+        return f"AF ≥ {percent(name)}%"
+    if name.startswith("<"):
+        return f"AF < {percent(name)}%"
+    low, high = name.split(" - ")
+    if low in AC_BINS:
+        return f"AC ≥ {AC_BINS[low] + 1},\nAF < {percent(high)}%"
+    return f"AF {percent(low)}–{percent(high)}%"
+
+
+def _draw_freq_bins(bins: List[Tuple[str, int]], title: Optional[str]) -> Figure:
+    """
+    Draw the number of variants in each frequency bin as a bar.
+
+    :param bins: (name, number of variants) of each bin, rarest first.
+    :param title: Optional title.
+    :return: Figure.
+    """
+    values = np.array([n for _, n in bins], dtype=float)
+    top = max(float(values.max()), 1.0)
+    x = np.arange(len(bins))
+
+    with rc_context(_style()):
+        fig = Figure(
+            figsize=(max(8.0, 1.2 * len(bins) + 2.0), 5.0), layout="constrained"
+        )
+        ax = fig.add_subplot()
+        ax.bar(x, values, width=0.7, color=BLUE, edgecolor=SURFACE, zorder=2)
+        for xi, value in zip(x, values):
+            ax.text(
+                xi,
+                value + top * 0.015,
+                f"{int(value):,}",
+                ha="center",
+                va="bottom",
+                fontsize=BASE_SIZE - 3,
+                color=SECONDARY,
+            )
+        ax.set_xticks(x, [_freq_bin_tick(name) for name, _ in bins])
+        ax.set_xlim(-0.6, len(bins) - 0.4)
+        ax.set_ylim(0, top * 1.12)
+        ax.yaxis.set_major_locator(MaxNLocator(6, integer=True))
+        ax.yaxis.set_major_formatter(StrMethodFormatter("{x:,.0f}"))
+        ax.set_xlabel("bin by adj allele count (AC), then allele frequency (AF)")
+        ax.set_ylabel("variants")
+        _finish(ax, grid="y")
+        ax.tick_params(axis="x", length=0)
+        _title(ax, title or "Variants by frequency bin")
+        _note(ax, f"{int(values.sum()):,} variants")
     return fig

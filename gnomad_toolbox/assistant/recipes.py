@@ -12,6 +12,7 @@ import re
 from dataclasses import asdict, dataclass, field
 from typing import Any, Dict, List, Optional, Sequence, Tuple, Union
 
+from gnomad_toolbox.analysis.general import _freq_bin_sort_key
 from gnomad_toolbox.assistant.columns import (
     DEFAULT_COLUMNS,
     aggregate_words,
@@ -69,6 +70,11 @@ LIST_COLUMNS = {"gene_symbols": "gene", "regions": "region"}
 # to disk, when Spark needs the memory.
 PERSIST = [
     "# Keep the rows in memory, so the summary and the list of bases read them once.",
+    'ht = ht.persist("MEMORY_ONLY")',
+]
+# The same when a figure reads them too.
+PERSIST_ALL = [
+    "# Keep the rows in memory, so the figure, summary, and base list read them once.",
     'ht = ht.persist("MEMORY_ONLY")',
 ]
 # The same for a figure drawn from the rows the answer reads.
@@ -1955,20 +1961,25 @@ def constraint_plofs(gene: str) -> Recipe:
 
 
 def age_distribution(
-    variant: str, data_types: Sequence[str] = ("exomes", "genomes")
+    variant: str,
+    data_types: Sequence[str] = ("exomes", "genomes"),
+    plot: bool = False,
 ) -> Recipe:
     """
     Build the toolbox code for the ages of a variant's carriers.
 
     :param variant: GRCh38 variant ID, e.g. "1-55051215-G-GA".
     :param data_types: "exomes", "genomes", or both. Default is both.
+    :param plot: Whether to add a figure of the carriers in each age bin against
+        those expected from all samples' ages (plot_age_distribution).
     :return: Recipe.
     """
     variant_id = normalize_variant(variant)
     data_types = [d for d in ("exomes", "genomes") if d in set(data_types)]
     if not data_types:
         raise ValueError("data_types must include 'exomes' or 'genomes'")
-    lines = [*_imports(["get_age_distribution"]), "", f'variant = "{variant_id}"']
+    functions = ["get_age_distribution"] + (["plot_age_distribution"] if plot else [])
+    lines = [*_imports(functions), "", f'variant = "{variant_id}"']
     steps = []
     for dt in data_types:
         version = release_version(dt)
@@ -1982,6 +1993,27 @@ def age_distribution(
             f"reads the gnomAD v{version} {dt} sites table, keeps the variant's row, "
             "and selects histograms.age_hists as age_distributions."
         )
+    if plot:
+        tables = ", ".join(f'"{dt}": {dt}' for dt in data_types)
+        versions = sorted({release_version(dt) for dt in data_types})
+        title = (
+            f"Ages of {_shown(variant_id)} carriers (gnomAD v{', v'.join(versions)})"
+        )
+        lines += [
+            "# Keep the rows in memory, so the figure and the answer read them once.",
+            *[f'{dt} = {dt}.persist("MEMORY_ONLY")' for dt in data_types],
+            *_call(
+                "figure", "plot_age_distribution", [f"{{{tables}}}", f'title="{title}"']
+            ),
+        ]
+        steps += [
+            '.persist("MEMORY_ONLY") keeps each row in memory, so it is read from the '
+            "bucket once for both the figure and the answer.",
+            "plot_age_distribution draws, for each data type, the carriers in each "
+            "age bin (heterozygous, with homozygous stacked on top) and a line for "
+            "how many each bin would have if carriers' ages were spread like all "
+            "samples' ages, from the table's age_distribution global (the figure).",
+        ]
     if len(data_types) == 1:
         lines.append(f'result = {{"{data_types[0]}": {data_types[0]}}}')
     else:
@@ -1994,7 +2026,7 @@ def age_distribution(
     )
     return Recipe(
         name="age_distribution",
-        query={"variant": variant_id, "data_types": data_types},
+        query={"variant": variant_id, "data_types": data_types, "plot": plot},
         code="\n".join(lines) + "\n",
         steps=steps,
         filters_applied=[
@@ -2017,6 +2049,7 @@ def freq_bin_counts(
     doubletons: bool = True,
     pass_only: bool = True,
     data_type: str = "exomes",
+    plot: bool = False,
 ) -> Recipe:
     """
     Build the toolbox code that counts a gene's or region's variants by frequency.
@@ -2027,6 +2060,8 @@ def freq_bin_counts(
     :param doubletons: Count doubletons (AC = 2) in their own bin.
     :param pass_only: Count only variants that pass QC. Default is True.
     :param data_type: "exomes" or "genomes" (the joint table has no top-level freq).
+    :param plot: Whether to add a figure of the count in each bin
+        (plot_variant_count_by_freq_bin).
     :return: Recipe.
     """
     data_type = _check_data_type(data_type, ("exomes", "genomes"))
@@ -2041,22 +2076,36 @@ def freq_bin_counts(
         "variants",
         f"reads the gnomAD v{version} {data_type} sites table and ",
     )
+    functions = locate.functions + ["get_variant_count_by_freq_bin"]
+    bins = [
+        f"af_cutoffs={cutoffs!r}",
+        f"singletons={singletons}",
+        f"doubletons={doubletons}",
+    ]
     lines = [
-        *_imports(locate.functions + ["get_variant_count_by_freq_bin"]),
+        *_imports(functions + (["plot_variant_count_by_freq_bin"] if plot else [])),
         "",
         *locate.code,
         *_call(
             "result",
             "get_variant_count_by_freq_bin",
-            [
-                f"af_cutoffs={cutoffs!r}",
-                f"singletons={singletons}",
-                f"doubletons={doubletons}",
-                f"pass_only={pass_only}",
-                "ht=ht",
-            ],
+            [*bins, f"pass_only={pass_only}", "ht=ht"],
         ),
     ]
+    plot_steps = []
+    if plot:
+        qc = ", PASS" if pass_only else ""
+        title = f"{value} variants by frequency ({data_type} v{version}{qc})"
+        lines += _call(
+            "figure",
+            "plot_variant_count_by_freq_bin",
+            ["result", *bins, f'title="{title}"'],
+        )
+        plot_steps.append(
+            "plot_variant_count_by_freq_bin draws the number of variants in each "
+            "bin as a bar, rarest first; given the same cutoffs, it draws the bins "
+            "without variants as 0 (the figure). It reads nothing more."
+        )
     ac_bins = (
         ["AC0"]
         + (["singletons"] if singletons else [])
@@ -2071,6 +2120,7 @@ def freq_bin_counts(
             "doubletons": doubletons,
             "pass_only": pass_only,
             "data_type": data_type,
+            "plot": plot,
         },
         code="\n".join(lines) + "\n",
         steps=locate.steps
@@ -2083,6 +2133,7 @@ def freq_bin_counts(
             "cutoff. It returns the number of variants in each bin.",
             "AC0 variants have no allele in high-quality (adj) genotypes; they were "
             "seen only in low-quality genotypes.",
+            *plot_steps,
         ],
         filters_applied=locate.applied
         + ([f"QC: PASS in {data_type} (empty filters)."] if pass_only else [])
@@ -2101,21 +2152,30 @@ def freq_bin_counts(
     )
 
 
-def variant_pext(variant: str, tissues: bool = True) -> Recipe:
+def variant_pext(variant: str, tissues: bool = True, plot: bool = False) -> Recipe:
     """
     Build the toolbox code for a variant's annotation-level pext score.
 
     :param variant: GRCh38 variant ID, e.g. "1-55051215-G-GA".
     :param tissues: Whether to add the pext score of each GTEx tissue.
+    :param plot: Whether to add a figure of the score in each GTEx tissue
+        (plot_pext_by_tissue).
     :return: Recipe.
     """
     variant_id = normalize_variant(variant)
     pext = VARIANT_DATA[release_version("exomes")]["dataset_versions"]["pext"]
+    functions = ["get_pext_for_variant"] + (["plot_pext_by_tissue"] if plot else [])
     lines = [
-        *_imports(["get_pext_for_variant"], hail=tissues),
+        *_imports(functions, hail=tissues),
         "",
         *_call("ht", "get_pext_for_variant", [f'"{variant_id}"', f'version="{pext}"']),
     ]
+    if plot:
+        title = f"{_shown(variant_id)} pext by tissue ({pext})"
+        lines += [
+            *PERSIST_FIGURE,
+            *_call("figure", "plot_pext_by_tissue", ["ht", f'title="{title}"']),
+        ]
     fields = ["gene_symbol", "most_severe_consequence", "lof", "lof_flags"]
     if tissues:
         lines += [
@@ -2137,43 +2197,59 @@ def variant_pext(variant: str, tissues: bool = True) -> Recipe:
         "expression, averaged over the GTEx tissues in exp_prop_mean_tissues (from "
         "0, not expressed, to 1).",
     ]
+    if plot:
+        steps += [
+            PERSIST_FIGURE_STEP,
+            "plot_pext_by_tissue(ht) draws the variant's score in each GTEx tissue "
+            "(expression_proportion), highest first, with a dashed line at "
+            "exp_prop_mean; tissues left out of that mean are grey, and a tissue "
+            "where the gene is not expressed (NaN) is drawn at 0 (the figure).",
+        ]
     if tissues:
         steps.append(
             "Each tissue column is that tissue's expression_proportion; the tissue "
             "names come from the table's tissues global."
         )
+    caveats = [
+        "pext is from GTEx expression; a low score suggests the variant hits "
+        "exons little used in the tissues measured, which may not include the "
+        "tissue relevant to a disease.",
+        "The annotation-level table scores possible single-nucleotide variants "
+        "in coding genes; indels such as frameshifts have no row, so they "
+        "return 0 rows.",
+    ]
+    if plot:
+        caveats.append(
+            "With the figure, a variant without a row stops with that error, since "
+            "there is nothing to draw."
+        )
     return Recipe(
         name="variant_pext",
-        query={"variant": variant_id, "tissues": tissues},
+        query={"variant": variant_id, "tissues": tissues, "plot": plot},
         code="\n".join(lines) + "\n",
         steps=steps,
         filters_applied=[f"Variant: locus and alleles equal {variant_id}."],
         filters_not_applied=[
             "No QC or frequency filter (pext is not about gnomAD calls)."
         ],
-        caveats=[
-            "pext is from GTEx expression; a low score suggests the variant hits "
-            "exons little used in the tissues measured, which may not include the "
-            "tissue relevant to a disease.",
-            "The annotation-level table scores possible single-nucleotide variants "
-            "in coding genes; indels such as frameshifts have no row, so they "
-            "return 0 rows.",
-        ],
+        caveats=caveats,
     )
 
 
-def region_pext(where: str) -> Recipe:
+def region_pext(where: str, plot: bool = False) -> Recipe:
     """
     Build the toolbox code for base-level pext scores across a gene or region.
 
     :param where: Gene symbol or GRCh38 region.
+    :param plot: Whether to add a figure of the score at each base (plot_pext).
     :return: Recipe.
     """
     kind, value = gene_or_region(where)
     pext = VARIANT_DATA[release_version("exomes")]["dataset_versions"]["pext"]
     locate = _locate(where, ["ht=ht"], "bases", "")
+    functions = ["get_gnomad_release"] + locate.functions
     lines = [
-        *_imports(["get_gnomad_release"] + locate.functions, hail=True),
+        *_imports(functions + (["plot_pext"] if plot else []), hail=True),
         "",
         *_call(
             "ht",
@@ -2205,7 +2281,20 @@ def region_pext(where: str) -> Recipe:
         '    "gene_symbol",',
         "    exp_prop_mean=hl.or_missing(~hl.is_nan(ht.exp_prop_mean), ht.exp_prop_mean),",
         ")",
-        *PERSIST,
+        *(PERSIST_ALL if plot else PERSIST),
+        *(
+            _call(
+                "figure",
+                "plot_pext",
+                [
+                    "ht",
+                    f'{kind}="{value}"',
+                    f'title="{value} (pext {pext}, mean over GTEx tissues)"',
+                ],
+            )
+            if plot
+            else []
+        ),
         "summary = ht.aggregate(",
         "    hl.struct(",
         *_requested_bases(kind, value),
@@ -2223,13 +2312,31 @@ def region_pext(where: str) -> Recipe:
         "ht.select keeps the gene and score; a NaN score (the gene is not expressed) "
         "becomes missing, so the summary skips it.",
         'ht.persist("MEMORY_ONLY") keeps these rows in memory, so they are read from '
-        "the bucket once for both the summary and the list of bases.",
+        "the bucket once for "
+        + ("the figure, " if plot else "both ")
+        + "the summary"
+        + ("," if plot else "")
+        + " and the list of bases.",
+        *(
+            [
+                "plot_pext draws exp_prop_mean at each base"
+                + (
+                    f" along {value}'s coding exons, introns shortened,"
+                    if kind == "gene"
+                    else " across the region, to scale, one line per gene,"
+                )
+                + " with the bases where the gene is not expressed (missing here) "
+                "at 0, as the browser draws them (the figure)."
+            ]
+            if plot
+            else []
+        ),
         "summary gives the lowest, mean, and highest exp_prop_mean over the bases "
         f"with a score. {_bases_text(kind)} bases lists each base's score.",
     ]
     return Recipe(
         name="region_pext",
-        query={kind: value},
+        query={kind: value, "plot": plot},
         code="\n".join(lines) + "\n",
         steps=steps,
         filters_applied=applied,
@@ -2240,6 +2347,16 @@ def region_pext(where: str) -> Recipe:
             "have no score.",
         ],
     )
+
+
+def _shown(variant_id: str) -> str:
+    """
+    Write a normalized variant ID as the browser does, e.g. "1-55051215-G-GA".
+
+    :param variant_id: Variant ID from normalize_variant, e.g. "chr1-55051215-G-GA".
+    :return: The ID without "chr".
+    """
+    return variant_id[3:] if variant_id.startswith("chr") else variant_id
 
 
 def _requested_bases(kind: str, value: str) -> List[str]:
@@ -2305,7 +2422,7 @@ def region_coverage(
             ['dataset="coverage"', f'data_type="{data_type}"', f'version="{version}"'],
         ),
         *locate.code,
-        *PERSIST,
+        *(PERSIST_ALL if plot else PERSIST),
         *(_call("figure", "plot_coverage", figure_args) if plot else []),
         "summary = ht.aggregate(",
         "    hl.struct(",
@@ -2333,7 +2450,9 @@ def region_coverage(
             "depth of at least N.",
             *locate.steps,
             'ht.persist("MEMORY_ONLY") keeps these rows in memory, so they are read '
-            "from the bucket once for both the summary and the list of bases.",
+            "from the bucket once for "
+            + ("the figure, the summary," if plot else "both the summary")
+            + " and the list of bases.",
             "summary describes the bases: mean_depth is the mean of the per-base mean "
             "depth, median_depth the median of the per-base median depth, and "
             "mean_fraction_over_N the mean of over_N (the average fraction of "
@@ -3125,19 +3244,6 @@ def _summary_age_distribution(recipe: Recipe, result: Any) -> Dict[str, Any]:
     }
 
 
-def _bin_order(name: str) -> Tuple[int, float]:
-    """Sort key of a frequency bin name from get_variant_count_by_freq_bin."""
-    ac_bins = {"AC0": 0, "singletons": 1, "doubletons": 2}
-    if name in ac_bins:
-        return ac_bins[name], 0.0
-    if name.startswith(">"):
-        return 4, float(name[1:].rstrip("%"))
-    low = name.split(" - ")[0]
-    if low in ac_bins:
-        return 3, 0.0
-    return 4, float(low.rstrip("%"))
-
-
 def bin_label(name: str) -> str:
     """
     Spell out a frequency bin name from get_variant_count_by_freq_bin.
@@ -3168,7 +3274,9 @@ def _summary_freq_bin_counts(recipe: Recipe, result: Any) -> Dict[str, Any]:
     q = recipe.query
     bins = [
         {"bin": name, "label": bin_label(name), "count": count}
-        for name, count in sorted(result.items(), key=lambda kv: _bin_order(kv[0]))
+        for name, count in sorted(
+            result.items(), key=lambda kv: _freq_bin_sort_key(kv[0])
+        )
     ]
     total = sum(b["count"] for b in bins)
     data = _label(q["data_type"])

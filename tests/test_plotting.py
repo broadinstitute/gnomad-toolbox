@@ -7,7 +7,9 @@ import pandas as pd
 import pytest
 from gnomad.sample_qc.ancestry import GEN_ANC_NAMES
 from hail.utils import Struct
+from matplotlib.colors import same_color
 from matplotlib.figure import Figure
+from matplotlib.patches import StepPatch
 
 import gnomad_toolbox.plotting as plotting
 from gnomad_toolbox.assistant.functions import list_toolbox_functions
@@ -17,13 +19,18 @@ from gnomad_toolbox.plotting import (
     _draw_constraint,
     _draw_constraint_ranked,
     _draw_counts,
+    _draw_ages,
     _draw_coverage,
+    _draw_pext,
+    _draw_pext_tissues,
     _draw_variants,
     _parse_region,
+    _pext_stretches,
     _Track,
     _variant_sort_key,
     figure_bytes,
     plot_frequencies_by_group,
+    plot_variant_count_by_freq_bin,
     plot_variant_frequencies,
 )
 
@@ -470,15 +477,20 @@ def test_parse_region(monkeypatch) -> None:
     build = {"name": "GRCh38"}
     ht = Struct(locus=None)
     monkeypatch.setattr(plotting, "get_reference_genome", lambda _: Struct(**build))
-    assert _parse_region("1-55,039,447-55,064,852", ht) == ("chr1", 55039447, 55064852)
-    assert _parse_region("chrX:5-9", ht) == ("chrX", 5, 9)
-    assert _parse_region("MT:1-2", ht) == ("chrM", 1, 2)
+    locus = ht.locus
+    assert _parse_region("1-55,039,447-55,064,852", locus) == (
+        "chr1",
+        55039447,
+        55064852,
+    )
+    assert _parse_region("chrX:5-9", locus) == ("chrX", 5, 9)
+    assert _parse_region("MT:1-2", locus) == ("chrM", 1, 2)
     build["name"] = "GRCh37"
-    assert _parse_region("chr1:5-9", ht) == ("1", 5, 9)
+    assert _parse_region("chr1:5-9", locus) == ("1", 5, 9)
     with pytest.raises(ValueError, match="contig:start-end"):
-        _parse_region("PCSK9", ht)
+        _parse_region("PCSK9", locus)
     with pytest.raises(ValueError, match="starts after it ends"):
-        _parse_region("1:9-5", ht)
+        _parse_region("1:9-5", locus)
 
 
 def test_variants_along_a_gene() -> None:
@@ -529,6 +541,204 @@ def test_coverage_shades_low_bases_and_counts_gaps() -> None:
     assert notes(ax) == "4 bases without a row (gaps)"
 
 
+def test_pext_stretches_spread_to_bases() -> None:
+    """Each stretch becomes one row per base; a missing score becomes NaN."""
+    interval = namedtuple("Interval", "start end includes_start includes_end")
+    rows = [
+        Struct(
+            gene_symbol="A",
+            interval=interval(Locus("chr1", 10), Locus("chr1", 12), True, True),
+            exp_prop_mean=0.5,
+        ),
+        Struct(
+            gene_symbol="A",
+            interval=interval(Locus("chr1", 13), Locus("chr1", 15), True, False),
+            exp_prop_mean=None,
+        ),
+    ]
+    data = _pext_stretches(rows)
+    assert data["position"].tolist() == [10, 11, 12, 13, 14]
+    assert data["value"].iloc[:3].tolist() == [0.5] * 3
+    assert data["value"].iloc[3:].isna().all()
+    assert _pext_stretches([]).columns.tolist() == [
+        "contig",
+        "position",
+        "gene",
+        "value",
+    ]
+
+
+def test_pext_region_one_line_per_gene() -> None:
+    """Each gene is a line; unexpressed bases are drawn at 0 and counted, as are gaps."""
+    data = pd.DataFrame(
+        {
+            "contig": ["chr1"] * 6,
+            "position": [100, 101, 102, 104, 100, 101],
+            "gene": ["A", "A", "A", "A", "B", "B"],
+            "value": [0.5, np.nan, 1.0, 0.2, 0.9, 0.8],
+        }
+    )
+    fig = _draw_pext(data, None, None)
+    ax = fig.get_axes()[0]
+    assert ax.get_title(loc="left") == "chr1:100-104"
+    assert len(ax.lines) == 2
+    assert [t.get_text() for t in ax.get_legend().get_texts()] == ["A", "B"]
+    assert notes(ax) == (
+        "1 bases where the gene is not expressed in GTEx drawn at 0\n"
+        "1 bases without a pext row (gaps)"
+    )
+    assert ax.get_ylim() == (0, 1.05)
+    many = pd.DataFrame(
+        {"contig": "chr1", "position": range(6), "gene": list("ABCDEF"), "value": 1.0}
+    )
+    with pytest.raises(ValueError, match="draws up to 5 genes"):
+        _draw_pext(many, None, None)
+
+
+def test_pext_along_a_gene() -> None:
+    """With a gene: one filled line along its coding exons, and its exons below."""
+    model = (
+        "PCSK9",
+        {"chr1": [(100, 103), (200, 203)]},
+        {"chr1": [("CDS", 100, 103), ("CDS", 200, 203)]},
+    )
+    data = pd.DataFrame(
+        {
+            "contig": "chr1",
+            "position": [100, 101, 102, 103, 150, 200, 201, 202],
+            "gene": "PCSK9",
+            "value": 0.5,
+        }
+    )
+    fig = _draw_pext(data, model, None, others=2)
+    ax, strip = fig.get_axes()[0], fig.get_axes()[1]
+    assert ax.get_title(loc="left") == "PCSK9"
+    assert ax.get_legend() is None
+    assert len(ax.collections) == 1
+    assert notes(ax) == (
+        "1 bases without a pext row (gaps)\n"
+        "1 bases outside PCSK9's coding exons not drawn\n"
+        "2 bases of other genes not drawn"
+    )
+    assert labels(strip.get_yticklabels()) == ["PCSK9"]
+
+
+def test_pext_tissues_highest_first() -> None:
+    """Tissues are ordered by the first row's score; those out of the mean are grey."""
+    series = [
+        ("PCSK9 · stop_gained", 0.5, [0.2, np.nan, 0.9]),
+        ("PCSK9 · missense_variant", None, [0.1, 0.3, 0.4]),
+    ]
+    tissues = ["Liver", "Brain_Cortex", "Lung"]
+    fig = _draw_pext_tissues(series, tissues, ["Liver", "Lung"], "x")
+    ax = fig.get_axes()[0]
+    assert labels(ax.get_yticklabels()) == ["Lung", "Liver", "Brain Cortex"]
+    grey = [same_color(t.get_color(), plotting.MUTED) for t in ax.get_yticklabels()]
+    assert grey == [False, False, True]
+    assert [t.get_text() for t in ax.get_legend().get_texts()] == [
+        "PCSK9 · stop_gained",
+        "PCSK9 · missense_variant",
+        "means over 2 tissues",
+    ]
+    assert notes(ax) == "grey: not in the mean (1)\nno expression, drawn at 0: 1 tissue"
+    # The first row's markers, in tissue order, with NaN drawn at 0.
+    assert ax.collections[0].get_offsets()[:, 0].tolist() == [0.9, 0.2, 0.0]
+    fig = _draw_pext_tissues(series[:1], tissues, None, "x")
+    ax = fig.get_axes()[0]
+    assert [t.get_text() for t in ax.get_legend().get_texts()][-1] == (
+        "mean 0.50 over 3 tissues"
+    )
+    assert notes(ax) == "no expression, drawn at 0: 1 tissue"
+
+
+def age_hist(freq, smaller=0, larger=0):
+    """Build an age histogram with edges 30, 40, 50."""
+    return Struct(
+        bin_edges=[30.0, 40.0, 50.0], bin_freq=freq, n_smaller=smaller, n_larger=larger
+    )
+
+
+def test_ages_against_all_samples() -> None:
+    """Carriers are stacked by genotype; the line spreads them as all samples are."""
+    het, hom = age_hist([2, 4], 1, 1), age_hist([0, 2])
+    everyone = age_hist([10, 20], 5, 5)
+    fig = _draw_ages(
+        [("exomes", het, hom, everyone), ("genomes", het, None, None)],
+        ["joint"],
+        "Ages",
+    )
+    top, bottom = fig.get_axes()[0], fig.get_axes()[1]
+    assert labels(bottom.get_xticklabels()) == ["<30", "30–40", "40–50", ">50"]
+    assert top.get_ylabel() == "exomes carriers"
+    (line,) = [p for p in top.patches if isinstance(p, StepPatch)]
+    assert line.get_data().values.tolist() == [1.25, 2.5, 5.0, 1.25]
+    # Without all samples' ages there is no line, and the bars still show.
+    assert not [p for p in bottom.patches if isinstance(p, StepPatch)]
+    assert not bottom.texts
+    assert [t.get_text() for t in top.get_legend().get_texts()] == [
+        "heterozygous",
+        "homozygous",
+        "expected from all samples' ages",
+    ]
+    assert notes(top) == (
+        "carriers with a known age\n"
+        "exomes: 8 heterozygous, 2 homozygous\n"
+        "genomes: 8 heterozygous, 0 homozygous\n"
+        "not in joint"
+    )
+
+
+def test_ages_without_carriers() -> None:
+    """A variant without carriers of a known age says so; no homozygote legend."""
+    fig = _draw_ages([("", age_hist([0, 0]), None, age_hist([10, 20]))], [], "Ages")
+    ax = fig.get_axes()[0]
+    assert ax.get_ylabel() == "carriers"
+    assert "no carriers with a known age" in notes(ax)
+    assert [t.get_text() for t in ax.get_legend().get_texts()] == ["heterozygous"]
+
+
+def test_freq_bins_rarest_first() -> None:
+    """Without cutoffs, the bins given are drawn in frequency order."""
+    counts = {">1.0%": 25, "singletons": 1279, "0.1% - 1.0%": 17, "Missing": 2}
+    fig = plot_variant_count_by_freq_bin(counts)
+    ax = fig.get_axes()[0]
+    assert labels(ax.get_xticklabels()) == ["AC 1", "AF 0.1–1%", "AF ≥ 1%", "no AC"]
+    assert [p.get_height() for p in ax.patches] == [1279, 17, 25, 2]
+    assert ax.get_title(loc="left") == "Variants by frequency bin"
+    assert notes(ax).endswith("1,323 variants")
+
+
+def test_freq_bins_with_cutoffs_draw_empty_bins() -> None:
+    """With the cutoffs, bins without variants are drawn as 0."""
+    counts = {">1.0%": 25, "singletons": 1279, "doubletons - 0.01%": 979}
+    fig = plot_variant_count_by_freq_bin(
+        counts, af_cutoffs=[0.01, 0.0001, 0.001], singletons=True, doubletons=True
+    )
+    ax = fig.get_axes()[0]
+    assert labels(ax.get_xticklabels()) == [
+        "AC 0",
+        "AC 1",
+        "AC 2",
+        "AC ≥ 3,\nAF < 0.01%",
+        "AF 0.01–0.1%",
+        "AF 0.1–1%",
+        "AF ≥ 1%",
+    ]
+    assert [p.get_height() for p in ax.patches] == [0, 1279, 0, 979, 0, 0, 25]
+    fig = plot_variant_count_by_freq_bin({"AC0 - 0.1%": 3}, af_cutoffs=[0.001])
+    assert labels(fig.get_axes()[0].get_xticklabels()) == [
+        "AC 0",
+        "AC ≥ 1,\nAF < 0.1%",
+        "AF ≥ 0.1%",
+    ]
+    with pytest.raises(ValueError, match="bins these cutoffs do not make"):
+        plot_variant_count_by_freq_bin(
+            {"AC0 - 0.1%": 3}, af_cutoffs=[0.001], singletons=True
+        )
+    with pytest.raises(ValueError, match="counts are empty"):
+        plot_variant_count_by_freq_bin({})
+
+
 @pytest.mark.parametrize(
     "fmt,start", [("png", b"\x89PNG"), ("svg", b"<?xml"), ("pdf", b"%PDF")]
 )
@@ -554,5 +764,9 @@ def test_plot_functions_are_listed() -> None:
         "plot_variants",
         "plot_variant_counts",
         "plot_coverage",
+        "plot_pext",
+        "plot_pext_by_tissue",
+        "plot_age_distribution",
+        "plot_variant_count_by_freq_bin",
         "figure_bytes",
     } <= names
