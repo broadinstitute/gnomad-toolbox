@@ -48,6 +48,7 @@ from gnomad_toolbox.assistant.recipes import (
     region_list_variants,
     region_pext,
     region_variants,
+    release_versions,
     variant_pext,
 )
 from gnomad_toolbox.assistant.runner import cancel, progress, run_code
@@ -875,7 +876,8 @@ def load_page() -> str:
         page = f.read()
     # Escaping "<" keeps any text in the examples from closing the script element.
     examples = json.dumps(notebook_examples()).replace("<", "\\u003c")
-    return page.replace("__EXAMPLES__", examples)
+    versions = json.dumps(release_versions())
+    return page.replace("__EXAMPLES__", examples).replace("__VERSIONS__", versions)
 
 
 def open_in_browser(url: str) -> str:

@@ -54,6 +54,9 @@ GENE_HEADERS = {
     "name",
 }
 DATA_TYPES = ("exomes", "genomes", "joint")
+# Below this share of possible alleles called (AN / possible AN), a site is poorly
+# covered; the gnomAD browser warns at the same point.
+LOW_COVERAGE = 0.5
 # Regions and lists are capped so that a question stays quick on a laptop.
 MAX_REGION_BP = 1_000_000
 MAX_VARIANTS = 1000
@@ -141,6 +144,18 @@ def _constraint_version() -> str:
     :return: e.g. "4.1.2".
     """
     return VARIANT_DATA[release_version("exomes")]["dataset_versions"]["constraint"]
+
+
+def release_versions() -> Dict[str, str]:
+    """
+    Return the versions questions read: each data type's release and constraint.
+
+    :return: Dict of 'exomes', 'genomes', 'joint', and 'constraint' to versions.
+    """
+    return {
+        **{dt: release_version(dt) for dt in DATA_TYPES},
+        "constraint": _constraint_version(),
+    }
 
 
 def release_version(data_type: str) -> str:
@@ -881,6 +896,7 @@ def _variant_block(
         f"{data_type} = ht.select(",
         "    AC=adj.AC,",
         "    AN=adj.AN,",
+        "    AN_possible=get_possible_allele_number(ht),",
         "    AF=adj.AF,",
         "    homozygote_count=adj.homozygote_count,",
         "    hemizygote_count=hl.if_else(ht.locus.in_autosome_or_par(), 0, "
@@ -956,6 +972,9 @@ def _variant_block(
             "homozygote count).",
         ]
     steps += [
+        "get_possible_allele_number(ht) is the AN the site would have if every "
+        "sample were called (from the table's sample counts); AN / AN_possible is "
+        "the share of alleles called, and below 50% the site is poorly covered.",
         "hemizygote_count is the XY adj AC outside autosomes and pseudoautosomal "
         "regions, and 0 there (the browser's definition; the table has no "
         "hemizygote field).",
@@ -1028,7 +1047,7 @@ def lookup_variant(
     data_types = [d for d in DATA_TYPES if d in set(data_types)]
     if not data_types:
         raise ValueError(f"data_types must include one of {DATA_TYPES}")
-    functions = ["get_single_variant"]
+    functions = ["get_single_variant", "get_possible_allele_number"]
     if ancestry and data_types != ["joint"]:
         functions.append("get_ancestry_callstats")
     if plot:
@@ -1046,7 +1065,8 @@ def lookup_variant(
         if plot:
             lines += _call(f"{dt}_groups", "get_frequencies_by_group", ["ht=ht"])
         lines += [""]
-        steps += block["steps"]
+        # A step that is the same for each table is said once.
+        steps += [s for s in block["steps"] if s not in steps]
         outputs.append(dt)
         if ancestry:
             outputs.append(f"{dt}_by_ancestry")
@@ -1451,7 +1471,7 @@ def lookup_variants(
             f"plot draws up to {MAX_VARIANT_ROWS} variants, one row each, and "
             f"{len(ids):,} are listed; list fewer, or leave plot off"
         )
-    functions = ["get_variants"]
+    functions = ["get_variants", "get_possible_allele_number"]
     if ancestry and data_types != ["joint"]:
         functions.append("get_ancestry_callstats")
     if plot:
@@ -1469,7 +1489,8 @@ def lookup_variants(
             dt, ancestry, transcripts and dt == vep_from, many=True, persist=plot
         )
         lines += block["code"] + [""]
-        steps += block["steps"]
+        # A step that is the same for each table is said once.
+        steps += [s for s in block["steps"] if s not in steps]
         outputs.append(dt)
         if ancestry:
             outputs.append(f"{dt}_by_ancestry")
@@ -2647,6 +2668,15 @@ def _number(x: Optional[float]) -> str:
     return "missing" if x is None else f"{x:.1f}"
 
 
+def _ordinal(n: float) -> str:
+    """Write a whole number as an ordinal, e.g. 71 as "71st" and 12 as "12th"."""
+    n = int(n)
+    suffix = (
+        "th" if 11 <= n % 100 <= 13 else {1: "st", 2: "nd", 3: "rd"}.get(n % 10, "th")
+    )
+    return f"{n}{suffix}"
+
+
 def _fixed(x: Optional[float]) -> str:
     """Format a score with two decimals, as gnomAD shows LOEUF, pLI, and Z."""
     return "missing" if x is None else f"{x:.2f}"
@@ -2683,15 +2713,47 @@ def _where(query: Dict[str, Any]) -> str:
     return query.get("gene") or query.get("region") or ""
 
 
-def _qc(found: Dict[str, Dict[str, Any]]) -> List[Dict[str, str]]:
+def _an_share(row: Dict[str, Any]) -> Optional[float]:
+    """
+    Return the share of a site's possible alleles that were called.
+
+    :param row: Result row with AN and AN_possible.
+    :return: AN / AN_possible, or None without both.
+    """
+    an, possible = row.get("AN"), row.get("AN_possible")
+    if an is None or not possible:
+        return None
+    return an / possible
+
+
+def _whole_percent(share: float) -> str:
+    """Format a share as a whole percent, e.g. "28%" ("<1%" for a small share)."""
+    return "<1%" if 0 < share < 0.005 else f"{share:.0%}"
+
+
+def _coverage(row: Dict[str, Any]) -> Dict[str, Any]:
+    """
+    Return the coverage entries of a QC state: AN as a share of the possible AN.
+
+    :param row: Result row with AN and AN_possible.
+    :return: Dict with 'an_share' and 'low_coverage' (below LOW_COVERAGE), or empty.
+    """
+    share = _an_share(row)
+    if share is None:
+        return {}
+    return {"an_share": round(share, 4), "low_coverage": share < LOW_COVERAGE}
+
+
+def _qc(found: Dict[str, Dict[str, Any]]) -> List[Dict[str, Any]]:
     """
     Return the QC state of a variant in exomes and genomes.
 
     :param found: Row of the variant in each table it is in.
     :return: List of dicts with 'data_type', 'filters' ("PASS" or the failing filters),
-        and 'status' ("pass", "fail", or "absent"); see also _list_qc.
+        and 'status' ("pass", "fail", or "absent"), and, for a table read directly,
+        'an_share' (AN / possible AN) and 'low_coverage'; see also _list_qc.
     """
-    qc = []
+    qc: List[Dict[str, Any]] = []
     for dt in ("exomes", "genomes"):
         if dt in found:
             filters = found[dt].get("filters")
@@ -2713,6 +2775,8 @@ def _qc(found: Dict[str, Dict[str, Any]]) -> List[Dict[str, str]]:
             )
         else:
             qc.append({"data_type": _label(dt), "filters": "PASS", "status": "pass"})
+        if dt in found:
+            qc[-1].update(_coverage(found[dt]))
     return qc
 
 
@@ -2790,6 +2854,13 @@ def _summary_lookup_variant(recipe: Recipe, result: Any) -> Dict[str, Any]:
     )
     if qc:
         text += f"; {_qc_text(qc)}"
+    low = [
+        f"{dt} (AN {_whole_percent(_an_share(r))} of possible)"
+        for dt, r in found.items()
+        if _coverage(r).get("low_coverage")
+    ]
+    if low:
+        text += f"; low coverage in {_and(low)}"
     if row.get("faf95_grpmax") is not None:
         faf = (
             f"grpmax FAF95 {format_number(row['faf95_grpmax'])} "
@@ -2805,6 +2876,7 @@ def _summary_lookup_variant(recipe: Recipe, result: Any) -> Dict[str, Any]:
         "variant": variant_id,
         "af": af,
         "qc": qc,
+        **_coverage(row),
     }
 
 
@@ -2838,6 +2910,7 @@ def _summary_lookup_variants(recipe: Recipe, result: Any) -> Dict[str, Any]:
             )
         else:
             failing = sum(1 for r in rows if r.get("filters"))
+        low = sum(1 for r in rows if _coverage(r).get("low_coverage"))
         n = table["n_rows"]
         passing = n - failing
         parts.append(f"{format_number(n)} in {_label(dt)}")
@@ -2847,6 +2920,7 @@ def _summary_lookup_variants(recipe: Recipe, result: Any) -> Dict[str, Any]:
                 "filters": (
                     f"{format_number(n)} found · {format_number(passing)} PASS"
                     + (f" · {format_number(failing)} fail QC" if failing else "")
+                    + (f" · {format_number(low)} low coverage" if low else "")
                 ),
                 "status": "",
             }
@@ -3116,10 +3190,12 @@ def _summary_gene_constraint(recipe: Recipe, result: Any) -> Dict[str, Any]:
             "detail": f"{len(rows)} rows",
             "data": data,
         }
+    percentile = row.get("loeuf_percentile")
+    rank = f" ({_ordinal(percentile)} percentile)" if percentile is not None else ""
     text = (
-        f"{gene}: LOEUF {_fixed(row.get('loeuf'))}, pLI {_fixed(row.get('pli'))}, "
-        f"missense Z {_fixed(row.get('mis_z'))} for {row.get('transcript')} "
-        f"({which}), {data}."
+        f"{gene}: LOEUF {_fixed(row.get('loeuf'))}{rank}, pLI "
+        f"{_fixed(row.get('pli'))}, missense Z {_fixed(row.get('mis_z'))} for "
+        f"{row.get('transcript')} ({which}), {data}."
     )
     if row.get("constraint_flags"):
         text += (
@@ -3130,9 +3206,18 @@ def _summary_gene_constraint(recipe: Recipe, result: Any) -> Dict[str, Any]:
         "text": text,
         "label": "LOEUF",
         "value": _fixed(row.get("loeuf")),
-        "detail": (
-            f"pLoF observed {format_number(row.get('lof_obs'))} of "
-            f"{format_number(row.get('lof_exp'))} expected"
+        "detail": " · ".join(
+            (
+                [
+                    f"{_ordinal(percentile)} percentile of genes (lower is more constrained)"
+                ]
+                if percentile is not None
+                else []
+            )
+            + [
+                f"pLoF observed {format_number(row.get('lof_obs'))} of "
+                f"{format_number(row.get('lof_exp'))} expected"
+            ]
         ),
         "data": f"{data}, {row.get('transcript')} ({which})",
     }
@@ -3281,11 +3366,23 @@ def _summary_freq_bin_counts(recipe: Recipe, result: Any) -> Dict[str, Any]:
     total = sum(b["count"] for b in bins)
     data = _label(q["data_type"])
     qc = "PASS" if q["pass_only"] else "PASS or failing QC"
-    listed = "; ".join(f"{b['label']}: {format_number(b['count'])}" for b in bins)
+
+    # The bins are in the table under the call: the sentence names the singletons
+    # and the common end.
+    def counted(n: int) -> str:
+        return f"{format_number(n)} ({_whole_percent(n / total) if total else '0%'})"
+
+    parts = [
+        f"{counted(b['count'])} are singletons"
+        for b in bins[:3]
+        if b["bin"] == "singletons"
+    ]
+    if bins and bins[-1]["bin"].startswith(">"):
+        parts.append(f"{counted(bins[-1]['count'])} have {bins[-1]['label']}")
     return {
         "text": (
-            f"{format_number(total)} {qc} variants in {_where(q)} ({data}), by "
-            f"adj AC and AF. {listed}."
+            f"{format_number(total)} {qc} variants in {_where(q)} ({data}), binned by "
+            f"adj AC and AF" + (f": {_and(parts)}." if parts else ".")
         ),
         "label": "Variants",
         "value": format_number(total),
@@ -3549,7 +3646,7 @@ def answer(
             out["at_scale"] = run["at_scale"]
     out["source"] = {
         "tables_read": run.get("tables_read", []),
-        "versions": {dt: release_version(dt) for dt in DATA_TYPES},
+        "versions": release_versions(),
         "hail_version": run.get("hail_version"),
         "runtime_s": run.get("runtime_s"),
         "cache": run.get("cache"),

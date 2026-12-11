@@ -16,9 +16,9 @@
     --pass: #11783f; --fail: #c42f29; --stale: #8a5300; --bad-soft: #fbeceb;
     --link: #2160c4; --focus: #2160c4;
     --action: #2160c4; --action-text: #ffffff; --action-hover: #1a4f9f;
-    --code-bg: #16191d; --code-text: #e8ecf0; --code-line: #16191d;
+    --code-bg: #16191d; --code-text: #e8ecf0; --code-line: #16191d; --code-select: #3a5a8c;
     --t-xs: 12px; --t-s: 14px; --t-m: 16px; --t-l: 18px; --t-xl: 22px; --t-call: 52px;
-    --t-code: 13px;
+    --t-code: 13px; --t-call-s: 40px;
     --sans: "Helvetica Neue", Helvetica, Arial, sans-serif;
     --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
     --ease: cubic-bezier(0.16, 1, 0.3, 1);
@@ -96,7 +96,7 @@
   }
   .gbopen {
     margin: 0 0 8px auto; font: inherit; font-size: var(--t-s); color: var(--head-text);
-    background: transparent; border: 1px solid var(--head-line); border-radius: 4px;
+    background: transparent; border: 1px solid var(--head-2); border-radius: 4px;
     padding: 6px 12px; cursor: pointer;
   }
   .gbopen:hover { border-color: var(--head-2); }
@@ -140,8 +140,17 @@
   /* The separator ends a line, never starts one. */
   .hmeta > span:not(:last-child)::after { content: "\00a0·"; color: var(--ink-2); }
   .htitle { font: 600 var(--t-s)/1.35 var(--mono); overflow-wrap: anywhere; }
-  .hitem.failed .hstate { color: var(--fail); }
+  .hitem.failed .hstate, .hmeta .hfail { color: var(--fail); }
+  .histfilter { display: flex; align-items: center; gap: 6px; margin: 0 0 8px; font-size: var(--t-s); color: var(--ink-2); }
+  .histfilter[hidden], .undo[hidden] { display: none; }
+  .undo {
+    margin: 0 0 8px; padding: 8px 10px; font-size: var(--t-s); background: var(--stock);
+    border: 1px solid var(--ink); border-radius: 4px; overflow-wrap: anywhere;
+  }
   .hitem.code .htitle { font-weight: 400; font-size: var(--t-xs); }
+  /* A line of code is cut, not broken mid-word; the answer shows it all. */
+  .hitem.code .htitle { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; overflow-wrap: normal; }
+  kbd { font-size: var(--t-xs); padding: 1px 5px; border: 1px solid var(--field); border-radius: 3px; background: var(--raised); }
   .hdel {
     flex: none; display: grid; place-items: center; width: 32px; border: 0; background: transparent;
     color: var(--ink-2); cursor: pointer;
@@ -154,6 +163,7 @@
   form[hidden] { display: none; }
   .row { display: flex; flex-wrap: wrap; gap: 10px 24px; align-items: center; margin: 12px 0; }
   .row:has(> .field) { align-items: flex-end; }
+  .row:has(> .nest) { align-items: flex-start; }
   .field { display: flex; flex-direction: column; gap: 4px; }
   .field > span, .hint, fieldset.field > legend { font-size: var(--t-s); color: var(--ink-2); }
   fieldset.field { border: 0; margin: 0; padding: 0; min-width: 0; }
@@ -161,6 +171,9 @@
   .checks { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 20px; min-height: 42px; }
   .hint { margin: 8px 0; max-width: 75ch; }
   .row > .hint { margin: 0; }
+  .nest { display: flex; flex-direction: column; gap: 6px; }
+  .nest .sub { padding-left: 24px; }
+  label:has(> input:disabled) { color: var(--ink-2); }
   label { color: var(--ink); }
   input[type=text], input[type=number], select, textarea {
     font: inherit; color: var(--ink); background: var(--raised);
@@ -170,7 +183,9 @@
   input[type=number] { width: 130px; }
   input[type=checkbox] { accent-color: var(--ink); width: 16px; height: 16px; vertical-align: -2px; }
   textarea { width: 100%; min-height: 190px; font: var(--t-s)/1.5 var(--mono); }
-  input[aria-invalid="true"] { border-color: var(--fail); }
+  input[aria-invalid="true"], textarea[aria-invalid="true"] { border-color: var(--fail); box-shadow: inset 0 0 0 1px var(--fail); }
+  .fielderr { flex-basis: 100%; margin: 6px 0 0; font-size: var(--t-s); color: var(--fail); }
+  .row > .fielderr { margin-top: -4px; }
   .buttons { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 16px; align-items: center; }
   .buttons button, .exbuttons button, .waiting button {
     font: inherit; font-size: var(--t-m); border-radius: 4px; padding: 9px 20px; cursor: pointer;
@@ -204,8 +219,8 @@
     font-size: var(--t-s); font-weight: 600; list-style: none;
   }
   .colpick > summary::-webkit-details-marker { display: none; }
-  .colpick > summary .icon { transform: rotate(-90deg); transition: transform 160ms var(--ease); }
-  .colpick[open] > summary .icon { transform: none; }
+  .colpick > summary > .icon, .colcat > summary > .icon { margin-right: 0; }
+  .colcat > summary > .icon { align-self: center; }
   .colpick[open] > summary { border-bottom: 1px solid var(--rule); }
   .colpick > summary:hover { background: var(--panel); }
   .colstatus { font-weight: 400; color: var(--ink-2); font-family: var(--mono); font-size: var(--t-xs); overflow-wrap: anywhere; }
@@ -275,8 +290,15 @@
   .answer { position: relative; }
   /* A figure the code drew: the image is white, as saved, on a hairline frame. */
   .plot { margin: 24px 0 0; }
-  .plot img { display: block; width: 100%; height: auto; border: 1px solid var(--rule); border-radius: 6px; background: #ffffff; }
-  .plot figcaption { margin-top: 6px; font-size: var(--t-s); color: var(--ink-2); }
+  .plot img {
+    display: block; width: auto; height: auto; max-width: 100%; max-height: 80vh;
+    border: 1px solid var(--rule); border-radius: 6px; background: #ffffff;
+  }
+  .plot.full img { max-height: none; }
+  .plotbox { max-width: 100%; }
+  .plot figcaption { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-top: 6px; font-size: var(--t-s); color: var(--ink-2); }
+  .plot .fullsize { font: inherit; color: var(--link); background: none; border: 0; padding: 0; cursor: pointer; text-decoration: underline; text-underline-offset: 0.18em; }
+  .plot .fullsize[hidden], .plot .swipe { display: none; }
   .ahead { font-size: var(--t-l); line-height: 1.3; margin: 0 0 16px; overflow-wrap: anywhere; }
   .ahead .q { font-family: var(--mono); font-size: var(--t-l); }
   .ahead .qd { font-weight: 400; font-size: var(--t-m); color: var(--ink-2); font-family: var(--sans); }
@@ -291,6 +313,9 @@
   .ramp .scale { position: relative; width: 200px; height: 6px; background: var(--panel); border: 1px solid var(--rule); }
   .ramp .fill { position: absolute; inset: 0 auto 0 0; background: linear-gradient(90deg, var(--tint), var(--qbar)); }
   .ramp .mark { position: absolute; top: -5px; width: 2px; height: 14px; background: var(--ink); }
+  .ramp { margin-bottom: 14px; }
+  .ramp .tick { position: absolute; top: 100%; width: 1px; height: 4px; margin-left: -0.5px; background: var(--field); }
+  .ramp .tick i { position: absolute; top: 5px; left: 0; transform: translateX(-50%); font-style: normal; white-space: nowrap; }
   .quality {
     display: flex; flex-wrap: wrap; gap: 8px 28px; margin: 20px 0 0; padding: 12px 0;
     border-top: 1px solid var(--rule); border-bottom: 1px solid var(--rule); list-style: none;
@@ -304,11 +329,17 @@
   .qbar.pass { background: var(--pass); }
   .qbar.fail { background: var(--fail); }
   .qbar.absent { background: transparent; box-shadow: inset 0 0 0 1.5px var(--qbar); }
-  .qbar.notapplied { background: transparent; box-shadow: inset 0 0 0 1.5px var(--fail); }
+  .qbar.notapplied { background: transparent; box-shadow: inset 0 0 0 1.5px var(--qbar); }
+  .qbar.notapplied.risky { box-shadow: inset 0 0 0 1.5px var(--fail); }
   .quality small { display: block; font-size: var(--t-xs); color: var(--ink-2); }
   .quality b { font-weight: 600; font-size: var(--t-m); }
   .quality li.pass b { color: var(--pass); }
-  .quality li.fail b, .quality li.notapplied b { color: var(--fail); }
+  .quality li.fail b, .quality li.risky b { color: var(--fail); }
+  .quality small.cov { margin-top: 2px; }
+  .quality small.cov.low { display: flex; align-items: center; gap: 6px; color: var(--stale); font-weight: 600; }
+  .quality small.cov.low::before {
+    content: ""; flex: none; width: 8px; height: 8px; box-shadow: inset 0 0 0 1.5px var(--stale);
+  }
   .quality a { color: inherit; }
   @media (prefers-reduced-motion: no-preference) {
     .answer.fresh .qbar { animation: read 700ms var(--ease) both; }
@@ -328,6 +359,7 @@
   }
   .stamp + .stampnote { margin: -8px 0 16px; font-size: var(--t-s); color: var(--ink-2); }
   .stamp.stale { color: var(--stale); }
+  .is-stale .callband { filter: grayscale(1); opacity: 0.7; }
   .stamp.cancelled, .stamp.codeonly { color: var(--ink-2); }
   h3 { font-size: var(--t-m); margin: 28px 0 8px; color: var(--heading); }
   .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 0 40px; max-width: 1100px; }
@@ -335,17 +367,22 @@
   li { overflow-wrap: break-word; }
   li { margin: 4px 0; }
   .applied li::marker { color: var(--pass); }
-  .notapplied li::marker { color: var(--fail); }
+  .notapplied li::marker { color: var(--ink-2); }
   .links { margin: 16px 0 0; font-size: var(--t-s); color: var(--ink-2); }
   td a, .links a { text-decoration: none; }
   .links a, .nowrap { white-space: nowrap; }
   td a:hover, .links a:hover { text-decoration: underline; }
   .saved { margin: 0 0 12px; font-size: var(--t-s); color: var(--ink-2); }
+  .saved.drift { color: var(--stale); font-weight: 600; }
   .error {
     background: var(--bad-soft); color: var(--ink); border: 1px solid var(--fail); border-radius: 4px;
     padding: 12px 14px; white-space: pre-wrap; font-size: var(--t-s); margin: 0 0 16px;
   }
   .error strong { color: var(--fail); }
+  .error p { margin: 0; }
+  .error p + p { margin-top: 6px; }
+  .error details.more { margin-top: 10px; }
+  .error pre { margin: 6px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--t-code); }
   .atscale { max-width: 1100px; margin: 0 0 24px; }
   .atscale p { max-width: 75ch; }
 
@@ -362,13 +399,21 @@
   }
   th.num, td.num { text-align: right; }
   .record td.num { text-align: left; }
+  .record .src { background: var(--band); }
+  .record th.src small { display: block; font-size: var(--t-xs); font-weight: 400; color: var(--ink-2); }
+  .stackonly { display: none; }
+  .stackonly > .tablebox, .stackonly > div { margin-top: 16px; }
   td { max-width: 560px; overflow-wrap: anywhere; }
   td.nowrap { white-space: nowrap; overflow-wrap: normal; }
   tbody th { font-weight: 400; white-space: nowrap; }
   tbody th code { font-size: var(--t-xs); color: var(--ink-2); margin-left: 8px; }
   td.pass { color: var(--pass); font-weight: 600; }
   .missing { color: var(--ink-2); }
-  details.long summary { cursor: pointer; }
+  summary { list-style: none; cursor: pointer; }
+  summary::-webkit-details-marker { display: none; }
+  summary > .icon { margin-right: 6px; vertical-align: -1px; transform: rotate(-90deg); }
+  details[open] > summary > .icon { transform: none; }
+  @media (prefers-reduced-motion: no-preference) { summary > .icon { transition: transform 160ms var(--ease); } }
   details.more { margin-top: 12px; }
   details.more > summary { cursor: pointer; font-size: var(--t-s); color: var(--link); }
   .count { font-size: var(--t-s); color: var(--ink-2); margin: 16px 0 0; }
@@ -382,11 +427,13 @@
     padding: 14px 16px; overflow: auto; font: var(--t-code)/1.55 var(--mono); margin: 0; max-height: 480px;
     border-radius: 4px;
   }
-  pre.code::selection, pre.code *::selection { background: #3a5a8c; color: #ffffff; }
+  pre.code::selection, pre.code *::selection { background: var(--code-select); color: #ffffff; }
   .codehead { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap; }
   .codebuttons { display: flex; gap: 6px; }
   .source { color: var(--ink-2); font-size: var(--t-s); }
   .source code { font-size: var(--t-xs); overflow-wrap: anywhere; }
+  .steps code { font-size: var(--t-code); overflow-wrap: anywhere; }
+  th.grp { text-align: center; }
   pre.printed { max-height: 360px; }
 
   /* Waiting: the trace being read. */
@@ -422,12 +469,20 @@
   .exbuttons { display: flex; gap: 6px; flex: none; }
   .exbuttons button { font-size: var(--t-s); padding: 4px 12px; }
   .exnote { margin: 4px 0 0; font-size: var(--t-s); color: var(--ink-2); }
-  .example pre.code { margin-top: 8px; }
-  .example pre.code[hidden] { display: none; }
-  .exbuttons button[aria-expanded="true"] { background: var(--tint); }
+  .starter { margin: 24px 0 0; color: var(--ink-2); font-size: var(--t-s); }
+  .starter p { margin: 0 0 10px; max-width: 75ch; }
+  .tries { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .linkish { font: inherit; color: var(--link); background: none; border: 0; padding: 0; cursor: pointer; text-decoration: underline; text-underline-offset: 0.18em; }
+  .nbabout { margin: 4px 0 0; max-width: 75ch; }
+  .nbabout + .hint { margin-top: 2px; }
+  details.excode { margin-top: 4px; }
+  .excode pre.code { margin-top: 8px; }
+  .exchanges { margin: 0 0 8px; }
+  .exbuttons .exrun { background: var(--raised); color: var(--action); font-weight: 600; }
+  .exbuttons .exrun:hover:not(:disabled) { background: var(--tint); }
 
   /* The gnomAD browser, docked at the bottom of the window. */
-  :root { --gb-height: 55vh; }
+  :root { --gb-height: 40vh; }
   #gb {
     position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; height: var(--gb-height);
     display: flex; flex-direction: column; background: var(--stock);
@@ -456,9 +511,15 @@
   @media (max-width: 1100px) {
     .call { grid-template-columns: 1fr; }
     .brand p { text-align: left; flex-basis: 100%; }
+    header .wrap { position: relative; }
+    .brand { padding-right: 170px; }
+    .gbopen { position: absolute; top: 14px; right: 32px; margin: 0; }
   }
+  .histjump { display: none; }
   @media (max-width: 980px) {
     .wrap { padding: 0 20px; }
+    .gbopen { right: 20px; }
+    .histjump { display: block; float: right; margin: 2px 0 0 12px; font-size: var(--t-s); }
     .layout { grid-template-columns: minmax(0, 1fr); }
     main, #history { grid-column: 1; grid-row: auto; }
     #history {
@@ -468,12 +529,23 @@
     .cols { grid-template-columns: 1fr; }
   }
   @media (max-width: 560px) {
-    .cnum { font-size: 40px; }
+    .cnum { font-size: var(--t-call-s); }
     .callband { padding: 16px 16px 2px; }
-    header .wrap { position: relative; }
     .brand { padding-right: 150px; }
     .brand p { display: none; }
-    .gbopen { position: absolute; top: 14px; right: 20px; margin: 0; }
+    .wideonly { display: none; }
+    .stackonly { display: block; }
+    .plotbox { overflow-x: auto; }
+    .plot img { width: 720px; max-width: none; max-height: none; }
+    .plot .swipe { display: inline; }
+    .plot .fullsize { display: none; }
+    .hopen { min-height: 44px; }
+    .hdel { width: 44px; }
+    .small, .histbuttons button, .codebuttons button, .gbbar button, .gbbar a, .exbuttons button { min-height: 40px; padding: 8px 12px; }
+    .histclear { min-height: 40px; padding: 8px 0; }
+    .rm { width: 40px; height: 40px; }
+    .row > label:not(.field), .nest label, .checks label, .histfilter { min-height: 40px; display: inline-flex; align-items: center; gap: 8px; }
+    .menulist button { padding: 10px; }
     .navrow { display: block; margin-top: 6px; }
     nav { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin: 0 -20px; padding: 0 12px; }
     nav::-webkit-scrollbar { display: none; }
@@ -512,63 +584,61 @@
     <div class="navrow">
       <nav aria-label="Questions">
         <div class="menu">
-          <button type="button" class="menubtn" aria-haspopup="true" aria-expanded="false">Variants <svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 4.5 6 8l3.5-3.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+          <button type="button" class="menubtn" aria-expanded="false">Variant <svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 4.5 6 8l3.5-3.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
           <div class="menulist" hidden>
-            <button type="button" data-tab="variant"><strong>Single variant</strong>
-              <span>Frequencies, filters, grpmax, FAF, ancestry groups, transcripts</span><svg viewBox="0 0 14 14" aria-hidden="true"><path d="M2.5 7.5l3 3 6-7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
-            <button type="button" data-tab="gene"><strong>In a gene</strong>
-              <span>Filter by consequence, LOFTEE, QC, and allele frequency</span><svg viewBox="0 0 14 14" aria-hidden="true"><path d="M2.5 7.5l3 3 6-7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
-            <button type="button" data-tab="region"><strong>In a region</strong>
-              <span>Filter by consequence, QC, and allele frequency</span><svg viewBox="0 0 14 14" aria-hidden="true"><path d="M2.5 7.5l3 3 6-7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
-            <p class="menusep">From a list</p>
-            <button type="button" data-tab="variant_list"><strong>List of variants</strong>
-              <span>Paste variant IDs or upload a VCF or text file</span><svg viewBox="0 0 14 14" aria-hidden="true"><path d="M2.5 7.5l3 3 6-7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
-            <button type="button" data-tab="gene_list"><strong>In a list of genes</strong>
-              <span>Each gene's variants with the same filters, or counts per gene</span><svg viewBox="0 0 14 14" aria-hidden="true"><path d="M2.5 7.5l3 3 6-7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
-            <button type="button" data-tab="region_list"><strong>In a list of regions</strong>
-              <span>Paste regions or upload a BED file</span><svg viewBox="0 0 14 14" aria-hidden="true"><path d="M2.5 7.5l3 3 6-7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
-          </div>
-        </div>
-        <div class="menu">
-          <button type="button" class="menubtn" aria-haspopup="true" aria-expanded="false">Frequency <svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 4.5 6 8l3.5-3.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
-          <div class="menulist" hidden>
-            <button type="button" data-tab="freq_bins"><strong>Counts by frequency bin</strong>
-              <span>AC0, singletons, doubletons, and AF bins in a gene or region</span><svg viewBox="0 0 14 14" aria-hidden="true"><path d="M2.5 7.5l3 3 6-7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+            <button type="button" data-tab="variant"><strong>Frequencies and annotations</strong>
+              <span>AF, filters, grpmax, FAF, ancestry groups, transcripts</span><svg viewBox="0 0 14 14" aria-hidden="true"><path d="M2.5 7.5l3 3 6-7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
             <button type="button" data-tab="age"><strong>Carrier ages</strong>
               <span>Age distribution of a variant's carriers</span><svg viewBox="0 0 14 14" aria-hidden="true"><path d="M2.5 7.5l3 3 6-7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+            <button type="button" data-tab="pext"><strong>pext</strong>
+              <span>Proportion of the gene's expression (GTEx) with this consequence, overall and by tissue</span><svg viewBox="0 0 14 14" aria-hidden="true"><path d="M2.5 7.5l3 3 6-7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
           </div>
         </div>
         <div class="menu">
-          <button type="button" class="menubtn" aria-haspopup="true" aria-expanded="false">Constraint <svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 4.5 6 8l3.5-3.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+          <button type="button" class="menubtn" aria-expanded="false">Gene or region <svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 4.5 6 8l3.5-3.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
           <div class="menulist" hidden>
-            <button type="button" data-tab="constraint"><strong>Gene metrics</strong>
+            <button type="button" data-tab="gene"><strong>Variants in a gene</strong>
+              <span>Filter by consequence, LOFTEE, QC, and allele frequency</span><svg viewBox="0 0 14 14" aria-hidden="true"><path d="M2.5 7.5l3 3 6-7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+            <button type="button" data-tab="region"><strong>Variants in a region</strong>
+              <span>Filter by consequence, QC, and allele frequency</span><svg viewBox="0 0 14 14" aria-hidden="true"><path d="M2.5 7.5l3 3 6-7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+            <button type="button" data-tab="freq_bins"><strong>Counts by frequency bin</strong>
+              <span>AC0, singletons, doubletons, and AF bins in a gene or region</span><svg viewBox="0 0 14 14" aria-hidden="true"><path d="M2.5 7.5l3 3 6-7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+            <p class="menusep">Constraint</p>
+            <button type="button" data-tab="constraint"><strong>Gene constraint</strong>
               <span>LOEUF, pLI, missense Z, observed/expected</span><svg viewBox="0 0 14 14" aria-hidden="true"><path d="M2.5 7.5l3 3 6-7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
-            <button type="button" data-tab="constraint_list"><strong>For a list of genes</strong>
-              <span>The same metrics for each gene; paste or upload a gene list</span><svg viewBox="0 0 14 14" aria-hidden="true"><path d="M2.5 7.5l3 3 6-7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
             <button type="button" data-tab="constraint_plofs"><strong>pLoFs counted in constraint</strong>
               <span>The observed pLoF variants behind LOEUF</span><svg viewBox="0 0 14 14" aria-hidden="true"><path d="M2.5 7.5l3 3 6-7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
-          </div>
-        </div>
-        <div class="menu">
-          <button type="button" class="menubtn" aria-haspopup="true" aria-expanded="false">pext <svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 4.5 6 8l3.5-3.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
-          <div class="menulist" hidden>
-            <button type="button" data-tab="pext"><strong>For a variant</strong>
-              <span>Annotation-level pext, overall and by tissue</span><svg viewBox="0 0 14 14" aria-hidden="true"><path d="M2.5 7.5l3 3 6-7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
-            <button type="button" data-tab="pext_region"><strong>Across a gene or region</strong>
-              <span>Base-level pext at each base</span><svg viewBox="0 0 14 14" aria-hidden="true"><path d="M2.5 7.5l3 3 6-7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
-          </div>
-        </div>
-        <div class="menu">
-          <button type="button" class="menubtn" aria-haspopup="true" aria-expanded="false">Coverage <svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 4.5 6 8l3.5-3.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
-          <div class="menulist" hidden>
+            <p class="menusep">Expression and coverage</p>
+            <button type="button" data-tab="pext_region"><strong>pext at each base</strong>
+              <span>The share of the gene's expression (GTEx) in transcripts that cover each base</span><svg viewBox="0 0 14 14" aria-hidden="true"><path d="M2.5 7.5l3 3 6-7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
             <button type="button" data-tab="coverage"><strong>Read depth</strong>
               <span>Mean and median depth, samples over 10x, 20x, 30x</span><svg viewBox="0 0 14 14" aria-hidden="true"><path d="M2.5 7.5l3 3 6-7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
             <button type="button" data-tab="allele_number"><strong>Allele number</strong>
               <span>Alleles called at each base, and the percent of those possible</span><svg viewBox="0 0 14 14" aria-hidden="true"><path d="M2.5 7.5l3 3 6-7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
           </div>
         </div>
-        <button type="button" class="menubtn" data-tab="run">Your code</button>
-        <button type="button" class="menubtn" data-tab="examples">Examples</button>
+        <div class="menu">
+          <button type="button" class="menubtn" aria-expanded="false">Lists <svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 4.5 6 8l3.5-3.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+          <div class="menulist" hidden>
+            <button type="button" data-tab="variant_list"><strong>Variants</strong>
+              <span>Paste variant IDs or upload a VCF or text file</span><svg viewBox="0 0 14 14" aria-hidden="true"><path d="M2.5 7.5l3 3 6-7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+            <button type="button" data-tab="gene_list"><strong>Variants in genes</strong>
+              <span>Each gene's variants with the same filters, or counts per gene</span><svg viewBox="0 0 14 14" aria-hidden="true"><path d="M2.5 7.5l3 3 6-7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+            <button type="button" data-tab="region_list"><strong>Variants in regions</strong>
+              <span>Paste regions or upload a BED file</span><svg viewBox="0 0 14 14" aria-hidden="true"><path d="M2.5 7.5l3 3 6-7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+            <button type="button" data-tab="constraint_list"><strong>Gene constraint</strong>
+              <span>The same metrics for each gene; paste or upload a gene list</span><svg viewBox="0 0 14 14" aria-hidden="true"><path d="M2.5 7.5l3 3 6-7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+          </div>
+        </div>
+        <div class="menu">
+          <button type="button" class="menubtn" aria-expanded="false">Code <svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 4.5 6 8l3.5-3.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+          <div class="menulist" hidden>
+            <button type="button" data-tab="run"><strong>Your code</strong>
+              <span>Write toolbox code and run it here</span><svg viewBox="0 0 14 14" aria-hidden="true"><path d="M2.5 7.5l3 3 6-7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+            <button type="button" data-tab="examples"><strong>Examples</strong>
+              <span>The notebooks' examples, ready to run</span><svg viewBox="0 0 14 14" aria-hidden="true"><path d="M2.5 7.5l3 3 6-7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+          </div>
+        </div>
       </nav>
       <button type="button" id="gb-open" class="gbopen" aria-expanded="false"
         title="Show the gnomAD browser in a panel at the bottom of this page; while it is open, it shows the page for each answer">gnomAD browser</button>
@@ -578,6 +648,7 @@
 <div class="wrap layout">
 <main>
   <section id="question" tabindex="-1" aria-labelledby="form-title">
+    <a class="histjump" href="#history">History</a>
     <h2 id="form-title"></h2>
     <form id="form-variant" data-kind="variant">
       <div class="row">
@@ -590,8 +661,8 @@
             <label><input type="checkbox" name="data_types" value="joint" data-list checked> joint v4.1</label>
           </div></fieldset>
       </div>
-      <div class="row">
-        <span class="hint">Also show:</span>
+      <div class="row" role="group" aria-label="Also show">
+        <span class="hint" aria-hidden="true">Also show:</span>
         <label><input type="checkbox" name="ancestry"> frequencies by genetic ancestry group</label>
         <label><input type="checkbox" name="transcripts"> per-transcript VEP and LOFTEE</label>
         <label><input type="checkbox" name="plot"> figure of the AF by genetic ancestry group</label>
@@ -612,20 +683,23 @@
         <label class="field"><span>Max allele frequency (adj)</span>
           <input type="number" name="max_af" step="any" min="0" max="1" placeholder="e.g. 0.001" value="0.001"></label>
       </div>
-      <div class="row">
-        <span class="hint">Consequences (none checked = all):</span>
+      <div class="row" role="group" aria-label="Consequences">
+        <span class="hint" aria-hidden="true">Consequences:</span>
         <label><input type="checkbox" name="plof" checked> pLoF</label>
         <label><input type="checkbox" name="missense"> missense / inframe</label>
         <label><input type="checkbox" name="synonymous"> synonymous</label>
         <label><input type="checkbox" name="other"> other</label>
+        <span class="hint consall" aria-live="polite"></span>
       </div>
       <div class="row">
-        <label><input type="checkbox" name="lof_hc" checked> LOFTEE high-confidence pLoF in this gene</label>
-        <label><input type="checkbox" name="mane_select_only"> ... in the MANE Select transcript</label>
+        <div class="nest">
+          <label><input type="checkbox" name="lof_hc" checked> LOFTEE high-confidence pLoF in this gene</label>
+          <label class="sub"><input type="checkbox" name="mane_select_only"> only high-confidence in the MANE Select transcript</label>
+        </div>
         <label><input type="checkbox" name="include_failing"> include variants that fail QC</label>
       </div>
-      <div class="row">
-        <span class="hint">Also show:</span>
+      <div class="row" role="group" aria-label="Also show">
+        <span class="hint" aria-hidden="true">Also show:</span>
         <label><input type="checkbox" name="plot"> figure of the variants along the gene</label>
       </div>
       <details class="colpick" data-table-from="data_type">
@@ -648,18 +722,19 @@
         <label class="field"><span>Max allele frequency (adj)</span>
           <input type="number" name="max_af" step="any" min="0" max="1" placeholder="e.g. 0.001"></label>
       </div>
-      <div class="row">
-        <span class="hint">Consequences (none checked = all):</span>
+      <div class="row" role="group" aria-label="Consequences">
+        <span class="hint" aria-hidden="true">Consequences:</span>
         <label><input type="checkbox" name="plof" checked> pLoF</label>
         <label><input type="checkbox" name="missense"> missense / inframe</label>
         <label><input type="checkbox" name="synonymous"> synonymous</label>
         <label><input type="checkbox" name="other"> other</label>
+        <span class="hint consall" aria-live="polite"></span>
       </div>
       <div class="row">
         <label><input type="checkbox" name="include_failing"> include variants that fail QC</label>
       </div>
-      <div class="row">
-        <span class="hint">Also show:</span>
+      <div class="row" role="group" aria-label="Also show">
+        <span class="hint" aria-hidden="true">Also show:</span>
         <label><input type="checkbox" name="plot"> figure of the variants across the region</label>
       </div>
       <details class="colpick" data-table-from="data_type">
@@ -692,8 +767,8 @@ X-31241164-C-T</textarea></label>
             <label><input type="checkbox" name="data_types" value="joint" data-list checked> joint v4.1</label>
           </div></fieldset>
       </div>
-      <div class="row">
-        <span class="hint">Also show:</span>
+      <div class="row" role="group" aria-label="Also show">
+        <span class="hint" aria-hidden="true">Also show:</span>
         <label><input type="checkbox" name="ancestry"> frequencies by genetic ancestry group</label>
         <label><input type="checkbox" name="transcripts"> per-transcript VEP and LOFTEE</label>
         <label><input type="checkbox" name="plot"> figure of each variant's AF (up to 40 variants)</label>
@@ -726,20 +801,23 @@ APOB</textarea></label>
         <label class="field"><span>Max allele frequency (adj)</span>
           <input type="number" name="max_af" step="any" min="0" max="1" placeholder="e.g. 0.001" value="0.001"></label>
       </div>
-      <div class="row">
-        <span class="hint">Consequences (none checked = all):</span>
+      <div class="row" role="group" aria-label="Consequences">
+        <span class="hint" aria-hidden="true">Consequences:</span>
         <label><input type="checkbox" name="plof" checked> pLoF</label>
         <label><input type="checkbox" name="missense"> missense / inframe</label>
         <label><input type="checkbox" name="synonymous"> synonymous</label>
         <label><input type="checkbox" name="other"> other</label>
+        <span class="hint consall" aria-live="polite"></span>
       </div>
       <div class="row">
-        <label><input type="checkbox" name="lof_hc" checked> LOFTEE high-confidence pLoF in a listed gene</label>
-        <label><input type="checkbox" name="mane_select_only"> ... in its MANE Select transcript</label>
+        <div class="nest">
+          <label><input type="checkbox" name="lof_hc" checked> LOFTEE high-confidence pLoF in a listed gene</label>
+          <label class="sub"><input type="checkbox" name="mane_select_only"> only high-confidence in the gene's MANE Select transcript</label>
+        </div>
         <label><input type="checkbox" name="include_failing"> include variants that fail QC</label>
       </div>
-      <div class="row">
-        <span class="hint">Also show:</span>
+      <div class="row" role="group" aria-label="Also show">
+        <span class="hint" aria-hidden="true">Also show:</span>
         <label><input type="checkbox" name="plot"> figure of each gene's variant count by consequence</label>
       </div>
       <details class="colpick" data-table-from="data_type" data-group-list="gene_symbols">
@@ -773,18 +851,19 @@ APOB</textarea></label>
         <label class="field"><span>Max allele frequency (adj)</span>
           <input type="number" name="max_af" step="any" min="0" max="1" placeholder="e.g. 0.001"></label>
       </div>
-      <div class="row">
-        <span class="hint">Consequences (none checked = all):</span>
+      <div class="row" role="group" aria-label="Consequences">
+        <span class="hint" aria-hidden="true">Consequences:</span>
         <label><input type="checkbox" name="plof" checked> pLoF</label>
         <label><input type="checkbox" name="missense"> missense / inframe</label>
         <label><input type="checkbox" name="synonymous"> synonymous</label>
         <label><input type="checkbox" name="other"> other</label>
+        <span class="hint consall" aria-live="polite"></span>
       </div>
       <div class="row">
         <label><input type="checkbox" name="include_failing"> include variants that fail QC</label>
       </div>
-      <div class="row">
-        <span class="hint">Also show:</span>
+      <div class="row" role="group" aria-label="Also show">
+        <span class="hint" aria-hidden="true">Also show:</span>
         <label><input type="checkbox" name="plot"> figure of each region's variant count by consequence</label>
       </div>
       <details class="colpick" data-table-from="data_type" data-group-list="regions">
@@ -817,8 +896,8 @@ APOB</textarea></label>
       </div>
       <p class="hint">Counts every variant in the gene or region (no consequence filter) by
         its adj AC and AF, with the toolbox's get_variant_count_by_freq_bin.</p>
-      <div class="row">
-        <span class="hint">Also show:</span>
+      <div class="row" role="group" aria-label="Also show">
+        <span class="hint" aria-hidden="true">Also show:</span>
         <label><input type="checkbox" name="plot"> figure of the variant count in each bin</label>
       </div>
       <div class="buttons">
@@ -839,8 +918,8 @@ APOB</textarea></label>
       </div>
       <p class="hint">Ages of the heterozygous and homozygous carriers, in 5-year bins,
         for the samples whose age is known.</p>
-      <div class="row">
-        <span class="hint">Also show:</span>
+      <div class="row" role="group" aria-label="Also show">
+        <span class="hint" aria-hidden="true">Also show:</span>
         <label><input type="checkbox" name="plot"> figure of the carriers in each age bin against all samples' ages</label>
       </div>
       <div class="buttons">
@@ -856,8 +935,8 @@ APOB</textarea></label>
       </div>
       <p class="hint">LOEUF, pLI, missense Z, and observed/expected counts for the MANE
         Select transcript (else the canonical one), from constraint v4.1.2.</p>
-      <div class="row">
-        <span class="hint">Also show:</span>
+      <div class="row" role="group" aria-label="Also show">
+        <span class="hint" aria-hidden="true">Also show:</span>
         <label><input type="checkbox" name="plot"> figure of the obs/exp ratios and their CIs</label>
       </div>
       <details class="colpick" data-table="constraint">
@@ -885,8 +964,8 @@ APOB</textarea></label>
       <p class="hint">LOEUF, pLI, missense Z, and observed/expected counts for each
         gene's MANE Select and canonical transcripts, from constraint v4.1.2. Symbols
         match exactly, so check the case of any the answer does not find.</p>
-      <div class="row">
-        <span class="hint">Also show:</span>
+      <div class="row" role="group" aria-label="Also show">
+        <span class="hint" aria-hidden="true">Also show:</span>
         <label><input type="checkbox" name="plot"> figure of the obs/exp ratios and their CIs (past 40 transcripts, pLoF o/e ranked by LOEUF)</label>
       </div>
       <details class="colpick" data-table="constraint">
@@ -923,8 +1002,8 @@ APOB</textarea></label>
       </div>
       <p class="hint">pext v10 annotation-level scores: the share of the gene's expression
         from transcripts on which the variant has its consequence. SNVs only.</p>
-      <div class="row">
-        <span class="hint">Also show:</span>
+      <div class="row" role="group" aria-label="Also show">
+        <span class="hint" aria-hidden="true">Also show:</span>
         <label><input type="checkbox" name="plot"> figure of the score in each GTEx tissue</label>
       </div>
       <div class="buttons">
@@ -940,8 +1019,8 @@ APOB</textarea></label>
       </div>
       <p class="hint">pext v10 base-level scores (mean over GTEx tissues) at each base of
         the gene's exons, with a summary.</p>
-      <div class="row">
-        <span class="hint">Also show:</span>
+      <div class="row" role="group" aria-label="Also show">
+        <span class="hint" aria-hidden="true">Also show:</span>
         <label><input type="checkbox" name="plot"> figure of the score along the bases</label>
       </div>
       <div class="buttons">
@@ -960,8 +1039,8 @@ APOB</textarea></label>
       </div>
       <p class="hint">Read depth at each base, with a summary: the coverage tables the
         toolbox pairs with the v4.1.1 release.</p>
-      <div class="row">
-        <span class="hint">Also show:</span>
+      <div class="row" role="group" aria-label="Also show">
+        <span class="hint" aria-hidden="true">Also show:</span>
         <label><input type="checkbox" name="plot"> figure of the depth along the bases</label>
       </div>
       <div class="buttons">
@@ -995,6 +1074,8 @@ APOB</textarea></label>
 
 ht = get_single_variant("chr1-55051215-G-GA", data_type="exomes", version="4.1.1")
 result = ht.select(AF=ht.freq[ht.freq_index_dict["adj"]].AF, filters=ht.filters)</textarea></label>
+      <p class="hint"><span class="kbd-run"></span> runs it. Tab and Shift+Tab indent;
+        press Esc, then Tab, to leave the box.</p>
       <p class="hint">Runs exactly as written, as you, on this computer. A check refuses
         writes, exports, shell commands, and imports outside hail and gnomad-toolbox,
         but it only catches mistakes; it is not a sandbox.</p>
@@ -1004,14 +1085,17 @@ result = ht.select(AF=ht.freq[ht.freq_index_dict["adj"]].AF, filters=ht.filters)
     </form>
 
     <div id="panel-examples" data-kind="examples" hidden>
-      <p class="hint">Every example from the toolbox's notebooks
-        (<code>gnomad_toolbox/notebooks</code>), changed only as running here needs: Hail
-        is already started, so there is no <code>hl.init()</code>; each example imports
-        what it uses and repeats the earlier cells it needs; and the answer is assigned to
-        <code>result</code> (<code>ht.show(5)</code> becomes
-        <code>result = ht.head(5)</code>). What <code>describe()</code> and
-        <code>print()</code> print is shown below the answer. Run opens the example in
-        Your code and runs it; Open in Your code lets you change it first.</p>
+      <p class="hint">Every example from the toolbox's notebooks, ready to run here. Run
+        shows its answer; Open in Your code lets you change the code first.</p>
+      <details class="more exchanges">
+        <summary><svg class="icon" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 4.5 6 8l3.5-3.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>How the examples differ from the notebooks</summary>
+        <p class="hint">Only as running here needs: Hail is already started, so there is no
+          <code>hl.init()</code>; each example imports what it uses and repeats the earlier
+          cells it needs; and the answer is assigned to <code>result</code>
+          (<code>ht.show(5)</code> becomes <code>result = ht.head(5)</code>). What
+          <code>describe()</code> and <code>print()</code> print is shown below the answer.
+          The notebooks are in <code>gnomad_toolbox/notebooks</code>.</p>
+      </details>
       <div id="examples-list"></div>
     </div>
 
@@ -1035,6 +1119,8 @@ result = ht.select(AF=ht.freq[ht.freq_index_dict["adj"]].AF, filters=ht.filters)
   </div>
   <p class="hint" id="hist-empty">Each question you ask is listed here with its code;
     click one to see its answer again. Kept in this browser only.</p>
+  <label class="histfilter" id="hist-filter" hidden><input type="checkbox" id="hide-failed"> <span>Hide failed</span></label>
+  <p class="undo" id="hist-undo" role="status" hidden></p>
   <ol id="hist-list"></ol>
 </aside>
 </div>
@@ -1063,9 +1149,18 @@ const HISTORY_KEY = "gnomad-toolbox-history";
 const MAX_HISTORY = 40;
 // Examples, grouped by notebook (from gnomad_toolbox/assistant/examples.py).
 const NOTEBOOK_EXAMPLES = __EXAMPLES__;
+// The release each table is read at now, e.g. {exomes: "4.1.1", constraint: "4.1.2"}.
+const VERSIONS = __VERSIONS__;
 const EXAMPLE_BY_CODE = new Map(NOTEBOOK_EXAMPLES.flatMap(nb =>
   nb.examples.map(ex => [ex.code.trimEnd(), { ...ex, notebookTitle: nb.title }])));
 
+// A <summary> with the page's one disclosure chevron.
+const CHEVRON = '<svg class="icon" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 4.5 6 8l3.5-3.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+function summaryEl(...children) {
+  const node = el("summary", {}, ...children);
+  node.insertAdjacentHTML("afterbegin", CHEVRON);
+  return node;
+}
 function el(tag, attrs, ...children) {
   const node = document.createElement(tag);
   for (const [k, v] of Object.entries(attrs || {})) {
@@ -1089,8 +1184,54 @@ const KIND_NAMES = Object.fromEntries([...document.querySelectorAll("[data-tab]"
   const name = (item.querySelector("strong") || item).textContent;
   return [item.dataset.tab, menu ? `${menu.querySelector(".menubtn").textContent.trim()} › ${name.trim()}` : name.trim()];
 }));
+// Before a question's first answer: the form holds an example; one or two others run in a click.
+const STARTERS = {
+  variant: [["1-55039870-G-A, by genetic ancestry group", { variant: "1-55039870-G-A", ancestry: true }]],
+  gene: [["LDLR", { gene: "LDLR" }],
+    ["missense / inframe in PCSK9", { gene: "PCSK9", plof: false, lof_hc: false, missense: true }]],
+  freq_bins: [["LDLR", { where: "LDLR" }]],
+  age: [["1-55039870-G-A", { variant: "1-55039870-G-A" }]],
+  constraint: [["LDLR", { gene: "LDLR" }]],
+  constraint_plofs: [["LDLR", { gene: "LDLR" }]],
+  pext_region: [["LDLR", { where: "LDLR" }]],
+  coverage: [["LDLR", { where: "LDLR" }]],
+  allele_number: [["LDLR", { where: "LDLR" }]],
+};
+function starterView(kind) {
+  if (kind === "examples") return null;
+  const form = document.getElementById(`form-${kind}`);
+  if (kind === "run") {
+    const examples = el("button", { type: "button", class: "linkish" }, "Examples");
+    examples.addEventListener("click", () => selectTab("examples"));
+    return el("div", { class: "starter" }, el("p", {}, "The box holds a short example; run it, or start from one of the ",
+      examples, " from the toolbox's notebooks."));
+  }
+  const action = form.querySelector("button.primary").textContent;
+  const tries = (STARTERS[kind] || []).map(([label, set]) => {
+    const b = el("button", { type: "button", class: "small" }, label);
+    b.addEventListener("click", () => {
+      if (busy) return;
+      for (const [k, v] of Object.entries(set)) {
+        const input = form.elements[k];
+        if (input.type === "checkbox") input.checked = v;
+        else input.value = v;
+      }
+      form.dispatchEvent(new Event("filled"));
+      form.requestSubmit(form.querySelector("button.primary"));
+    });
+    return b;
+  });
+  return el("div", { class: "starter" },
+    el("p", {}, `The form holds an example. ${action} runs it as it is; change any field first to ask your own question.`),
+    tries.length ? el("p", { class: "tries" }, el("span", {}, "Or try"), ...tries) : null);
+}
+function showResult(kind) {
+  const shown = results[kind] || starterView(kind);
+  document.getElementById("result").replaceChildren(...(shown ? [shown] : []));
+}
 function selectTab(kind) {
   current = kind;
+  if (location.hash.slice(1) !== kind) history.replaceState(null, "", `#${kind}`);
   for (const item of document.querySelectorAll("[data-tab]")) {
     item.setAttribute("aria-current", String(item.dataset.tab === kind));
   }
@@ -1104,7 +1245,7 @@ function selectTab(kind) {
   const row = document.querySelector(`form[data-kind="${kind}"] .buttons`);
   if (row) row.append(runopts);
   else document.getElementById("status").before(runopts);
-  document.getElementById("result").replaceChildren(...(results[kind] ? [results[kind]] : []));
+  showResult(kind);
   if (!busy) document.getElementById("status").textContent = "";
 }
 function closeMenus(except) {
@@ -1131,11 +1272,20 @@ for (const menu of document.querySelectorAll(".menu")) {
   list.addEventListener("focusout", (event) => {
     if (!menu.contains(event.relatedTarget)) closeMenus();
   });
-  button.addEventListener("click", () => (list.hidden ? open() : closeMenus()));
-  // While a menu is open, pointing at another menu opens it instead.
-  button.addEventListener("pointerenter", () => {
-    if (list.hidden && document.querySelector(".menulist:not([hidden])")) open();
+  // While a menu is open, pointing at another menu opens it instead; the click that
+  // usually follows keeps it open rather than closing it again.
+  let pointed = false;
+  button.addEventListener("click", () => {
+    if (list.hidden) open();
+    else if (!pointed) closeMenus();
+    pointed = false;
   });
+  button.addEventListener("pointerenter", () => {
+    if (!list.hidden || !document.querySelector(".menulist:not([hidden])")) return;
+    open();
+    pointed = true;
+  });
+  button.addEventListener("pointerleave", () => (pointed = false));
   button.addEventListener("keydown", (event) => {
     if (event.key !== "ArrowDown") return;
     event.preventDefault();
@@ -1169,6 +1319,8 @@ document.addEventListener("keydown", (event) => {
     return;
   }
   // Escape steps the browser panel down: full window, then docked, then minimized.
+  // Not while typing: Escape in a field belongs to the field.
+  if (event.target.closest && event.target.closest("input, textarea, select")) return;
   const state = browserState();
   if (state === "full") setBrowserState("docked");
   else if (state === "docked") setBrowserState("min");
@@ -1192,7 +1344,7 @@ function payloadFor(form, codeOnly) {
       p[name] = p[name] || [];
       if (input.checked) p[name].push(input.value);
     } else if (input.type === "checkbox") {
-      p[name] = input.checked;
+      p[name] = input.checked && !input.disabled;
     } else if ("numbers" in input.dataset) {
       p[name] = input.value.split(/[\s,]+/).filter(Boolean).map(Number);
     } else if (input.type === "number") {
@@ -1302,6 +1454,8 @@ function fillForm(kind, p) {
   }
   if (p.limit) document.getElementById("limit").value = p.limit;
   fillPicker(kind, p);
+  clearInputErrors(form);
+  form.dispatchEvent(new Event("filled"));
 }
 
 // Column picker: the columns of the table a form reads (POST /api/columns, from the
@@ -1618,7 +1772,7 @@ function buildPicker(state) {
       li.dataset.text = `${c.id} ${names} ${c.description}`.toLowerCase();
       return li;
     });
-    const cat = el("details", { class: "colcat" }, el("summary", {}, name, count), el("ul", { class: "colrows" }, rows));
+    const cat = el("details", { class: "colcat" }, summaryEl(name, count), el("ul", { class: "colrows" }, rows));
     cats.push({ cat, cols, count, rows });
     list.append(cat);
   }
@@ -1721,12 +1875,134 @@ for (const box of document.querySelectorAll(".colpick")) {
   pickerStatus(state);
 }
 
+// Inputs are checked before the question is sent, as the server checks them; what
+// is wrong is said under the field, and nothing is asked or saved.
+const GENE_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,39}$/;
+const REGION_RE = /^(?:chr)?([1-9]|1[0-9]|2[0-2]|X|Y|MT|M)[-:_ ]([\d,]+)[-_ ]([\d,]+)$/i;
+function regionProblem(v) {
+  const m = REGION_RE.exec(v);
+  if (!m) return "Not a region. Write chrom-start-end on GRCh38, e.g. 1-55039447-55064852.";
+  const [start, end] = [m[2], m[3]].map(x => Number(x.replace(/,/g, "")));
+  return start >= 1 && start <= end ? "" : "The start must be at least 1 and no larger than the end.";
+}
+const FIELD_CHECKS = {
+  variant: v => VARIANT_RE.test(v) ? "" : "Not a variant ID. Write chrom-pos-ref-alt on GRCh38, e.g. 1-55051215-G-GA.",
+  gene: v => GENE_RE.test(v) ? "" : "Not a gene symbol, e.g. PCSK9.",
+  region: regionProblem,
+  where: v => REGION_RE.test(v) ? regionProblem(v) : GENE_RE.test(v) ? "" :
+    "Not a gene symbol or a region. Write a symbol, e.g. PCSK9, or chrom-start-end on GRCh38, e.g. 1-55039447-55064852.",
+};
+function clearInputErrors(form) {
+  for (const box of form.querySelectorAll(".fielderr")) box.remove();
+  for (const input of form.querySelectorAll("[aria-invalid=true][data-checked]")) {
+    input.removeAttribute("aria-invalid");
+    input.removeAttribute("aria-describedby");
+    input.removeAttribute("data-checked");
+  }
+}
+// The field an error is about: the one holding the value it quotes, else the list box.
+function fieldFor(form, message) {
+  const quoted = /'((?:[^'\\]|\\.)*)'|"((?:[^"\\]|\\.)*)"/.exec(message);
+  const value = quoted && (quoted[1] !== undefined ? quoted[1] : quoted[2]);
+  const inputs = [...form.querySelectorAll("input[type=text][name], textarea[name]")];
+  return inputs.find(i => value !== null && (i.value.trim() === value ||
+    i.value.split(/[\r\n,]+/).map(x => x.trim()).includes(value))) ||
+    form.querySelector("textarea[data-items]") || null;
+}
+function showInputError(form, message, input = fieldFor(form, message)) {
+  clearInputErrors(form);
+  const id = `err-${form.dataset.kind}`;
+  const box = el("p", { class: "fielderr", id }, message);
+  if (input) {
+    input.setAttribute("aria-invalid", "true");
+    input.setAttribute("aria-describedby", id);
+    input.dataset.checked = "";
+    const at = input.closest(".field") || input;
+    at.after(box);
+    input.focus();
+  } else {
+    form.querySelector(".buttons").before(box);
+  }
+}
+function checkForm(form) {
+  clearInputErrors(form);
+  for (const input of form.querySelectorAll("input[type=text][name]")) {
+    const check = FIELD_CHECKS[input.name];
+    const problem = check && input.value.trim() ? check(input.value.trim()) : "";
+    if (problem) {
+      showInputError(form, problem, input);
+      return false;
+    }
+  }
+  return true;
+}
+// With no consequence ticked, every consequence is kept: say so where the boxes are.
+for (const note of document.querySelectorAll(".consall")) {
+  const form = note.closest("form");
+  const boxes = ["plof", "missense", "synonymous", "other"].map(n => form.elements[n]);
+  const show = () => (note.textContent = boxes.some(b => b.checked) ? "" : "None ticked: all consequences");
+  for (const box of boxes) box.addEventListener("change", show);
+  form.addEventListener("filled", show);
+  show();
+}
+// Cmd+Enter (Ctrl+Enter off a Mac) asks from any field; say so where it matters most.
+const MAC = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
+for (const k of document.querySelectorAll(".kbd-run")) k.append(el("kbd", {}, MAC ? "Cmd+Enter" : "Ctrl+Enter"));
+for (const b of document.querySelectorAll("form button.primary")) {
+  b.setAttribute("aria-keyshortcuts", MAC ? "Meta+Enter" : "Control+Enter");
+  b.title = `${MAC ? "Cmd" : "Ctrl"}+Enter`;
+}
+// In Your code, Tab indents by 4 spaces and Shift+Tab outdents, as in an editor. After
+// Esc, the next Tab leaves the box, so the keyboard is never trapped.
+{
+  const box = document.getElementById("form-run").elements.code;
+  let release = false;
+  box.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") {
+      release = true;
+      return;
+    }
+    if (event.key !== "Tab" || release || event.metaKey || event.ctrlKey || event.altKey) {
+      release = false;
+      return;
+    }
+    event.preventDefault();
+    const { value, selectionStart: start, selectionEnd: end } = box;
+    const lineStart = value.lastIndexOf("\n", start - 1) + 1;
+    if (!event.shiftKey && start === end) {
+      box.setRangeText("    ", start, end, "end");
+    } else {
+      const block = value.slice(lineStart, end);
+      const lines = block.split("\n");
+      const changed = lines.map(l => (event.shiftKey ? l.replace(/^ {1,4}/, "") : `    ${l}`)).join("\n");
+      box.setRangeText(changed, lineStart, end, "select");
+    }
+    box.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  box.addEventListener("blur", () => (release = false));
+}
+// MANE Select only narrows the LOFTEE filter, so it is off while that is off.
+for (const form of document.querySelectorAll("form")) {
+  const { lof_hc: hc, mane_select_only: mane } = form.elements;
+  if (!hc || !mane) continue;
+  const sync = () => (mane.disabled = !hc.checked);
+  hc.addEventListener("change", sync);
+  form.addEventListener("filled", sync);
+  sync();
+}
 for (const form of document.querySelectorAll("form")) {
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
     if (busy) return;
     const codeOnly = event.submitter && event.submitter.value === "code";
+    if (!checkForm(form)) {
+      document.getElementById("status").textContent = `Not asked: ${form.querySelector(".fielderr").textContent}`;
+      return;
+    }
     await ask(form.dataset.kind, payloadFor(form, codeOnly), codeOnly);
+  });
+  form.addEventListener("input", (event) => {
+    if (event.target.dataset && "checked" in event.target.dataset) clearInputErrors(form);
   });
   form.addEventListener("keydown", (event) => {
     if (event.key !== "Enter" || !(event.metaKey || event.ctrlKey)) return;
@@ -1738,8 +2014,11 @@ for (const form of document.querySelectorAll("form")) {
     if (!shown || !shown.classList.contains("answer") || shown.classList.contains("cancelled") ||
       shown.classList.contains("is-stale")) return;
     shown.classList.add("is-stale");
+    const from = shown.querySelector(".saved.from");
+    if (from) from.remove();
     shown.prepend(stamp("stale", "Out of date"),
-      el("p", { class: "stampnote" }, "The question has changed since this answer. Run it again to update it."));
+      el("p", { class: "stampnote" }, `The question has changed since this ${from ? `answer from ${from.dataset.when}` : "answer"}. ` +
+        "Run it again to update it."));
   };
   form.addEventListener("input", markStale);
   form.addEventListener("change", markStale);
@@ -1764,8 +2043,30 @@ function timeLeft(seconds) {
   if (seconds < 90) return `about ${Math.ceil(seconds)} s left`;
   return `about ${Math.round(seconds / 60)} min left`;
 }
+// How long a question takes, from what it asks: the tables it reads and how much.
+function waitEstimate(kind, payload) {
+  const n = Array.isArray(payload.data_types) ? payload.data_types.length : 1;
+  const tables = `${n} table${n === 1 ? "" : "s"}`;
+  let guess = "A gene or region takes up to a minute.";
+  if (kind === "variant" || kind === "age") {
+    guess = `A variant takes 10-20 s per table: about ${10 * n}-${20 * n} s for ${tables}.`;
+  } else if (kind === "pext") {
+    guess = "A variant takes 10-20 s.";
+  } else if (kind === "variant_list") {
+    const count = String(payload.variants || "").split(/\r?\n/).filter(l => l.trim() && !l.startsWith("#")).length;
+    const s = 15 * Math.max(1, Math.ceil(count / 100)) * n;
+    guess = `Variants spread across the genome take about 15 s per 100 in each table: about ` +
+      `${s < 90 ? `${s} s` : `${Math.round(s / 60)} min`} for ${count.toLocaleString("en-US")} in ${tables}.`;
+  } else if (kind.endsWith("_list")) {
+    guess = "A list of genes or regions takes a few seconds for each.";
+  } else if (kind === "run") {
+    guess = "Code takes as long as what it reads: seconds for a variant, a minute or more for a large region.";
+  }
+  return `${guess} Starting Hail, if it is not running yet, adds 10-30 s. The same question again comes from the cache, at once.`;
+}
 async function ask(kind, payload, codeOnly) {
   busy = true;
+  const before = results[kind];
   const buttons = document.querySelectorAll("form button, button.exrun");
   buttons.forEach(b => b.disabled = true);
   const status = document.getElementById("status");
@@ -1783,7 +2084,7 @@ async function ask(kind, payload, codeOnly) {
     const waitTitle = el("strong", {});
     const step = el("p", { class: "wstep" });
     const fill = el("i");
-    const track = el("div", { class: "track", role: "progressbar", "aria-label": "Spark job",
+    const track = el("div", { class: "track", role: "progressbar", "aria-label": "Reading the tables",
       "aria-valuemin": "0", "aria-valuemax": "100", "aria-valuenow": "0" }, fill);
     const jobText = el("span", {});
     const job = el("div", { class: "wjob" }, track, jobText);
@@ -1809,12 +2110,7 @@ async function ask(kind, payload, codeOnly) {
     const wait = el("div", { class: "waiting" },
       el("div", { class: "reading", "aria-hidden": "true" }, el("i"), el("i"), el("i"), el("i"), el("i")),
       el("div", { class: "wbody" }, waitTitle, step, job,
-        el("p", {}, "The first question after starting also starts Hail (10-30 s). After that, " +
-          (kind.endsWith("_list")
-            ? "100 variants spread across the genome take about 15 s per table, and a list of " +
-              "genes or regions a few seconds for each; "
-            : "a variant takes 10-20 s per table and a gene or region up to a minute; ") +
-          "the same question again is instant, from the cache."),
+        el("p", {}, waitEstimate(kind, payload)),
         cancel));
     results[kind] = wait;
     if (kind === current) {
@@ -1847,8 +2143,9 @@ async function ask(kind, payload, codeOnly) {
       fill.style.width = `${(100 * done).toFixed(1)}%`;
       shown = done;
       track.setAttribute("aria-valuenow", String(Math.round(100 * done)));
-      jobText.textContent = `Spark job: ${p.job.done.toLocaleString("en-US")} of ` +
-        `${p.job.tasks.toLocaleString("en-US")} partitions · ${timeLeft(p.job.eta_s)}`;
+      jobText.textContent = `Reading the tables: ${Math.floor(100 * done)}% · ${timeLeft(p.job.eta_s)}`;
+      job.title = `Spark job: ${p.job.done.toLocaleString("en-US")} of ` +
+        `${p.job.tasks.toLocaleString("en-US")} partitions`;
       job.hidden = false;
     };
     poller = setInterval(poll, 500);
@@ -1862,13 +2159,27 @@ async function ask(kind, payload, codeOnly) {
       status.textContent = "Cancelled.";
       return;
     }
+    if (res.status === 400 && data.error && !data.code) {
+      // Invalid input: the message goes under the field, and the answer shown stays.
+      results[kind] = before;
+      if (kind === current) showResult(kind);
+      showInputError(document.getElementById(`form-${kind}`), data.error);
+      status.textContent = `Not asked: ${data.error}`;
+      return;
+    }
     const entry = { id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
       kind, payload, codeOnly, status: res.status, data, time: Date.now() };
-    entries = entries.filter(x => !sameQuestion(x, entry));
-    entries.unshift(entry);
-    saveHistory();
-    renderEntry(entry).classList.add("fresh");
-    if (!res.ok || data.ok === false) status.textContent = `Failed. ${data.error || ""}`;
+    // A stale token is not a question that failed: nothing to keep.
+    const kept = res.status === 403 ? null : record(entry);
+    const art = renderEntry(entry);
+    art.classList.add("fresh");
+    showAboveBrowser(art);
+    if (kept && kept !== entry) {
+      activeId = kept.id;
+      refreshHistory();
+      if (!succeeded(entry)) art.querySelector(".error").after(keptNote(kept));
+    }
+    if (!succeeded(entry)) status.textContent = `Failed. ${plainError(res.status, data.error).what}`;
     else if (codeOnly) status.textContent = "Code ready.";
     else status.textContent = `Answer ready. ${data.summary ? data.summary.text : ""}`;
   } catch (err) {
@@ -1877,8 +2188,7 @@ async function ask(kind, payload, codeOnly) {
       status.textContent = "Cancelled.";
     } else {
       renderEntry({ kind, payload, codeOnly, status: 0, time: Date.now(),
-        data: { error: "Could not reach the gnomad-toolbox server. If you stopped `gnomad-toolbox ui`, " +
-          `start it again and open the address it prints. (${err.message || err})` } });
+        data: { error: String(err.message || err) } });
       status.textContent = "Failed. Could not reach the server.";
     }
   } finally {
@@ -1888,6 +2198,15 @@ async function ask(kind, payload, codeOnly) {
     clearTimeout(giveUp);
     buttons.forEach(b => b.disabled = false);
     busy = false;
+  }
+}
+// With the browser docked, an answer that starts under the panel scrolls up to the
+// top of the window, so its call is in sight.
+function showAboveBrowser(art) {
+  if (browserState() !== "docked" || current !== art.dataset.kind) return;
+  const panel = document.getElementById("gb").getBoundingClientRect().top;
+  if (art.getBoundingClientRect().top > panel - 160) {
+    art.scrollIntoView({ block: "start", behavior: reducedMotion ? "auto" : "smooth" });
   }
 }
 // A cancelled question: Spark stopped its job, or the page stopped waiting for it.
@@ -1905,15 +2224,19 @@ function renderCancelled(kind, payload, seconds, stopped) {
   if (kind === current) document.getElementById("result").replaceChildren(art);
 }
 
-// History: questions and their code, kept in this browser (localStorage).
-let entries = loadHistory();
+// History: questions and their code, kept in this browser (localStorage), and their
+// figures (IndexedDB). Each change re-reads the stored list first, so two open tabs
+// add to one History instead of overwriting each other.
+let entries = loadHistory() || [];
 let activeId = null;
+// Answers asked in this tab, whole: History keeps only the first rows of each.
+const asked = new Map();
 function loadHistory() {
   try {
     const saved = JSON.parse(localStorage.getItem(HISTORY_KEY) || "[]");
     return Array.isArray(saved) ? saved : [];
   } catch (err) {
-    return [];
+    return null;
   }
 }
 // Saved answers keep their first rows only, so one long list cannot fill the storage.
@@ -1933,22 +2256,84 @@ function forStorage(e) {
   const data = { ...e.data };
   if ("answer" in data) data.answer = trimRows(data.answer);
   if ("result" in data) data.result = trimRows(data.result);
-  // Images are large: a saved answer notes its figure but does not keep it.
+  // Images are large: they are kept in IndexedDB, by the entry's id.
   if (data.figure) data.figure = { format: data.figure.format };
   return { ...e, data };
 }
-function saveHistory() {
-  entries = entries.slice(0, MAX_HISTORY);
-  const stored = entries.map(forStorage);
+// Change the stored History: read it, change it, write it back.
+function updateHistory(change) {
+  const next = change(loadHistory() || entries).slice(0, MAX_HISTORY);
+  const stored = next.map(forStorage);
+  entries = next;
   for (let n = stored.length; n >= 0; n--) {
     try {
       localStorage.setItem(HISTORY_KEY, JSON.stringify(stored.slice(0, n)));
+      entries = stored.slice(0, n);
       break;
     } catch (err) {
       // Storage is full: keep fewer of the oldest entries.
     }
   }
   refreshHistory();
+}
+// Another tab changed the History.
+window.addEventListener("storage", (event) => {
+  if (event.key !== HISTORY_KEY && event.key !== null) return;
+  entries = loadHistory() || entries;
+  refreshHistory();
+});
+function succeeded(e) {
+  return e.status === 200 && Boolean(e.data) && e.data.ok !== false;
+}
+// Keep a new answer. One question has one entry: a run that fails keeps the last
+// answer that worked (noting the failure), and code only after an answer keeps the
+// answer, which has the code. Returns the entry History keeps.
+function record(entry) {
+  let kept = entry;
+  updateHistory(list => {
+    const old = list.find(x => sameQuestion(x, entry));
+    const rest = list.filter(x => x !== old);
+    if (old && succeeded(old) && !succeeded(entry)) {
+      kept = { ...old, failed: { time: entry.time, status: entry.status, error: entry.data.error || "" } };
+    } else if (old && succeeded(old) && !old.codeOnly && entry.codeOnly) {
+      kept = { ...old, failed: undefined };
+    }
+    return [kept, ...rest];
+  });
+  if (kept === entry) {
+    asked.set(entry.id, entry);
+    if (entry.data && entry.data.figure && entry.data.figure.data) saveFigure(entry.id, entry.data.figure);
+  }
+  return kept;
+}
+// Figures of saved answers, in IndexedDB (localStorage is too small for images).
+let figureDb = null;
+function figureStore(mode, use) {
+  if (!figureDb) {
+    figureDb = new Promise((resolve) => {
+      const req = indexedDB.open("gnomad-toolbox-figures", 1);
+      req.onupgradeneeded = () => req.result.createObjectStore("figures");
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => resolve(null);
+    }).catch(() => null);
+  }
+  return figureDb.then(db => db && new Promise((resolve) => {
+    const tx = db.transaction("figures", mode);
+    const req = use(tx.objectStore("figures"));
+    tx.oncomplete = () => resolve(req ? req.result : null);
+    tx.onerror = tx.onabort = () => resolve(null);
+  })).catch(() => null);
+}
+const saveFigure = (id, fig) => figureStore("readwrite", store => store.put(fig, id));
+const loadFigure = id => figureStore("readonly", store => store.get(id));
+// Drop the figures of entries no longer in History (removed, cleared, or too old).
+function pruneFigures() {
+  const keep = new Set((loadHistory() || entries).map(e => e.id));
+  figureStore("readwrite", store => {
+    const req = store.getAllKeys();
+    req.onsuccess = () => req.result.filter(id => !keep.has(id)).forEach(id => store.delete(id));
+    return req;
+  });
 }
 function firstCodeLine(code) {
   const line = code.split("\n").map(s => s.trim())
@@ -2023,10 +2408,10 @@ function listTitle(e, key) {
   const first = items.slice(0, 2).join(", ");
   return `${items.length.toLocaleString("en-US")} ${noun}: ${first}${items.length > 2 ? ", …" : ""}`;
 }
-// The same question: same form, same inputs (cached or not), same mode.
+// The same question: same form, same inputs (cached or not, code only or run).
 function questionKey(e) {
-  const { no_cache, ...rest } = e.payload || {};
-  return JSON.stringify([e.kind, Boolean(e.codeOnly), rest]);
+  const { no_cache, code_only, ...rest } = e.payload || {};
+  return JSON.stringify([e.kind, rest]);
 }
 function sameQuestion(a, b) {
   return questionKey(a) === questionKey(b);
@@ -2036,7 +2421,7 @@ function outcome(e) {
   if (e.codeOnly) return "code only";
   const src = e.data.source || e.data;
   if ((src.cache || "").startsWith("hit")) return "cached";
-  return src.runtime_s !== undefined && src.runtime_s !== null ? `${src.runtime_s} s` : "";
+  return src.runtime_s !== undefined && src.runtime_s !== null ? `${src.runtime_s}\u00a0s` : "";
 }
 function when(t) {
   const d = new Date(t);
@@ -2044,26 +2429,30 @@ function when(t) {
   return d.toDateString() === new Date().toDateString() ? time : `${d.toLocaleDateString()} ${time}`;
 }
 function refreshHistory() {
+  const hideFailed = document.getElementById("hide-failed").checked;
+  const failures = entries.filter(e => !succeeded(e)).length;
   document.getElementById("hist-list").replaceChildren(...entries.map(e => {
     const { kind, title, detail } = describe(e);
     const result = outcome(e);
+    if (hideFailed && result === "failed") return null;
     const name = kind || KIND_NAMES[e.kind].split(" › ").pop();
     const open = el("button", { type: "button", class: "hopen", title: "Show this answer again" },
       el("span", { class: "htitle" }, VARIANT_KINDS.includes(e.kind) ? variantTitle(title) : title),
-      el("span", { class: "hmeta" }, [name, detail, when(e.time)].filter(Boolean)
+      el("span", { class: "hmeta" }, [name, ...(detail ? detail.split(" · ") : []), when(e.time)].filter(Boolean)
         .flatMap(bit => [el("span", {}, bit), " "]),
-        result ? el("span", { class: "hstate" }, result) : null));
+        result ? el("span", { class: "hstate" }, result) : null, e.failed ? " " : null,
+        e.failed ? el("span", { class: "hfail" }, `rerun failed ${when(e.failed.time)}`) : null));
     open.addEventListener("click", () => openEntry(e));
-    const remove = el("button", { type: "button", class: "hdel", title: "Remove", "aria-label": `Remove ${title}` });
+    const remove = el("button", { type: "button", class: "hdel", title: "Remove", "aria-label": `Remove ${title}, ${name}, ${when(e.time)}` });
     remove.innerHTML = CLOSE_ICON;
-    remove.addEventListener("click", () => {
-      entries = entries.filter(x => x.id !== e.id);
-      saveHistory();
-    });
+    remove.addEventListener("click", () => removeEntry(e, title, remove));
     const cls = ["hitem", e.id === activeId ? "active" : "", result === "failed" ? "failed" : "",
       e.kind === "run" && !kind ? "code" : ""];
     return el("li", { class: cls.filter(Boolean).join(" ") }, open, remove);
-  }));
+  }).filter(Boolean));
+  const filter = document.getElementById("hist-filter");
+  filter.hidden = !failures;
+  filter.querySelector("span").textContent = `Hide failed (${failures})`;
   document.getElementById("hist-empty").hidden = entries.length > 0;
   const withCode = entries.some(e => e.data && e.data.code);
   document.getElementById("copy-all").disabled = !withCode;
@@ -2083,8 +2472,38 @@ function variantTitle(text) {
 function openEntry(e) {
   selectTab(e.kind);
   fillForm(e.kind, e.payload);
-  renderEntry(e, true);
+  const full = asked.get(e.id);
+  renderEntry(full ? { ...full, failed: e.failed } : e, true);
 }
+// Remove one entry, with a few seconds to undo it.
+let undoTimer = null;
+function removeEntry(e, title, button) {
+  const at = entries.findIndex(x => x.id === e.id);
+  const row = [...document.querySelectorAll("#hist-list li")].indexOf(button.closest("li"));
+  updateHistory(list => list.filter(x => x.id !== e.id));
+  const undo = document.getElementById("hist-undo");
+  const again = el("button", { type: "button", class: "histclear" }, "Undo");
+  again.addEventListener("click", () => {
+    clearTimeout(undoTimer);
+    undo.hidden = true;
+    updateHistory(list => list.some(x => x.id === e.id) ? list : [...list.slice(0, at), e, ...list.slice(at)]);
+  });
+  undo.replaceChildren(`Removed ${title}. `, again);
+  undo.hidden = false;
+  clearTimeout(undoTimer);
+  undoTimer = setTimeout(() => {
+    if (undo.contains(document.activeElement)) return;
+    undo.hidden = true;
+  }, 8000);
+  // Focus moves to the entry that took its place, or the one above it.
+  const rows = document.querySelectorAll("#hist-list .hopen");
+  (rows[row] || rows[row - 1] || again).focus();
+}
+document.getElementById("hist-undo").addEventListener("focusout", () => {
+  clearTimeout(undoTimer);
+  undoTimer = setTimeout(() => (document.getElementById("hist-undo").hidden = true), 4000);
+});
+document.getElementById("hide-failed").addEventListener("change", refreshHistory);
 function allCode() {
   const blocks = entries.slice().reverse().filter(e => e.data && e.data.code);
   return [
@@ -2120,9 +2539,9 @@ document.getElementById("download").addEventListener("click", () =>
   saveFile(allCode(), "gnomad-toolbox-code.py", "text/x-python"));
 document.getElementById("clear").addEventListener("click", () => {
   if (!confirm("Remove every saved question and its code from this browser?")) return;
-  entries = [];
   activeId = null;
-  saveHistory();
+  updateHistory(() => []);
+  pruneFigures();
 });
 
 // Links to the gnomAD browser (v4, GRCh38). They open pages; answers still come from Hail.
@@ -2185,13 +2604,16 @@ function unfound(kind, data, page) {
   return items.some(item => pageId(item) === id);
 }
 const MAX_LINKS = 6;
+let browserNoted = false;
 function browserLinks(pages) {
   if (!pages.length) return null;
   const links = pages.slice(0, MAX_LINKS).flatMap((pg, i) => [i ? ", " : "", browserLink(pg.path, pg.label)]);
   if (pages.length > MAX_LINKS) links.push(` and ${(pages.length - MAX_LINKS).toLocaleString("en-US")} more`);
-  return el("p", { class: "links" }, "Open in the gnomAD browser: ", ...links,
-    el("span", { class: "hint" }, " (the browser shows its latest v4 release, so its numbers can differ " +
-      "from the tables read here)"));
+  const note = "The browser shows its latest v4 release, so its numbers can differ from the tables read here.";
+  const first = !browserNoted;
+  browserNoted = true;
+  return el("p", { class: "links", title: first ? null : note }, "Open in the gnomAD browser: ", ...links,
+    first ? el("span", { class: "hint" }, ` (${note.replace(/\.$/, "").replace(/^T/, "t")})`) : null);
 }
 
 // Formatting.
@@ -2229,7 +2651,7 @@ function cell(v, link, key = "") {
 function textCell(text) {
   if (text.length <= 160) return el("td", {}, text);
   return el("td", {}, el("details", { class: "long" },
-    el("summary", {}, `${text.slice(0, 40)}... (${text.length.toLocaleString()} characters)`), text));
+    summaryEl(`${text.slice(0, 40)}... (${text.length.toLocaleString()} characters)`), text));
 }
 function keysOf(rows) {
   const keys = [];
@@ -2284,7 +2706,7 @@ function tableHead(t, ctx) {
     tsvButton(t, name));
 }
 const FIELD_LABELS = {
-  AC: "Allele count", AN: "Allele number", AF: "Allele frequency",
+  AC: "Allele count", AN: "Allele number", AN_possible: "Possible allele number", AF: "Allele frequency",
   homozygote_count: "Homozygotes", hemizygote_count: "Hemizygotes", filters: "Filters",
   exomes_filters: "Exome filters", genomes_filters: "Genome filters",
   grpmax_AF: "grpmax AF", grpmax_gen_anc: "grpmax group", faf95_grpmax: "grpmax FAF95",
@@ -2303,7 +2725,7 @@ const FIELD_LABELS = {
 };
 // The fields shown first; the rest fold into "All fields".
 const KEY_FIELDS = {
-  variant: ["AC", "AN", "AF", "homozygote_count", "hemizygote_count", "filters", "exomes_filters",
+  variant: ["AC", "AN", "AN_possible", "AF", "homozygote_count", "hemizygote_count", "filters", "exomes_filters",
     "genomes_filters", "faf95_grpmax", "faf95_grpmax_gen_anc", "grpmax_AF", "grpmax_gen_anc",
     "most_severe_consequence", "rsid"],
   pext: ["gene_symbol", "most_severe_consequence", "lof", "lof_flags", "exp_prop_mean"],
@@ -2313,17 +2735,27 @@ function fieldHead(k) {
   const label = FIELD_LABELS[k];
   return el("th", { scope: "row" }, label || k, label ? el("code", {}, k) : null);
 }
-function verticalTable(columns, rowsByColumn, cls = "tablebox record", keyFields = null) {
+function verticalTable(columns, rowsByColumn, cls = "tablebox record", keyFields = null, source = -1) {
   const flat = rowsByColumn.map(r => (r ? flatten(r) : {}));
   const keys = keysOf(flat);
+  const src = i => (i === source ? "src" : null);
   const table = shown => el("div", { class: cls }, el("table", {},
-    el("thead", {}, el("tr", {}, el("th", {}, "Field"), columns.map(c => el("th", {}, c)))),
+    el("thead", {}, el("tr", {}, el("th", {}, "Field"), columns.map((c, i) => el("th", { class: src(i) }, c,
+      i === source ? el("small", {}, "the call above") : null)))),
     el("tbody", {}, shown.map(k => el("tr", {}, fieldHead(k),
-      flat.map(r => cell(r[k], linkFor(k, r[k], r), k)))))));
+      flat.map((r, i) => {
+        const td = cell(r[k], linkFor(k, r[k], r), k);
+        if (i === source) td.classList.add("src");
+        return td;
+      }))))));
   const first = (keyFields || []).filter(k => keys.includes(k));
-  if (!first.length || first.length === keys.length) return table(keys);
-  return el("div", {}, table(first),
-    el("details", { class: "more" }, el("summary", {}, `All fields (${keys.length})`), table(keys)));
+  const view = !first.length || first.length === keys.length ? table(keys) : el("div", {}, table(first),
+    el("details", { class: "more" }, summaryEl(`All fields (${keys.length})`), table(keys)));
+  if (columns.length < 2 || !cls.includes("record")) return view;
+  // On a phone, one table under the other, so no column scrolls out of sight.
+  view.classList.add("wideonly");
+  return el("div", {}, view, el("div", { class: "stackonly" }, columns.map((c, i) =>
+    verticalTable([c], [rowsByColumn[i]], cls, keyFields, i === source ? 0 : -1))));
 }
 function wideTable(t) {
   const flat = t.rows.map(r => flatten(r));
@@ -2346,6 +2778,33 @@ function binsView(bins) {
     el("tr", { class: "total" }, el("th", { scope: "row" }, "Total"),
       el("td", { class: "num" }, total.toLocaleString("en-US")), el("td", { class: "num" }, "100%")))));
 }
+// Carrier ages by age bin: heterozygous and homozygous carriers in each table, from
+// the histograms' bin_edges, bin_freq, n_smaller and n_larger.
+function ageView(ans, named) {
+  const parts = Object.entries(ans || {}).filter(([, v]) => isTable(v) && v.rows.length &&
+    v.rows[0].age_distributions && v.rows[0].age_distributions.age_hist_het);
+  if (!parts.length) return null;
+  const edges = parts[0][1].rows[0].age_distributions.age_hist_het.bin_edges;
+  const labels = [`Under ${edges[0]}`, ...edges.slice(0, -1).map((e, i) => `${e}–${edges[i + 1]}`),
+    `Over ${edges[edges.length - 1]}`];
+  const counts = h => [h.n_smaller, ...h.bin_freq, h.n_larger];
+  const cols = parts.flatMap(([, v]) => {
+    const a = v.rows[0].age_distributions;
+    return [counts(a.age_hist_het), counts(a.age_hist_hom)];
+  });
+  const fmt = n => (n === null || n === undefined ? "—" : n.toLocaleString("en-US"));
+  const sum = c => c.reduce((a, b) => a + (b || 0), 0);
+  return el("div", { class: "tablebox narrow" }, el("table", {},
+    el("thead", {},
+      el("tr", {}, el("th", { rowspan: 2 }, "Age (years)"),
+        parts.map(([k]) => el("th", { colspan: 2, class: "grp" }, named(k)))),
+      el("tr", {}, parts.flatMap(() => [["Heterozygous", "Het"], ["Homozygous", "Hom"]].map(([long, short]) =>
+        el("th", { class: "num" }, el("span", { class: "wideonly" }, long), el("span", { class: "stackonly" }, short)))))),
+    el("tbody", {}, labels.map((label, i) => el("tr", {}, el("th", { scope: "row" }, label),
+      cols.map(c => el("td", { class: "num" }, fmt(c[i]))))),
+    el("tr", { class: "total" }, el("th", { scope: "row" }, "Total"),
+      cols.map(c => el("td", { class: "num" }, fmt(sum(c))))))));
+}
 function rowLabel(r, i) {
   if (typeof r.locus !== "string") return `Row ${i + 1}`;
   return Array.isArray(r.alleles) ? `${r.locus} ${r.alleles.join(">")}` : r.locus;
@@ -2365,12 +2824,21 @@ function answerView(ans, ctx = {}) {
   if (ctx.summary && Array.isArray(ctx.summary.bins)) return binsView(ctx.summary.bins);
   if (isTable(ans)) return tableView(ans, ctx);
   const named = k => (ctx.versions && ctx.versions[k] ? `${k} v${ctx.versions[k]}` : k);
+  if (ctx.kind === "age") {
+    const ages = ageView(ans, named);
+    if (ages) return ages;
+  }
   if (ans && typeof ans === "object" && !Array.isArray(ans)) {
     const parts = Object.entries(ans);
     if (parts.length && parts.every(([, v]) => isTable(v))) {
       if (parts.every(([, v]) => v.rows.length <= 1)) {
+        // The table the call above comes from (e.g. "joint v4.1, adj genotypes") first.
+        const from = ctx.summary && typeof ctx.summary.data === "string" ? ctx.summary.data.split(/[ ,]/)[0] : null;
+        const at = parts.findIndex(([k, v]) => k === from && v.n_rows);
+        if (at > 0) parts.unshift(...parts.splice(at, 1));
         const names = parts.map(([k, v]) => (v.n_rows === 0 ? `${named(k)} (not found)` : named(k)));
-        return verticalTable(names, parts.map(([, v]) => v.rows[0]), "tablebox record", KEY_FIELDS[ctx.kind]);
+        return verticalTable(names, parts.map(([, v]) => v.rows[0]), "tablebox record", KEY_FIELDS[ctx.kind],
+          at >= 0 ? 0 : -1);
       }
       return el("div", {}, parts.map(([k, v]) => el("div", {}, el("h3", {}, named(k)), tableView(v, { ...ctx, name: k }))));
     }
@@ -2433,14 +2901,19 @@ function atScaleView(a) {
 }
 function sourceView(data) {
   const src = data.source || data;
-  const tables = src.tables_read || [];
+  // Answers cached before persist paths were left out still list them.
+  const tables = (src.tables_read || []).filter(t => !/\/hail-tmp\/|\/persist_Table/.test(t));
   const bits = [];
   if (src.hail_version) bits.push(`Hail ${src.hail_version.split("-")[0]}`);
   const cached = (src.cache || "").startsWith("hit");
   if (src.runtime_s !== undefined && src.runtime_s !== null) {
-    bits.push(cached ? `the original run took ${src.runtime_s} s` : `ran in ${src.runtime_s} s`);
+    bits.push(cached ? `the original run took ${src.runtime_s}\u00a0s` : `ran in ${src.runtime_s}\u00a0s`);
   }
-  if (cached) bits.push(`answered from the cache ${src.cache.slice(4)}`);
+  if (cached) {
+    const stored = /stored (\S+?)\)?$/.exec(src.cache);
+    const at = stored ? new Date(stored[1].replace(/([+-]\d\d)(\d\d)$/, "$1:$2")) : null;
+    bits.push(at && !isNaN(at) ? `answered from the cache (stored ${when(at)})` : `answered from the cache ${src.cache.slice(4)}`);
+  }
   if (!tables.length && !bits.length) return null;
   return el("div", { class: "source" }, el("h3", {}, "Source"),
     tables.map(t => el("div", {}, "read ", el("code", {}, t))), el("div", {}, bits.join(" · ")));
@@ -2465,33 +2938,50 @@ function rampView(af) {
   const mark = el("span", { class: "mark" });
   fill.style.width = `${at * 100}%`;
   mark.style.left = `calc(${at * 100}% - 1px)`;
+  const ticks = [1, 2, 3, 4, 5].map(i => {
+    const tick = el("span", { class: "tick" }, i === 2 ? el("i", {}, "10⁻⁴") : i === 4 ? el("i", {}, "10⁻²") : null);
+    tick.style.left = `${(i / 6) * 100}%`;
+    return tick;
+  });
   return el("div", { class: "ramp", "aria-hidden": "true", title: "Allele frequency on a log scale" },
-    "AF 10⁻⁶", el("span", { class: "scale" }, fill, mark), "1");
+    "AF 10⁻⁶", el("span", { class: "scale" }, fill, ...ticks, mark), "1");
 }
 function callView(s) {
   return el("div", { class: "call" },
-    el("div", {}, el("div", { class: "callvalue", "aria-hidden": "true" },
+    el("div", {}, el("div", { class: "callvalue" },
       el("span", { class: "clabel" }, s.label), el("span", { class: "cnum" }, s.value)),
     typeof s.af === "number" ? rampView(s.af) : null),
     el("div", {}, el("p", { class: "ctext" }, keepIds(s.text)), s.detail ? el("p", { class: "cdetail" }, s.detail) : null));
 }
-function qualityItem(cls, label, value) {
+function qualityItem(cls, label, value, note = null) {
   return el("li", { class: cls }, el("span", { class: `qbar ${cls}`, "aria-hidden": "true" }),
-    el("span", {}, el("small", {}, label), el("b", {}, value)));
+    el("span", {}, el("small", {}, label), el("b", {}, value), note));
+}
+// AN as a share of the AN if every sample were called; below half, the site is
+// poorly covered (the gnomAD browser warns there too).
+function coverageNote(q) {
+  if (typeof q.an_share !== "number") return null;
+  const pct = q.an_share > 0 && q.an_share < 0.005 ? "<1%" : `${Math.round(q.an_share * 100)}%`;
+  return el("small", { class: q.low_coverage ? "cov low" : "cov",
+    title: "AN as a share of the allele number if every sample were called" },
+    q.low_coverage ? `Low coverage: AN ${pct} of possible` : `AN ${pct} of possible`);
 }
 function qualityView(data) {
   const s = data.summary || {};
   const items = [];
-  if (s.data) items.push(qualityItem("", "Data", s.data));
+  if (s.data) items.push(qualityItem("", "Data", s.data, coverageNote(s)));
   for (const q of s.qc || []) {
     const value = q.status === "fail" ? `Fails QC: ${q.filters}` :
       q.status === "absent" ? "Not in this table" : q.filters;
-    items.push(qualityItem(q.status, q.data_type.replace(/^./, c => c.toUpperCase()), value));
+    items.push(qualityItem(q.status, q.data_type.replace(/^./, c => c.toUpperCase()), value, coverageNote(q)));
   }
-  // What was not filtered, named in the strip ("No PASS filter: ..." becomes "No PASS filter").
+  // What was not filtered, named in the strip ("No PASS filter: ..." becomes "No PASS
+  // filter"). A fact, in ink; red only when a variant that fails QC was kept because
+  // there was no PASS filter.
   const notApplied = (data.filters_not_applied || []).map(f => f.split(": ")[0].replace(/\.$/, ""));
   if (notApplied.length) {
-    items.push(qualityItem("notapplied", el("span", {}, "Not applied (",
+    const failing = (s.qc || []).some(q => q.status === "fail") && notApplied.some(f => /PASS/.test(f));
+    items.push(qualityItem(failing ? "notapplied risky" : "notapplied", el("span", {}, "Not applied (",
       el("a", { href: "#notapplied" }, "details below"), ")"), notApplied.join(" · ")));
   }
   return items.length ? el("ul", { class: "quality", "aria-label": "Data and QC" }, items) : null;
@@ -2505,7 +2995,7 @@ function missingView(s) {
     flash(copy, "Copied");
   });
   return el("details", { class: "missing-list" },
-    el("summary", {}, `${m.label} (${m.items.length.toLocaleString("en-US")})`),
+    summaryEl(`${m.label} (${m.items.length.toLocaleString("en-US")})`),
     el("p", {}, m.items.join(", ")), copy);
 }
 function filtersView(data) {
@@ -2514,9 +3004,84 @@ function filtersView(data) {
   const cols = el("div", { class: "cols" }, list("Filters applied", data.filters_applied, "applied"), notApplied);
   return cols.childElementCount ? cols : null;
 }
+// A failure in plain words, with what to do about it; the error itself is kept under
+// "Technical detail". Errors of Your code (a NameError, say) are already the point,
+// so they are shown as they are.
+function plainError(status, error) {
+  const text = String(error || "");
+  const known = [
+    [() => status === 403, "This page's token no longer matches the server.",
+      "That happens when `gnomad-toolbox ui` restarts. Open the address it printed; it has the new token."],
+    [() => status === 0, "Could not reach the gnomad-toolbox server.",
+      "If you stopped `gnomad-toolbox ui`, start it again and open the address it prints."],
+    [() => /ConnectionRefusedError|Py4JNetworkError|Answer from Java side is empty|Connection reset by peer/.test(text),
+      "Hail on this computer stopped responding.",
+      "Ask again: the next question starts a new Hail session (10-30 s). If that fails too, stop " +
+      "`gnomad-toolbox ui` (Ctrl-C) and start it again."],
+    [() => /OutOfMemoryError|Java heap space|GC overhead limit/.test(text), "Hail ran out of memory.",
+      "Ask about fewer variants or genes, or a smaller region. To give Hail more memory, start " +
+      "`gnomad-toolbox ui` with GNOMAD_TOOLBOX_DRIVER_MEMORY=8g."],
+    [() => /UnknownHostException|SocketTimeoutException|Network is unreachable|storage\.googleapis\.com/.test(text),
+      "Could not read the gnomAD tables from Google Cloud Storage.",
+      "Check the internet connection (and HTTPS_PROXY, if you use a proxy), then ask again."],
+    [() => /^SetupError: /.test(text), "Hail cannot start on this computer.",
+      text.replace(/^SetupError: (Hail cannot start\.\s*)?/, "")],
+    [() => /^rejected: /.test(text), "The code was not run.", text.replace(/^rejected: /, "")],
+    [() => /Cannot combine expressions from different source objects/.test(text),
+      "The code mixes fields of two different tables.",
+      "After a filter, annotate or select, build expressions such as ht.freq_index_dict again from the new table."],
+  ];
+  const hit = known.find(([test]) => test());
+  if (hit) return { what: hit[1], fix: hit[2], detail: status === 403 ? "" : text };
+  if (status !== 200) return { what: `The server could not answer (HTTP ${status}).`, fix: "", detail: text };
+  return { what: text || "The question failed.", fix: "", detail: "" };
+}
+// Text with `commands` in backticks, as code.
+function withCode(text) {
+  return String(text).split("`").map((bit, i) => i % 2 ? el("code", {}, bit) : bit);
+}
+// Code named in prose: a call, an index, or a dotted or snake_case name
+// (get_single_variant(...), ht.freq[...], AN_possible), but not "e.g." or "v4.1.1".
+const CODE_WORD = /\b[A-Za-z_]\w*(?:\([^()]*\)|\[(?:[^[\]]|\[[^\]]*\])*\]|\.\w+)+|\b[A-Za-z]\w*_\w+\b/g;
+function codeWords(text) {
+  const out = [];
+  let last = 0;
+  for (const m of String(text).matchAll(CODE_WORD)) {
+    if (/^(e\.g|i\.e|v\d)/.test(m[0])) continue;
+    out.push(text.slice(last, m.index), el("code", {}, m[0]));
+    last = m.index + m[0].length;
+  }
+  out.push(text.slice(last));
+  return out.filter(bit => bit !== "");
+}
+function errorView(status, data) {
+  const { what, fix, detail } = plainError(status, data.error);
+  return el("div", { class: "error" }, el("p", {}, el("strong", {}, "Failed. "), what),
+    fix ? el("p", {}, ...withCode(fix)) : null,
+    detail && detail !== fix ? el("details", { class: "more" }, summaryEl("Technical detail"),
+      el("pre", {}, detail)) : null);
+}
+// Tables a saved answer read at another release than questions read now, from the
+// paths it read (e.g. .../release/4.1.1/constraint/...).
+function versionDrift(data) {
+  const src = data.source || data;
+  const seen = new Map();
+  for (const path of src.tables_read || []) {
+    const m = /\/release\/([\d.]+)\/(?:ht\/)?(exomes|genomes|joint|constraint)\//.exec(path);
+    if (m && VERSIONS[m[2]] && m[1] !== VERSIONS[m[2]]) seen.set(m[2], { table: m[2], then: m[1], now: VERSIONS[m[2]] });
+  }
+  return [...seen.values()];
+}
+// After a failed run: the answer that worked is still in History.
+function keptNote(kept) {
+  const show = el("button", { type: "button", class: "histclear" }, "Show it");
+  show.addEventListener("click", () => openEntry(kept));
+  return el("p", { class: "saved" }, `History kept your last answer to this question, from ${when(kept.time)}. `, show);
+}
 function renderEntry(e, saved = false) {
   const { kind, data, status, codeOnly, payload } = e;
   const art = el("article", { class: "answer", "aria-labelledby": "answer-title" });
+  art.dataset.kind = kind;
   results[kind] = art;
   if (e.id) {
     activeId = e.id;
@@ -2524,8 +3089,17 @@ function renderEntry(e, saved = false) {
   }
   if (kind === current) document.getElementById("result").replaceChildren(art);
   if (saved) {
-    art.append(el("p", { class: "saved" },
+    art.append(el("p", { class: "saved from", "data-when": when(e.time) },
       `Saved answer from ${when(e.time)}. The form is filled in; run it again for a fresh result.`));
+    const drift = versionDrift(data);
+    if (drift.length) {
+      art.append(el("p", { class: "saved drift" }, `This answer read ${drift.map(d => `${d.table} v${d.then}`).join(" and ")}; ` +
+        `questions now read ${drift.map(d => `v${d.now}`).join(" and ")}. Run it again for the current release.`));
+    }
+    if (e.failed) {
+      art.append(el("p", { class: "saved" }, `This question was asked again at ${when(e.failed.time)} and ` +
+        `failed (${plainError(e.failed.status || 200, e.failed.error).what.replace(/\.$/, "")}), so History kept this answer.`));
+    }
   }
   if (codeOnly && status === 200) {
     art.append(stamp("codeonly", "Code only, not run"),
@@ -2533,27 +3107,25 @@ function renderEntry(e, saved = false) {
         "or as-is in any Hail session that can read the bucket."));
   }
   art.append(answerHeading(e));
-  if (status !== 200 || data.ok === false) {
-    const why = status === 403 ? "This page's token no longer matches the server, which happens when " +
-      "`gnomad-toolbox ui` restarts. Open the address it printed (it has the new token)." :
-      data.error || `Request failed (${status}).`;
-    art.append(el("div", { class: "error" }, el("strong", {}, "Failed. "), why));
+  const failed = status !== 200 || data.ok === false;
+  if (failed) {
+    art.append(errorView(status, data));
     if (data.at_scale) art.append(atScaleView(data.at_scale));
   }
   if (status !== 200) return art;
   const pages = data.ok === false ? [] : browserPages(kind, payload, data).filter(pg => !unfound(kind, data, pg));
   // An open browser panel follows the answer on screen.
   if (kind === current) followBrowser(pages.length ? `${BROWSER}/${pages[0].path}?dataset=gnomad_r4` : null);
-  const code = data.code ? codeView(data.code, data.ok === false ? "Code (failed; see the error above)" :
+  const code = data.code ? codeView(data.code, failed ? "Code that failed" :
     `${codeOnly ? "Code" : "Code that ran"} (runs as-is in any Hail session that can read the bucket)`, kind) : null;
-  if (codeOnly) art.append(...[code].filter(Boolean));
+  if (codeOnly || failed) art.append(...[code].filter(Boolean));
   if (!codeOnly && data.ok) {
-    const band = el("div", { class: "callband" },
-      data.summary ? callView(data.summary) : null, qualityView(data));
-    if (band.childElementCount) art.append(band);
+    const quality = qualityView(data);
+    if (data.summary) art.append(el("div", { class: "callband" }, callView(data.summary), quality));
+    else if (quality) art.append(quality);
     const missing = missingView(data.summary);
     if (missing) art.append(missing);
-    const fig = figureView(kind, data);
+    const fig = figureView(kind, data, e.id);
     if (fig) art.append(fig);
   }
   const links = browserLinks(pages);
@@ -2568,12 +3140,19 @@ function renderEntry(e, saved = false) {
     }
   }
   const filters = filtersView(data);
-  if (filters) art.append(filters);
   const caveats = list("Caveats", data.caveats);
-  if (caveats) art.append(caveats);
-  if (code && !codeOnly) art.append(code);
+  if (failed) {
+    // The question did not get an answer: its filters and caveats are for reference.
+    const notes = [filters, caveats].filter(Boolean);
+    if (notes.length) art.append(el("details", { class: "more" }, summaryEl("Filters and caveats of this question"), ...notes));
+  } else {
+    if (filters) art.append(filters);
+    if (caveats) art.append(caveats);
+  }
+  if (code && !codeOnly && !failed) art.append(code);
   if (data.steps && data.steps.length) {
-    art.append(el("h3", {}, "What the code does"), el("ol", {}, data.steps.map(s => el("li", {}, s))));
+    art.append(el("h3", {}, "What the code does"),
+      el("ol", { class: "steps" }, data.steps.map(s => el("li", {}, ...codeWords(s)))));
   }
   if (!data.steps) { const notes = notesView(data.toolbox_functions); if (notes) art.append(notes); }
   if (!codeOnly) { const src = sourceView(data); if (src) art.append(src); }
@@ -2601,17 +3180,41 @@ const FIGURE_ALT = {
   run: "The figure the code assigned to figure.",
 };
 const FIGURE_TYPES = { png: "image/png", svg: "image/svg+xml", pdf: "application/pdf" };
-function figureView(kind, data) {
+function figureView(kind, data, id) {
   const fig = data.figure;
   if (!fig) return null;
-  if (!fig.data) {
-    return el("p", { class: "hint plot" }, "Saved answers do not keep their figure; run the question again to redraw it.");
+  const box = el("figure", { class: "plot" });
+  // A tall figure is shown at most 80% of the window high, with a button for its full
+  // height; on a phone it keeps a legible width and scrolls sideways.
+  const draw = (f) => {
+    const src = `data:${FIGURE_TYPES[f.format] || "image/png"};base64,${f.data}`;
+    const img = el("img", { src, alt: FIGURE_ALT[kind] || FIGURE_ALT.run });
+    const full = el("button", { type: "button", class: "fullsize", "aria-pressed": "false" }, "Full height");
+    full.hidden = true;
+    full.addEventListener("click", () => {
+      const on = box.classList.toggle("full");
+      full.setAttribute("aria-pressed", String(on));
+      full.textContent = on ? "Fit to the window" : "Full height";
+    });
+    const capped = () => {
+      full.hidden = !box.classList.contains("full") && img.getBoundingClientRect().height < 0.8 * innerHeight - 2;
+    };
+    img.addEventListener("load", capped);
+    addEventListener("resize", capped);
+    return [el("div", { class: "plotbox" }, img),
+      el("figcaption", {}, el("a", { href: src, download: `gnomad-${kind}.${f.format}` },
+        `Save the figure (${f.format.toUpperCase()})`), full,
+        el("span", { class: "swipe" }, "Scroll sideways to see all of it."))];
+  };
+  if (fig.data) {
+    box.append(...draw(fig));
+    return box;
   }
-  const src = `data:${FIGURE_TYPES[fig.format] || "image/png"};base64,${fig.data}`;
-  return el("figure", { class: "plot" },
-    el("img", { src, alt: FIGURE_ALT[kind] || FIGURE_ALT.run }),
-    el("figcaption", {}, el("a", { href: src, download: `gnomad-${kind}.${fig.format}` },
-      `Save the figure (${fig.format.toUpperCase()})`)));
+  // A saved answer: its figure is in this browser's IndexedDB, unless it was not kept.
+  box.append(el("p", { class: "hint" }, "Loading the saved figure."));
+  loadFigure(id).then(f => box.replaceChildren(...(f && f.data ? draw(f) : [el("p", { class: "hint" },
+    "This browser did not keep the figure; run the question again to redraw it.")])));
+  return box;
 }
 
 // Examples: Run fills in Your code and runs it; the history names the example.
@@ -2625,27 +3228,23 @@ function exampleView(ex) {
   const open = el("button", { type: "button", class: "secondary", title: "Copy the code to Your code to change it" },
     "Open in Your code");
   open.addEventListener("click", () => openExample(ex).elements.code.focus());
-  const run = el("button", { type: "button", class: "secondary exrun" }, "Run");
+  const run = el("button", { type: "button", class: "exrun" }, "Run");
   run.addEventListener("click", () => {
     if (busy) return;
     const form = openExample(ex);
     ask("run", payloadFor(form, false), false);
   });
-  const code = el("pre", { class: "code" }, el("code", {}, ex.code.trimEnd()));
-  code.hidden = true;
-  const show = el("button", { type: "button", class: "secondary", "aria-expanded": "false" }, "Code");
-  show.addEventListener("click", () => {
-    code.hidden = !code.hidden;
-    show.setAttribute("aria-expanded", String(!code.hidden));
-  });
   return el("li", { class: "example" },
-    el("div", { class: "exhead" }, el("strong", {}, ex.title), el("div", { class: "exbuttons" }, show, open, run)),
-    ex.note ? el("p", { class: "exnote" }, ex.note) : null, code);
+    el("div", { class: "exhead" }, el("strong", {}, ex.title), el("div", { class: "exbuttons" }, run, open)),
+    ex.note ? el("p", { class: "exnote" }, ex.note) : null,
+    el("details", { class: "more excode" }, summaryEl("Code"),
+      el("pre", { class: "code" }, el("code", {}, ex.code.trimEnd()))));
 }
 document.getElementById("examples-list").replaceChildren(...NOTEBOOK_EXAMPLES.flatMap(nb => {
   const sections = [...new Set(nb.examples.map(ex => ex.section))];
   return [
     el("h2", { class: "nbtitle" }, nb.title),
+    el("p", { class: "nbabout" }, nb.outcome),
     el("div", { class: "hint" }, el("code", {}, nb.file), ` · ${nb.examples.length} examples`),
     ...sections.map(s => el("div", {}, el("h3", {}, s),
       el("ul", { class: "examples" }, nb.examples.filter(ex => ex.section === s).map(exampleView)))),
@@ -2720,8 +3319,13 @@ grip.addEventListener("pointermove", (event) => {
 grip.addEventListener("pointerup", () => gb.classList.remove("dragging"));
 grip.addEventListener("pointercancel", () => gb.classList.remove("dragging"));
 
-selectTab(current);
+selectTab(Object.hasOwn(KIND_NAMES, location.hash.slice(1)) ? location.hash.slice(1) : current);
+window.addEventListener("hashchange", () => {
+  const kind = location.hash.slice(1);
+  if (Object.hasOwn(KIND_NAMES, kind) && kind !== current) selectTab(kind);
+});
 refreshHistory();
+pruneFigures();
 </script>
 </body>
 </html>

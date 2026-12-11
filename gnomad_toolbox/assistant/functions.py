@@ -169,6 +169,18 @@ FUNCTION_NOTES: Dict[str, Dict[str, Any]] = {
         ],
         "does_not_apply": [NO_PASS],
     },
+    "get_possible_allele_number": {
+        "does": "Returns the adj AN a site would have if every sample were called.",
+        "applies": [
+            "From the freq_meta_sample_count global: two alleles per sample on "
+            "autosomes and PARs; on chrX two per XX and one per XY sample; on chrY "
+            "one per XY sample.",
+        ],
+        "does_not_apply": [
+            "Does not filter: AN / possible AN is the share of alleles called "
+            "(the gnomAD browser warns below 50%).",
+        ],
+    },
     "get_single_variant_ancestry_callstats": {
         "does": "get_single_variant, then get_ancestry_callstats.",
         "applies": [

@@ -841,6 +841,33 @@ def test_hemizygote_count(stand_in_toolbox, table, contig, position, hemi) -> No
     assert (out["AC"], out["hemizygote_count"]) == (7, hemi)
 
 
+@pytest.mark.parametrize("table", ["exomes", "genomes", "joint"])
+@pytest.mark.parametrize(
+    "contig,position,alleles",
+    [
+        ("chr1", 5, {"adj": 2}),
+        ("chrX", 50_000, {"adj": 2}),
+        ("chrX", 3_000_000, {"XX_adj": 2, "XY_adj": 1}),
+        ("chrY", 3_000_000, {"XY_adj": 1}),
+    ],
+)
+def test_possible_allele_number(
+    stand_in_toolbox, table, contig, position, alleles
+) -> None:
+    """AN_possible is 2 alleles per sample, or 2 per XX and 1 per XY off the PARs."""
+    recipe = lookup_variant(f"{contig}-{position}-A-T", data_types=[table])
+    result = run_on_stand_in(recipe.code, table)["result"][table]
+    row = build_row(table, {})
+    row["locus"] = hl.Locus(contig, position, "GRCh38")
+    globals_ = release_globals(table)
+    meta = globals_["joint_globals"] if table == "joint" else globals_
+    samples = {
+        k: meta["freq_meta_sample_count"][i] for k, i in meta["freq_index_dict"].items()
+    }
+    out = evaluate(result._tir.new_row, {"row": row, "global": globals_})
+    assert out["AN_possible"] == sum(n * samples[k] for k, n in alleles.items())
+
+
 @pytest.mark.parametrize(
     "kwargs,error",
     [
@@ -929,6 +956,24 @@ def test_lookup_variant_summary() -> None:
     assert s["variant"] == "chr1-55051215-G-GA" and s["af"] == 0.0020142
 
 
+def test_lookup_variant_summary_low_coverage() -> None:
+    """AN below half the possible AN is reported per table and in the text."""
+    recipe = lookup_variant("1-55051215-G-GA", data_types=["exomes", "genomes"])
+    common = {"locus": "chr1:55051215", "alleles": ["G", "GA"], "filters": []}
+    result = {
+        "exomes": _table({**common, "AC": 192, "AN": 303936, "AN_possible": 1461894,
+                          "AF": 0.0006317, "homozygote_count": 2}),
+        "genomes": _table({**common, "AC": 727, "AN": 152324, "AN_possible": 152430,
+                           "AF": 0.004773, "homozygote_count": 9}),
+    }
+    s = summarize(recipe, result)
+    assert s["text"].endswith("; low coverage in exomes (AN 21% of possible).")
+    exomes, genomes = s["qc"]
+    assert exomes["low_coverage"] and exomes["an_share"] == 0.2079
+    assert not genomes["low_coverage"] and genomes["an_share"] == 0.9993
+    assert s["low_coverage"] and s["an_share"] == exomes["an_share"]
+
+
 def test_lookup_variant_summary_not_found() -> None:
     """A variant in no table is reported as not found, not as AF = 0."""
     recipe = lookup_variant("1-55051215-G-T", data_types=["exomes"])
@@ -979,6 +1024,21 @@ def test_gene_constraint_summary() -> None:
     assert "pLI 0.00, missense Z 1.24" in s["text"]
     assert "Flagged (no_exp_lof)" in s["text"]
     assert summarize(gene_constraint("PCSK9"), _table())["value"] == "Not found"
+
+
+@pytest.mark.parametrize(
+    "percentile,rank", [(71, "71st"), (12, "12th"), (2, "2nd"), (93, "93rd"), (0, "0th")]
+)
+def test_gene_constraint_summary_percentile(percentile, rank) -> None:
+    """The LOEUF percentile goes with the LOEUF, in the text and the detail line."""
+    row = {"gene": "PCSK9", "transcript": "ENST00000302118", "mane_select": True,
+           "loeuf": 1.144135, "loeuf_percentile": percentile, "pli": 0.0,
+           "mis_z": 1.236046, "lof_obs": 57, "lof_exp": 62.116009}
+    s = summarize(gene_constraint("PCSK9"), _table(row))
+    assert s["text"].startswith(f"PCSK9: LOEUF 1.14 ({rank} percentile), pLI 0.00")
+    assert s["detail"].startswith(
+        f"{rank} percentile of genes (lower is more constrained) · pLoF observed 57"
+    )
 
 
 def test_grouped_summary() -> None:
@@ -1093,7 +1153,10 @@ def test_freq_bin_summary_orders_bins() -> None:
         "0.1% - 1.0%", ">1.0%",
     ]
     assert s["value"] == "2,788"
-    assert "AC 3 or more and AF below 0.01%: 979" in s["text"]
+    assert s["text"] == (
+        "2,788 PASS variants in PCSK9 (exomes v4.1.1), binned by adj AC and AF: "
+        "1,279 (46%) are singletons and 25 (1%) have AF 1.0% or more."
+    )
 
 
 @pytest.mark.parametrize(

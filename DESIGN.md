@@ -32,10 +32,18 @@ colors:
   action-hover: "#1a4f9f"
   code-bg: "#16191d"
   code-text: "#e8ecf0"
+  code-select: "#3a5a8c"
 typography:
   call:
     fontFamily: "Helvetica Neue, Helvetica, Arial, sans-serif"
     fontSize: "52px"
+    fontWeight: 600
+    lineHeight: 1.05
+    letterSpacing: "-0.02em"
+    fontFeature: "tnum, lnum"
+  call-small:
+    fontFamily: "Helvetica Neue, Helvetica, Arial, sans-serif"
+    fontSize: "40px"
     fontWeight: 600
     lineHeight: 1.05
     letterSpacing: "-0.02em"
@@ -116,6 +124,12 @@ components:
     typography: "{typography.label}"
     rounded: "{rounded.control}"
     padding: "4px 10px"
+  button-example-run:
+    backgroundColor: "{colors.raised}"
+    textColor: "{colors.action}"
+    typography: "{typography.label}"
+    rounded: "{rounded.control}"
+    padding: "4px 12px"
   input-text:
     backgroundColor: "{colors.raised}"
     textColor: "{colors.ink}"
@@ -193,6 +207,7 @@ Ink and blue-grey on white stock. Each saturated colour has exactly one meaning.
 | Links, focus ring | `--link` / `--focus` | #2160c4 |
 | Primary action | `--action` / `--action-text` / `--action-hover` | #2160c4 / #fff / #1a4f9f |
 | Code block | `--code-bg` / `--code-text` / `--code-line` | #16191d / #e8ecf0 / #16191d |
+| Selected text in a code block (page text selects in `--tint`) | `--code-select` | #3a5a8c |
 
 ### Named Rules
 
@@ -207,16 +222,16 @@ Ink and blue-grey on white stock. Each saturated colour has exactly one meaning.
 **Sans:** `--sans` ("Helvetica Neue", Helvetica, Arial, sans-serif), the only text family. **Mono:** `--mono` (ui-monospace, "SF Mono", Menlo, Consolas, monospace), for variant IDs, field names, the question input and code. Figures in tables, the call and counts use `tabular-nums lining-nums`.
 
 ### Hierarchy
-- **Call** (600, 52px, 1.05, -0.02em; 40px under 560px): the headline value only, after a 22px `--ink-2` label.
+- **Call** (600, `--t-call` 52px, 1.05, -0.02em; `--t-call-s` 40px under 560px): the headline value only, after a 22px `--ink-2` label.
 - **Brand** (700, 22px, 1.2, -0.01em): the page name in the header. The waiting time also uses 22px.
 - **Title** (700, 18px, 1.3): the form title and the answer heading. The variant ID in the heading is mono at 18px.
 - **Sentence** (400, 18px, 1.5): the summary sentence beside the call.
 - **Body** (400, 16px, 1.5): text, menus, buttons, inputs and section headings (h3, 700).
 - **Label** (400, 14px): field labels, hints, tables, the detail line, small buttons.
 - **Micro** (400, 12px): history metadata, ramp ends, quality-bar labels, stamps (700, 0.08em, uppercase).
-- **ID** (mono 600, 14px, 1.35): history entry titles. **Code** (mono 400, 13px, 1.55): code blocks.
+- **ID** (mono 600, 14px, 1.35): history entry titles. **Code** (mono 400, 13px, 1.55): code blocks, and the code named in "What the code does".
 
-**The Six Sizes Rule.** Text uses only `--t-xs` 12, `--t-s` 14, `--t-m` 16, `--t-l` 18, `--t-xl` 22 and `--t-call` 52, plus `--t-code` 13 for code. Add a size to the scale before using it anywhere.
+**The Six Sizes Rule.** Text uses only `--t-xs` 12, `--t-s` 14, `--t-m` 16, `--t-l` 18, `--t-xl` 22 and `--t-call` 52, plus `--t-code` 13 for code and `--t-call-s` 40 for the call on a phone. Add a size to the scale before using it anywhere.
 
 ## Layout
 
@@ -228,7 +243,7 @@ Ink and blue-grey on white stock. Each saturated colour has exactly one meaning.
 - Breakpoints:
   - **1100px:** the call stacks over the sentence, and the tagline aligns left.
   - **980px:** one column. History moves below the answer behind a 2px ink rule, and the filter lists stack.
-  - **560px:** the tagline is hidden and the gnomAD browser button sits on the brand row. The menus scroll in one row with the scrollbar hidden, the question input is full width, the call drops to 40px, and table field names stack under their labels.
+  - **560px:** the tagline is hidden and the gnomAD browser button sits on the brand row. The four menus sit in one row (it scrolls, scrollbar hidden, if it ever overflows) and their lists span the header, the question input is full width, the call drops to `--t-call-s`, checkbox labels and small buttons get 40px touch heights, and table field names stack under their labels.
 
 ## Elevation & Depth
 
@@ -246,14 +261,17 @@ Edges are square or nearly square: 3px for the tag and stamps, 4px for controls,
 
 **Header.** A solid `--head` field holding the brand, the right-aligned tagline (hidden under 560px), and the navigation row. The menu buttons are `--head-2`. The active one turns `--head-text`, weight 600, with a 3px underline. The dropdowns are `--raised` lists, 280 to 380px wide, with a two-line entry (bold name, then a 14px description) and an SVG check on the current entry. The gnomAD browser button is outlined in `--head-line`.
 
+The four menus are by subject: **Variant** (frequencies and annotations, carrier ages, pext), **Gene or region** (variants in a gene or region and counts by frequency bin; then "Constraint"; then "Expression and coverage"), **Lists** (the list versions), and **Code** (Your code, Examples). A group caption inside a list is 12px `--ink-2` over a 1px `--rule`. The form title is "Menu › Entry", and History names a question by its entry.
+
 **Buttons.**
-- **Primary:** an `--action` fill, weight 600, padding 9px 20px. The label names the task ("Look up", "List variants", "Get constraint"), never "Run".
+- **Primary:** an `--action` fill, weight 600, padding 9px 20px. The label names the task ("Look up", "List variants", "Get constraint"; "Run" only for code).
+- **Example Run:** in a list of examples, Run is the row's main action without a fill: `--raised`, an `--action` border and `--action` text at weight 600. A column of filled buttons would outshout the titles.
 - **Secondary:** `--raised` with a `--field` border.
 - **Small:** 14px, padding 4px 10px, `--field` border. Used in the history, code, examples and browser bars.
-- **Text:** a 14px underlined link-colour button, used only for Clear in history.
+- **Text:** an underlined link-colour button, for Clear in history and in-sentence actions ("Examples" in the Your code starter).
 - Hover moves to `--tint` (to `--action-hover` for primary). Disabled is 50% opacity.
 
-**Inputs.** `--raised`, a 1px `--field` border, 4px radius, padding 8px 10px. The question input is mono at 300px wide (full width under 560px). Checkboxes use `accent-color: var(--ink)`. An invalid input gets a `--fail` border. A label sits above its control in 14px `--ink-2`. Run options sit on the button row, pushed to the right.
+**Inputs.** `--raised`, a 1px `--field` border, 4px radius, padding 8px 10px. The question input is mono at 300px wide (full width under 560px). Checkboxes use `accent-color: var(--ink)`. An invalid input gets a `--fail` border. A label sits above its control in 14px `--ink-2`. Run options sit on the button row, pushed to the right. An option that only narrows another (MANE Select under the LOFTEE filter) sits under it, indented 24px to the parent's label, and is disabled with `--ink-2` text while the parent is off.
 
 **Column picker.** A closed `<details>` below a form's options (variants in a gene or region; gene metrics), in a 1px `--rule` box on `--raised`, 4px radius. The summary is "Columns and grouping" ("Columns" for constraint), weight 600 at 14px, with a rotating SVG chevron. After it comes the state in 12px mono `--ink-2`: "default columns", "N columns", "grouped by X, Y · N aggregations" or "N aggregations over all variants". Opened, it shows:
 - **Group and aggregate** (variant lists only), a `--heading` 600 legend over two label-and-control lines (one column under 560px):
@@ -271,7 +289,7 @@ While the variants are grouped or aggregated, the list is disabled at 45% opacit
 3. **AF ramp:** a 200px log scale from 1e-6 to 1, with a `--qbar` fill and a 2px ink mark.
 4. **Summary sentence:** from `recipes.summarize()`, shared with the CLI and MCP; never rewritten in the page.
 5. **Detail line:** 14px `--ink-2`, adding only what the sentence lacks.
-6. **Quality strip:** 7px bars under a 1px rule, each with a 12px label over a 16px value; PASS words are `--pass`, failing and not-applied words `--fail`. The call and the strip share one `--band` panel (6px radius, 20px 24px padding; 16px under 560px), where the ramp track turns white.
+6. **Quality strip:** 7px bars under a 1px rule, each with a 12px label over a 16px value; PASS words are `--pass`, failing and not-applied words `--fail`. The call and the strip share one `--band` panel (6px radius, 20px 24px padding; 16px under 560px), where the ramp track turns white. The band frames a call: an answer without one shows the strip on the page ground. While the answer is out of date, the band is greyscale at 70% opacity.
    - A blue-grey bar for the data type.
    - A green or red bar per table for PASS or failing QC.
    - A hollow blue-grey bar for a table the variant is absent from.
@@ -279,7 +297,9 @@ While the variants are grouped or aggregated, the list is disabled at 45% opacit
 7. **Browser link.**
 8. **Details table.**
 9. **Filter lists:** applied (green markers) and not applied (red markers).
-10. **Caveats, code and steps.**
+10. **Caveats, code and steps.** The steps set the code they name (calls, indexes, dotted and snake_case names) in 13px mono, so each reads as a line of the code above it. A step the same for each table is said once.
+
+Some answers have their own table in place of the raw fields: counts by frequency bin (bin, variants, share, total) and carrier ages (one row per age bin, from "Under 30" to "Over 80", with heterozygous and homozygous columns under each table's centred name, and a total row).
 
 On a fresh answer the bars grow upward over 700ms, staggered by 60ms.
 
@@ -287,7 +307,11 @@ On a fresh answer the bars grow upward over 700ms, staggered by 60ms.
 
 **Beta notice.** A `--tint` strip above the header on every view, with a `--rule` bottom hairline and 14px `--ink` text: a "Beta" stamp (the stamp style below, in `--ink`) and one sentence saying this is an unofficial prototype for testing, that answers can be wrong or change, and to check anything relied on. It is not dismissible and carries no colour of its own, so it never competes with data or state.
 
-**Stamps.** An inline box with a 2px `currentColor` border: 12px, 700, 0.08em tracking, uppercase, 3px radius. A 14px note follows it. "Out of date" uses `--stale`. "Code only, not run" and "Cancelled" use `--ink-2`. A stamp sits on top of the answer and never removes it.
+**Stamps.** An inline box with a 2px `currentColor` border: 12px, 700, 0.08em tracking, uppercase, 3px radius. A 14px note follows it. "Out of date" uses `--stale`. "Code only, not run" and "Cancelled" use `--ink-2`. A stamp sits on top of the answer and never removes it. A saved answer that goes out of date gets one note, naming when it was saved, in place of the "Saved answer" line.
+
+**Starter.** Before a question's first answer, the answer area says in 14px `--ink-2` that the form holds an example and which button runs it, then "Or try" and one or two small buttons that fill in another example and run it. Your code points to Examples instead.
+
+**Examples.** Each notebook has an h2, a 16px line saying what its examples give, then its file in 12px mono. Each example is a row: its bold title, Run (the Example Run button) and Open in Your code, then a "Code" disclosure. How the examples differ from the notebooks sits in one disclosure under the intro.
 
 **Waiting state.** Five 7px `--qbar` "reading" bars, 44px tall, rise in turn (1.4s loop, staggered by 0.15s). Beside them, in a column that may shrink to the screen:
 - "Running in Hail… N s" at 22px tabular ("Stopping… N s" after Cancel);
@@ -299,13 +323,26 @@ With reduced motion the bars stand still.
 
 **Tables.** A 1px `--rule` box. The head is sticky, on `--panel`, with a 2px ink underline. Rows have 1px hairlines. Cells are padded 6px 12px. Numeric columns are tabular and right-aligned (left-aligned in single-record tables). Field labels carry their raw field name in 12px mono `--ink-2`. A PASS cell is `--pass`, weight 600. A total row has a 2px ink top rule.
 
-**History rail.** Each entry has two lines: a mono 600 ID (with base-coloured alleles), then 12px metadata (kind · tables · time · status), where a failed status is `--fail`. The `·` separator ends a line, never starts one. The active entry is `--stock` with a 1px ink outline. A 32px SVG close button sits on the right. Asking the same question again replaces its entry and moves it to the top.
+**History rail.** Each entry has two lines: a mono 600 ID (with base-coloured alleles), then 12px metadata (kind · tables · time · status), where a failed status is `--fail`. The `·` separator ends a line, never starts one. The active entry is `--stock` with a 1px ink outline. A 32px SVG close button sits on the right. Asking the same question again replaces its entry and moves it to the top. A "Hide failed (N)" checkbox appears once anything has failed, and a removed entry leaves an undo line.
 
 **Code block.** A `--code-bg` block, 13px mono, padding 14px 16px, 4px radius, up to 480px tall, under an h3 header row whose small buttons are Copy and, outside Your code, "Edit in Your code".
 
 **Error box.** A `--bad-soft` ground with a 1px `--fail` border. The label "Failed." is in `--fail`, and the message text stays ink.
 
-**Docked gnomAD browser.** A fixed bottom panel holding an iframe, 55vh by default and resizable from a drag grip. It has docked, full-window and minimized states (Minimize/Restore, Full window/Dock, New tab, Close). Its bar notes that the external site can differ from these tables. The page's bottom padding and the rail height follow its state.
+**Docked gnomAD browser.** A fixed bottom panel holding an iframe, 40vh by default (`--gb-height`) and resizable from a drag grip. It has docked, full-window and minimized states (Minimize/Restore, Full window/Dock, New tab, Close). Its bar notes that the external site can differ from these tables. The page's bottom padding and the rail height follow its state.
+
+## Figures
+
+The figures (`gnomad_toolbox/plotting.py`, shown in answers and saved as PNG) keep the team's report figure style, not the page palette. The base colours never appear in a figure.
+
+- **Text and frame:** ink #0b0b0b; secondary #52514e; muted #898781 (the "other" category); axes and ticks #c3c2b7; grid #e1e0d9; white surface.
+- **Series, in fixed order:** blue #2a78d6, orange #eb6834, aqua #1baf7a, red #e34948, violet #4a3aa7 (gene colours follow this order).
+- **Consequences:** synonymous blue circles, missense / inframe orange triangles, pLoF aqua diamonds, other muted circles drawn first, under the rest. Constraint's syn, mis and lof take the same colours and markers.
+- **Data types:** exomes blue circles, genomes orange diamonds, joint ink squares.
+- **Type:** the default sans at 14pt; titles 15pt bold, left-aligned; ticks and legend 12pt; tick labels ink on light grey ticks.
+- **Marks:** open axes (no top or right spine), a hairline grid behind the marks, 2pt lines, 8pt markers, and legends without a frame.
+
+**The Report Figure Rule.** A figure matches the report figures, so it can go straight into a report. Change a figure's colours in `plotting.py`'s constants, never in the page.
 
 ## Do's and Don'ts
 

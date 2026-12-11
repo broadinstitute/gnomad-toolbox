@@ -105,6 +105,40 @@ def _hemizygote_count(
     return hl.if_else(ht.locus.in_x_nonpar() | ht.locus.in_y_nonpar(), xy_ac, 0)
 
 
+def get_possible_allele_number(ht: hl.Table) -> hl.Int32Expression:
+    """
+    Return the adj allele number each site would have if every sample were called.
+
+    Autosomes and the pseudoautosomal regions have two alleles per sample. Outside
+    them, chrX has two per XX sample and one per XY sample, and chrY one per XY
+    sample. The sample counts are the Table's ``freq_meta_sample_count`` global
+    (``joint_globals`` in the joint Table).
+
+    AN divided by this number is the share of alleles with a high-quality genotype
+    call; a low share (the gnomAD browser warns below 50%) means the site is poorly
+    covered, and its frequencies rest on fewer samples than the release has.
+
+    :param ht: Exomes, genomes, or joint variant Table.
+    :return: Possible adj allele number at each row's locus.
+    """
+    _, meta, _ = _frequency_fields(ht, "get_possible_allele_number")
+    if "freq_meta_sample_count" not in meta:
+        raise ValueError(
+            "get_possible_allele_number needs the freq_meta_sample_count global, "
+            "which this Table does not have."
+        )
+
+    def samples(group: str) -> hl.Int32Expression:
+        return meta.freq_meta_sample_count[meta.freq_index_dict[group]]
+
+    return (
+        hl.case()
+        .when(ht.locus.in_autosome_or_par(), 2 * samples("adj"))
+        .when(ht.locus.in_x_nonpar(), 2 * samples("XX_adj") + samples("XY_adj"))
+        .default(samples("XY_adj"))
+    )
+
+
 def get_ancestry_callstats(
     gen_ancs: Union[str, List[str]],
     subset: Optional[str] = None,

@@ -399,7 +399,10 @@ def test_page_has_token_and_nonce(server) -> None:
     assert f'<script nonce="{nonce}">' in html
     assert f'const TOKEN = "{TOKEN}";' in html
     assert "__TOKEN__" not in html and "__NONCE__" not in html
-    assert "also starts Hail (10-30 s)" in html
+    assert "Starting Hail, if it is not running yet, adds 10-30 s." in html
+    assert "__VERSIONS__" not in html
+    versions = json.loads(re.search(r"const VERSIONS = (.*);\n", html).group(1))
+    assert versions["constraint"] == "4.1.2" and versions["joint"] == "4.1"
     assert 'id="hist-list"' in html and "localStorage" in html
     assert 'const BROWSER = "https://gnomad.broadinstitute.org";' in html
     assert "frame-ancestors 'none'" in csp

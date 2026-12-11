@@ -66,7 +66,7 @@ It runs locally and needs no Google account: the public bucket is read anonymous
 
 ## Capabilities and Constraints
 
-**Data.** GRCh38 only: exomes and genomes v4.1.1, joint v4.1, constraint v4.1.1.
+**Data.** GRCh38 only: exomes and genomes v4.1.1, joint v4.1, constraint v4.1.2.
 Frequencies are adj (high-quality genotypes). Recipes cover three question types (variant
 lookup, gene variants, gene constraint). Everything else goes through Your code.
 
@@ -91,7 +91,6 @@ genetic ancestry group (not "population"), grpmax, FAF / faf95, LOEUF, pLI, miss
 obs/exp, pLoF, LOFTEE HC/LC, MANE Select, canonical transcript.
 
 **Undecided:**
-- Whether constraint moves from v4.1.1 to v4.1.2 (DEMO.md finding 12).
 - Windows support (not covered).
 - Whether the page goes beyond a prototype.
 

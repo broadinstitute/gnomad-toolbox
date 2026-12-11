@@ -19,6 +19,24 @@ NOTEBOOKS = (
     ("dive_into_secondary_analyses.ipynb", "Secondary analyses"),
     ("lookup_variant_scores.ipynb", "Look up scores for specific variants"),
 )
+# What each notebook's examples give you.
+NOTEBOOK_OUTCOMES = {
+    "explore_release_data.ipynb": (
+        "Each example loads one release table, prints its schema, and shows its "
+        "first 5 rows."
+    ),
+    "intro_to_filtering_variant_data.ipynb": (
+        "DRD2's variants by region or gene and by consequence, frequencies by "
+        "genetic ancestry group, and one variant's carrier ages."
+    ),
+    "dive_into_secondary_analyses.ipynb": (
+        "DRD2's variants counted by allele frequency bin, and the pLoF variants "
+        "counted in its constraint."
+    ),
+    "lookup_variant_scores.ipynb": (
+        "The pext score of one variant, and of one whose score is NaN."
+    ),
+}
 
 
 @dataclass(frozen=True)
@@ -433,12 +451,14 @@ def notebook_examples() -> List[Dict[str, Any]]:
     """
     Group the examples by notebook, in the order the notebooks are best read.
 
-    :return: One dict per notebook with its ``file``, ``title``, and ``examples``.
+    :return: One dict per notebook with its ``file``, ``title``, ``outcome`` (what
+        its examples give), and ``examples``.
     """
     return [
         {
             "file": file,
             "title": title,
+            "outcome": NOTEBOOK_OUTCOMES[file],
             "examples": [asdict(e) for e in EXAMPLES if e.notebook == file],
         }
         for file, title in NOTEBOOKS

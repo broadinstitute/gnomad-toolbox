@@ -86,3 +86,5 @@ def test_grouping() -> None:
     assert [g["file"] for g in groups] == [f for f, _ in NOTEBOOKS]
     assert sum(len(g["examples"]) for g in groups) == len(EXAMPLES)
     assert all(g["examples"] for g in groups)
+    # Each notebook says what its examples give.
+    assert all(g["outcome"].endswith(".") for g in groups)
