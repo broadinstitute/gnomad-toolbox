@@ -24,6 +24,7 @@ colors:
   pass: "#11783f"
   fail: "#c42f29"
   stale: "#8a5300"
+  caution: "#8a3a8f"
   bad-soft: "#fbeceb"
   link: "#2160c4"
   focus: "#2160c4"
@@ -33,6 +34,8 @@ colors:
   code-bg: "#16191d"
   code-text: "#e8ecf0"
   code-select: "#3a5a8c"
+  code-fail: "#4a2326"
+  code-fail-mark: "#f08a83"
 typography:
   call:
     fontFamily: "Helvetica Neue, Helvetica, Arial, sans-serif"
@@ -178,9 +181,10 @@ It rejects the category default: a grey page with white cards and one blue, and 
 **Key Characteristics:**
 - A headline call at display size and weight 600, with tabular figures.
 - A strip of quality bars under the call: provenance, QC per table, and the filters not applied.
-- The four base colours appear only on alleles.
+- The four base colours appear only on alleles, wherever an allele is shown: headings, History, tables.
 - Stamped states ("Out of date", "Code only, not run", "Cancelled") replace an answer rather than hiding it.
-- AF uses one fixed log ramp, from 1e-6 to 1.
+- AF uses one fixed log ramp, from 1e-6 to 1; LOEUF one linear scale, from 0 to 2.
+- Numbers below 0.0001 read as 6.401 × 10⁻⁷ wherever they are prose or the call (the exponent a superscript), and as 6.401e-7 in tables, which are data to sort and copy.
 
 ## Colors
 
@@ -195,27 +199,31 @@ Ink and blue-grey on white stock. Each saturated colour has exactly one meaning.
 | Text, heavy rules | `--ink` | #16191d |
 | Secondary text | `--ink-2` | #4c5764 |
 | Hairlines | `--rule` | #d9dfe6 |
-| Control borders | `--field` | #737f8c |
+| Control borders; hollow bar rings | `--field` | #737f8c |
 | Header field | `--head` / `--head-text` / `--head-2` / `--head-line` | #13396b / #fff / #b8c8dd / #46679a |
 | Headings (form title, History, answer sections) | `--heading` | #13396b |
 | Answer band behind the call and quality strip | `--band` | #edf2f9 |
-| Provenance bars, AF ramp fill, reading bars | `--qbar` | #7d8fa4 |
+| Provenance bars, AF ramp fill, LOEUF scale, reading bars | `--qbar` | #7d8fa4 |
 | Allele A / C / G / T | `--base-a` / `-c` / `-g` / `-t` | #11783f / #2160c4 / #16191d / #c42f29 |
-| QC pass / fail and not applied | `--pass` / `--fail` | #11783f / #c42f29 |
-| Out of date | `--stale` | #8a5300 |
+| QC pass / fail | `--pass` / `--fail` | #11783f / #c42f29 |
+| Out of date (only) | `--stale` | #8a5300 |
+| Low coverage (caution) | `--caution` | #8a3a8f |
 | Error box ground | `--bad-soft` | #fbeceb |
 | Links, focus ring | `--link` / `--focus` | #2160c4 |
 | Primary action | `--action` / `--action-text` / `--action-hover` | #2160c4 / #fff / #1a4f9f |
 | Code block | `--code-bg` / `--code-text` / `--code-line` | #16191d / #e8ecf0 / #16191d |
 | Selected text in a code block (page text selects in `--tint`) | `--code-select` | #3a5a8c |
+| The line of code that failed, and the wavy underline under its failing part | `--code-fail` / `--code-fail-mark` | #4a2326 / #f08a83 |
 
 ### Named Rules
 
-**The Colour Carries Data Rule.** Colour may mark only data (base colours on alleles, pass and fail on QC, in both the bars and their words), state (stale, failed, error) or action and interaction (the blue primary button, link, focus, tint). The header field and headings are deep blue (`--head`, `--heading`), and the call sits on the pale blue `--band`. Other panels, secondary buttons and decoration stay ink, grey or blue-grey.
+**The Colour Carries Data Rule.** Colour may mark only data (base colours on alleles, pass and fail on QC, in both the bars and their words, low coverage in `--caution`), state (stale, failed, error) or action and interaction (the blue primary button, link, focus, tint). A column that says the same thing on every row carries no data: a table where every variant passes shows PASS in ink. The header field and headings are deep blue (`--head`, `--heading`), and the call sits on the pale blue `--band`. Other panels, secondary buttons and decoration stay ink, grey or blue-grey.
 
-**The Base Call Rule.** A green, C blue, G ink and T red appear only on the letters of an allele, set by `variantTitle()` as `.b-A` to `.b-T`. Never reuse a base colour for a non-allele meaning, except that pass shares green and fail shares red.
+**The Base Call Rule.** A green, C blue, G ink and T red appear only on the letters of an allele, set by `baseSpans()` (through `variantTitle()` for IDs) as `.b-A` to `.b-T`: in answer headings, History, the "Also for" line, table column heads named by a variant, and every `alleles` cell. Never reuse a base colour for a non-allele meaning, except that pass shares green and fail shares red.
 
-**The Blue-Grey Provenance Rule.** Blue-grey (`--qbar`) means "where this number came from" or "being read": the data-type bar, the AF ramp fill, absent tables, and the waiting bars. It never means pass or fail.
+**The One Amber Rule.** `--stale` amber means only "out of date". Low coverage is a caution about the data, so it has its own colour, `--caution` plum, which sits at least 15 OKLab units from amber, red and the link blue.
+
+**The Blue-Grey Provenance Rule.** Blue-grey (`--qbar`) means "where this number came from" or "being read": the data-type bar, the AF ramp fill, the LOEUF scale, and the waiting bars. It never means pass or fail. A hollow bar (a 2px `--field` ring, 3.6:1 on the band) means "nothing here": a table the variant is absent from, or filters not applied.
 
 ## Typography
 
@@ -243,15 +251,17 @@ Ink and blue-grey on white stock. Each saturated colour has exactly one meaning.
 - Breakpoints:
   - **1100px:** the call stacks over the sentence, and the tagline aligns left.
   - **980px:** one column. History moves below the answer behind a 2px ink rule, and the filter lists stack.
-  - **560px:** the tagline is hidden and the gnomAD browser button sits on the brand row. The four menus sit in one row (it scrolls, scrollbar hidden, if it ever overflows) and their lists span the header, the question input is full width, the call drops to `--t-call-s`, checkbox labels and small buttons get 40px touch heights, and table field names stack under their labels.
+  - **560px:** the tagline is hidden and the gnomAD browser button sits on the brand row, 18px above the menus. The four menus sit in one row (it scrolls, scrollbar hidden, if it ever overflows) and their lists span the header, the question input is full width, the call drops to `--t-call-s`, and table field names stack under their labels.
+  - **Touch** (560px and below, or wherever `pointer: coarse`, so a tablet keeps its layout but gets finger-sized controls): every control is at least 44px tall, and small buttons, checkboxes and summaries 44px including their labels, with 8px between neighbours. Inputs and selects are 44px. A small standalone link (History, Back to examples, the Also links, the examples index) keeps its look and gets a larger invisible hit area; a link in a table cell gets the whole cell. Links inside a sentence keep their size.
+  - **Small screen** (560px and below, or a window under 500px tall and under 1280px wide): the gnomAD browser panel covers the window (see Docked gnomAD browser).
 
 ## Elevation & Depth
 
 The page is flat. Depth comes from tonal layers (stock, panel, raised) and rules. Only two surfaces float, and both use soft ambient shadows:
 - `0 10px 28px rgba(10, 14, 20, 0.22)` on menu lists.
-- `0 -8px 24px rgba(10, 14, 20, 0.2)` on the docked gnomAD browser panel, which also has a 3px ink top edge.
+- `0 -8px 24px rgba(10, 14, 20, 0.2)` on the docked gnomAD browser panel, which also has a 3px ink top edge (beside the page from 1280px: `-8px 0 24px` and a 3px ink left edge).
 
-The hollow quality bars use `inset 0 0 0 1.5px` rings. These outline data marks; they are not elevation.
+The hollow quality bars use `inset 0 0 0 2px` rings, and the ramp's per-table ticks `inset 0 0 0 1.5px`. These outline data marks; they are not elevation.
 
 ## Shapes
 
@@ -259,77 +269,100 @@ Edges are square or nearly square: 3px for the tag and stamps, 4px for controls,
 
 ## Components
 
-**Header.** A solid `--head` field holding the brand, the right-aligned tagline (hidden under 560px), and the navigation row. The menu buttons are `--head-2`. The active one turns `--head-text`, weight 600, with a 3px underline. The dropdowns are `--raised` lists, 280 to 380px wide, with a two-line entry (bold name, then a 14px description) and an SVG check on the current entry. The gnomAD browser button is outlined in `--head-line`.
+**Header.** A solid `--head` field holding the brand, the right-aligned tagline (hidden under 560px), and the navigation row. The menu buttons are `--head-2`. The active one turns `--head-text` with a 3px underline; its weight does not change, so the menus beside it never shift. The dropdowns are `--raised` lists, 280 to 380px wide, with a two-line entry (bold name, then a 14px description) and an SVG check on the current entry. A description says what the tool gives in plain words and names a term only beside its meaning ("the highest group AF (grpmax)", not "grpmax"). A list taller than the room under its button (to 12px above the window's bottom) scrolls inside itself, so its last entry is always in reach; it fits itself again when the window changes size. The gnomAD browser button is outlined in `--head-2`, white on hover; while the panel is open (docked or full window) it is filled with `--head-line` and outlined in white.
 
-The four menus are by subject: **Variant** (frequencies and annotations, carrier ages, pext), **Gene or region** (variants in a gene or region and counts by frequency bin; then "Constraint"; then "Expression and coverage"), **Lists** (the list versions), and **Code** (Your code, Examples). A group caption inside a list is 12px `--ink-2` over a 1px `--rule`. The form title is "Menu › Entry", and History names a question by its entry.
+The four menus are by subject: **Variant** (frequencies and annotations, carrier ages, pext), **Gene or region** (variants in a gene or region and counts by frequency bin; then "Constraint"; then "Expression and coverage"), **Lists** (the list versions; the list version of Gene constraint is "Constraint of genes", so History tells the two apart), and **Code** (Your code, Examples). A group caption inside a list is 12px `--ink-2` over a 1px `--rule`. The form title is "Menu › Entry", and History names a question by its entry. Picking an entry moves focus to the question's section (no ring of its own), so Tab goes on to its fields. Each tool is a step in the browser's history (`#kind` in the URL), so Back returns to the tool before; in-page links ("details below", the skip link) scroll or move focus without changing the URL.
 
 **Buttons.**
 - **Primary:** an `--action` fill, weight 600, padding 9px 20px. The label names the task ("Look up", "List variants", "Get constraint"; "Run" only for code).
 - **Example Run:** in a list of examples, Run is the row's main action without a fill: `--raised`, an `--action` border and `--action` text at weight 600. A column of filled buttons would outshout the titles.
 - **Secondary:** `--raised` with a `--field` border.
 - **Small:** 14px, padding 4px 10px, `--field` border. Used in the history, code, examples and browser bars.
-- **Text:** an underlined link-colour button, for Clear in history and in-sentence actions ("Examples" in the Your code starter).
+- **Text:** an underlined link-colour button, for Clear in history and in-sentence actions ("Examples" in the Your code starter, "Show every example"). In a line of links (the examples index, Also for) it drops the underline until hovered.
 - Hover moves to `--tint` (to `--action-hover` for primary). Disabled is 50% opacity.
 
-**Inputs.** `--raised`, a 1px `--field` border, 4px radius, padding 8px 10px. The question input is mono at 300px wide (full width under 560px). Checkboxes use `accent-color: var(--ink)`. An invalid input gets a `--fail` border. A label sits above its control in 14px `--ink-2`. Run options sit on the button row, pushed to the right. An option that only narrows another (MANE Select under the LOFTEE filter) sits under it, indented 24px to the parent's label, and is disabled with `--ink-2` text while the parent is off.
+**Inputs.** `--raised`, a 1px `--field` border, 4px radius, padding 8px 10px. The question input is mono at 300px wide (full width under 560px). Checkboxes use `accent-color: var(--ink)`. Selects are at least 42px tall, the height of the text inputs beside them, so their labels line up. An invalid input gets a `--fail` border, and its message in 14px `--fail` under it says how to fix the value; an rsID in a variant field is named as one, with a link to its variant IDs on the gnomAD browser (it opens the browser panel). A label sits above its control in 14px `--ink-2`. Run options sit at the right end of the button row in a closed "Options" disclosure (14px `--ink-2`, SVG chevron); its summary names any option not at its default ("Options: 200 rows, rerun even if cached"). Rows shown per table appears only for questions whose answers are tables of rows (not carrier ages, gene constraint or frequency bins). An option that only narrows another (MANE Select under the LOFTEE filter) sits under it, indented 24px to the parent's label, and is disabled with `--ink-2` text while the parent is off.
+
+**Terms.** A term a choice depends on (adj, pLoF, LOFTEE, MANE Select, QC, VEP) is a button inside its label: the label's own text, with a dotted `--field` underline (solid ink on hover and while open) and a help cursor. Pressing it opens a one-line definition under its row (or paragraph): a `--tint` tile, 14px, padded 8px 12px, 3px radius, at most 75ch, the term in 600. Pressing it again, or Esc, closes it; another term in the same row replaces it. It never ticks the checkbox it sits in, and the checkbox keeps the label's words as its name. Definitions say what the term means here (the thresholds of adj, the consequences counted as pLoF).
 
 **Column picker.** A closed `<details>` below a form's options (variants in a gene or region; gene metrics), in a 1px `--rule` box on `--raised`, 4px radius. The summary is "Columns and grouping" ("Columns" for constraint), weight 600 at 14px, with a rotating SVG chevron. After it comes the state in 12px mono `--ink-2`: "default columns", "N columns", "grouped by X, Y · N aggregations" or "N aggregations over all variants". Opened, it shows:
 - **Group and aggregate** (variant lists only), a `--heading` 600 legend over two label-and-control lines (one column under 560px):
   - **Group by:** a select whose first option is "Nothing: one row per variant" (choosing it ends all grouping), then one "Also group by" select per extra column with an SVG cross, and a small "Group by another column" button (up to 5). Each select and its cross stay on one line, the select shrinking to fit.
   - **Aggregate:** one row per aggregation: a select of the aggregation, "of", a mono input listing only the values it applies to, and a cross; then "Add an aggregation" / "Add another" (up to 20) and a 14px `--ink-2` hint that n_variants is always counted.
 - **Controls:** a "Find a column" search, and small "Default columns" and "Clear" buttons.
-- **Chosen columns:** chips in 12px mono on `--tint` with an SVG cross that removes the column, in output order.
-- **Column list:** up to 440px tall and scrolling. Each table category is a closed `<details>` in `--heading` 600, with "N of M chosen". Its rows sit in a grid of columns at least 340px wide. Each row has a checkbox, the mono column ID and its type in `--ink-2`, then a 12px `--ink-2` description.
+- **Chosen columns:** chips on `--tint` with an SVG cross that removes the column, in output order. A chip names the column as the answer's table headers do ("Filters", "Most severe consequence"; "Frequency, afr XX" for a group's frequencies), in 12px sans, then its column ID in 12px mono `--ink-2`; a column whose headers use the field's own name shows that name. A chip never grows wider than the picker: its ID wraps.
+- **Column list:** up to 440px tall and scrolling. Each table category is a closed `<details>` in `--heading` 600, with "N of M chosen". The two VEP categories say which is the toolbox's default (VEP 105, GENCODE v39) and which is newer (VEP 115, GENCODE v49). Its rows sit in a grid of columns at least 340px wide. Each row has a checkbox, the mono column ID and its type in `--ink-2`, then a 12px `--ink-2` description.
 
 While the variants are grouped or aggregated, the list is disabled at 45% opacity and a note says what the answer will hold. Defaults are never sent: only a changed choice reaches the code. A change stamps the answer "Out of date".
 
 **Answer (signature component).** The parts come in this order:
-1. **Heading:** the variant ID in mono with base-coloured alleles, followed by the 16px `--ink-2` question kind and tables.
-2. **Call:** a label and the value at `--t-call`, weight 600.
-3. **AF ramp:** a 200px log scale from 1e-6 to 1, with a `--qbar` fill and a 2px ink mark.
+1. **Heading:** the variant ID in mono with base-coloured alleles, followed by the 16px `--ink-2` tables and settings. The form title just above already names the question, so the heading does not repeat it (an example's answer names the example). IDs wrap only between items, never inside one.
+2. **Call:** a label and the value at `--t-call`, weight 600. The call's column is as wide as its value or scale (200px at least), and the summary sentence starts 40px after it, at most 62ch wide; where the answer column is under 760px (a container query on `main`), the sentence goes under the call.
+3. **Scale under the call.**
+   - **AF ramp:** a 200px log scale from 1e-6 to 1, with a `--qbar` fill and a 2px ink mark for the call. An AF below 10⁻⁶ is off the scale: a hollow 6px ink box at the left end, with "< 10⁻⁶" under it. An AF of 0 gets no ramp. Under a joint call, the exome and genome AFs are hollow 6px ticks (1.5px `--ink-2` ring), each named above it in 12px `--ink-2`; of two, the left name ends at its tick and the right one starts there, so they never overlap.
+   - **LOEUF scale:** a 200px linear scale from 0 to 2, shaded `--qbar` to `--tint` (darker is more constrained), ticks at 0.5, 1 and 1.5, "more constrained" and "less" under its ends, and a 2px ink mark. A LOEUF over 2 is a hollow ink box at the end. A gene with constraint flags gets no scale, since its metrics should not be read.
 4. **Summary sentence:** from `recipes.summarize()`, shared with the CLI and MCP; never rewritten in the page.
 5. **Detail line:** 14px `--ink-2`, adding only what the sentence lacks.
-6. **Quality strip:** 7px bars under a 1px rule, each with a 12px label over a 16px value; PASS words are `--pass`, failing and not-applied words `--fail`. The call and the strip share one `--band` panel (6px radius, 20px 24px padding; 16px under 560px), where the ramp track turns white. The band frames a call: an answer without one shows the strip on the page ground. While the answer is out of date, the band is greyscale at 70% opacity.
+6. **Quality strip:** 7px bars under a 1px rule, each with a 12px label over a 16px value; PASS words are `--pass`, failing words `--fail`, and not-applied words ink (`--fail` when some variant in the answer fails QC). Low coverage is a 12px 600 `--caution` line with a hollow `--caution` square ("Low coverage: AN 21% of possible"), and a list's low-coverage count is `--caution` too. The call and the strip share one `--band` panel (6px radius, 20px 24px padding; 16px under 560px), where the ramp track turns white. The band frames a call: an answer without one shows the strip on the page ground. While the answer is out of date, its data (heading, band, strip, figure, tables, links, filter lists) is greyscale, and the band is also at 70% opacity.
    - A blue-grey bar for the data type.
    - A green or red bar per table for PASS or failing QC.
-   - A hollow blue-grey bar for a table the variant is absent from.
-   - A hollow red "Not applied" bar naming the filters not applied, linking to the full list.
+   - A hollow `--field` bar for a table the variant is absent from.
+   - A hollow "Not applied" bar naming the filters not applied, linking to the full list: `--field`, or `--fail` when the answer includes variants that fail QC.
+   - For a variant list, one bar per table, split 2px apart by the share of its variants that pass (green, at the foot) and fail QC (red, above), with the fail count in `--fail`. Counts come from the rows returned and say so when the table was cut ("of the 50 shown").
 7. **Browser link.**
 8. **Details table.**
-9. **Filter lists:** applied (green markers) and not applied (red markers).
+9. **Filter lists:** applied (filled `--pass` discs) and not applied (hollow `--ink-2` circles, matching the hollow bar).
 10. **Caveats, code and steps.** The steps set the code they name (calls, indexes, dotted and snake_case names) in 13px mono, so each reads as a line of the code above it. A step the same for each table is said once.
+
+A variant list asked of more than one table is one table: a row per variant in genome order, then for each of AF, AC, AN, Filters, grpmax FAF95 and Homozygotes a 14px centred group head over one 12px `--ink-2` column per table (exomes, genomes, joint), groups split by 1px `--rule` lines; then the consequence and rsID once. A variant missing from a table reads "not found" (12px `--ink-2`) in its AF column. One Download holds every field of every table; each table's own full view stays under "All fields, table by table".
 
 Some answers have their own table in place of the raw fields: counts by frequency bin (bin, variants, share, total) and carrier ages (one row per age bin, from "Under 30" to "Over 80", with heterozygous and homozygous columns under each table's centred name, and a total row).
 
-On a fresh answer the bars grow upward over 700ms, staggered by 60ms.
+On a fresh answer the bars grow upward over 700ms, staggered by 60ms. A fresh answer whose top lands in the lower half of the window (or under the docked browser) scrolls up to 12px under the window's top, so the call is in sight; one whose place was scrolled out of sight while it ran stays put.
 
-**Quality bar states.** The base bar is `--qbar`. `.pass` and `.fail` fill it with colour. `.absent` is a hollow `--qbar` ring. `.notapplied` is a hollow `--fail` ring. Under `forced-colors`, every bar gets a CanvasText border.
+**Quality bar states.** The base bar is `--qbar`. `.pass` and `.fail` fill it with colour. `.absent` and `.notapplied` are hollow 2px `--field` rings; `.notapplied.risky` is a hollow 2px `--fail` ring. Under `forced-colors`, every bar, ramp tick and row mark gets a CanvasText border.
 
-**Beta notice.** A `--tint` strip above the header on every view, with a `--rule` bottom hairline and 14px `--ink` text: a "Beta" stamp (the stamp style below, in `--ink`) and one sentence saying this is an unofficial prototype for testing, that answers can be wrong or change, and to check anything relied on. It is not dismissible and carries no colour of its own, so it never competes with data or state.
+**Beta notice.** A `--tint` strip above the header on every view, with a `--rule` bottom hairline and 14px `--ink` text: a "Beta" stamp (the stamp style below, in `--ink`) and one sentence saying this is an unofficial prototype for testing, that answers can be wrong or change, and to check anything relied on. It is not dismissible and carries no colour of its own, so it never competes with data or state. Under 560px the stamp runs inline at the start of the sentence, so the strip is two lines at 390px.
 
-**Stamps.** An inline box with a 2px `currentColor` border: 12px, 700, 0.08em tracking, uppercase, 3px radius. A 14px note follows it. "Out of date" uses `--stale`. "Code only, not run" and "Cancelled" use `--ink-2`. A stamp sits on top of the answer and never removes it. A saved answer that goes out of date gets one note, naming when it was saved, in place of the "Saved answer" line.
+**Stamps.** An inline box with a 2px `currentColor` border: 12px, 700, 0.08em tracking, uppercase, 3px radius. A 14px note follows it. "Out of date" uses `--stale`. "Code only, not run" and "Cancelled" use `--ink-2`. A stamp sits on top of the answer and never removes it. The "Out of date" stamp comes off when the form asks the answer's question again (a change undone), and the status line says so. A failed answer is never stamped out of date: editing the form is how it gets fixed. An out-of-date answer repeats the stamp, smaller (1.5px border, 0 6px padding), after each section heading (Details, Code that ran, What the code does), so the state is in sight wherever it is read. A saved answer that goes out of date gets one note, naming when it was saved, in place of the "Saved answer" line. An answer whose form changed while it ran arrives stamped, with a note saying it answers the question as asked. A cancelled question brings back the answer shown before it, with a one-line note; with no answer before it, the "Cancelled" stamp stands over the question's heading.
 
-**Starter.** Before a question's first answer, the answer area says in 14px `--ink-2` that the form holds an example and which button runs it, then "Or try" and one or two small buttons that fill in another example and run it. Your code points to Examples instead.
+**First view of a tool.** The first time a tool is opened on the page, if the last question about a variant, gene or region it takes is newer than its own last answer, its field takes that value, and the starter says so ("The form holds 1-55051215-G-GA, from your last question (Variant › Carrier ages)."). Otherwise its last answer comes back from History as a saved answer, with the form filled in. A form you have typed in keeps what you typed. A gene symbol carries to gene and gene-or-region fields, a region to region and gene-or-region fields.
 
-**Examples.** Each notebook has an h2, a 16px line saying what its examples give, then its file in 12px mono. Each example is a row: its bold title, Run (the Example Run button) and Open in Your code, then a "Code" disclosure. How the examples differ from the notebooks sits in one disclosure under the intro.
+**Starter.** Before a question's first answer, the answer area says in 14px `--ink-2` that the form holds an example and which button runs it (or, after you have typed in it, that the button asks the question as the form has it), then "Or try" and one or two small buttons that fill in another example and run it. Your code points to Examples instead.
+
+**Also for.** Under the browser links, an answer about a variant, gene or region names the other tools that take it, as link-styled buttons in the `.links` line ("Also for PCSK9: Gene constraint · Read depth · …"). Each fills that tool's field and asks.
+
+**Examples.** Each notebook has an h2, a 16px line saying what its examples give, then its file in 12px mono. Each example is a row: its bold title, Run (the Example Run button) and Open in Your code, then a "Code" disclosure 8px below the buttons. The example run or opened last is tinted `--tint` (padded 10px, its text kept in line), and Examples scrolls back to it. An answer from an example has a "Back to examples" text button under its heading. How the examples differ from the notebooks sits in one disclosure under the intro.
+
+Under it, "Find an example": a 320px search field (full width under 560px) that filters on every word typed, across each example's notebook, section, title, note and code, so a function name finds the examples that call it. Beside it, a 14px `--ink-2` tabular count ("31 examples in 4 notebooks", "4 of 31 examples", "No example matches"), read out as it changes. Under that, the notebooks as one wrapping line of link-coloured text buttons without underline, each followed by its count in `--ink-2` ("2 of 13" while filtering); each scrolls to its notebook's heading and focuses it. A notebook, section or example with no match is hidden, and its index entry turns `--ink-2` and is disabled. With no match at all, a 14px line names the words and offers "Show every example", which clears the field.
 
 **Waiting state.** Five 7px `--qbar` "reading" bars, 44px tall, rise in turn (1.4s loop, staggered by 0.15s). Beside them, in a column that may shrink to the screen:
 - "Running in Hail… N s" at 22px tabular ("Stopping… N s" after Cancel);
-- the step Hail is on, 16px `--ink` (e.g. "Starting Hail", "Reading the rows", "Table 2 of 3 (genomes): reading the rows"; "Spark is cancelling the job." after Cancel);
-- while a Spark job runs, a progress bar: an 8px track, 360px wide at most, `--panel` with a 1px `--rule` border, filled with `--qbar` (width eased over 450ms, still with reduced motion), and beside it in 14px tabular `--ink-2` "Spark job: N of M partitions · about T left" ("estimating the time left" until a partition is done, "almost done" under a second). The bar is a `role="progressbar"` with `aria-valuenow`, and it starts again for each job;
+- the step Hail is on, 16px `--ink` ("Sending the question to Hail" until Hail names one; e.g. "Starting Hail", "Reading the rows", "Table 2 of 3 (genomes): reading the rows"; "Spark is cancelling the job." after Cancel);
+- while a Spark job runs, a progress bar: an 8px track, 360px wide at most, `--panel` with a 1px `--rule` border, filled with `--qbar` (width eased over 450ms, still with reduced motion), and beside it in 14px tabular `--ink-2` "Reading the tables: N% · about T left" ("estimating the time left" until a partition is done, "almost done" under a second), with the partitions in its tooltip. The bar is a `role="progressbar"` with `aria-valuenow`, and it starts again for each job;
+- if the form changes during the run, a `--stale` 600 line saying the run answers the question as asked;
 - a note, and a Cancel button ("Stopping…" and disabled once pressed).
+
+Under the notice, the answer shown before the question stays, greyscale at 50% opacity and inert, after a 14px `--ink-2` line saying what it is.
 
 With reduced motion the bars stand still.
 
-**Tables.** A 1px `--rule` box. The head is sticky, on `--panel`, with a 2px ink underline. Rows have 1px hairlines. Cells are padded 6px 12px. Numeric columns are tabular and right-aligned (left-aligned in single-record tables). Field labels carry their raw field name in 12px mono `--ink-2`. A PASS cell is `--pass`, weight 600. A total row has a 2px ink top rule.
+**Tables.** A 1px `--rule` box. The head is sticky, on `--panel`, with a 2px ink underline. Rows have 1px hairlines. Cells are padded 6px 12px. Numeric columns are tabular and right-aligned (left-aligned in single-record tables). Field labels carry their raw field name in 12px mono `--ink-2`; in a record, a long label may wrap so the values keep their width. Cells never break an ID, rsID, consequence or number; a table too wide for the page scrolls sideways. A variant is one ID everywhere on the page, `1-55051215-G-GA` ("chr" only in code): in a table its locus and alleles are one Variant cell, 13px mono 600, linked to the browser in `--link` with its alleles in the base colours, and in a table of many rows it is the first column and stays in view (sticky, with a 1px `--rule` edge) while the table scrolls sideways. A struct of true/false flags (region_flags) is one cell naming the flags that are true, or "none". A joint record's exome and genome filters share one Filters row ("exomes PASS · genomes AC0", or "not in genomes"). Alleles are 13px mono 600 in the base colours ("G>GA"), each allele cut after 12 bases with an ellipsis and given in full in the tooltip. QC filters are coloured only when some row of the table fails: then every filters cell starts with a 4px by 14px mark, `--pass` or `--fail`, and failing filter names are `--fail`; a table where every row passes shows PASS in plain ink. A total row has a 2px ink top rule. Above a table of many rows: its row count, a Download button that names how many rows it holds when that is not all ("Download 50 of 127 rows (.tsv)"), and "Show all N rows", which asks the question again with that many rows (1,000 at most; past that, a note points to Table.export in the user's own session). A table or code box that scrolls takes keyboard focus as a named region; one that fits stays out of the tab order.
 
-**History rail.** Each entry has two lines: a mono 600 ID (with base-coloured alleles), then 12px metadata (kind · tables · time · status), where a failed status is `--fail`. The `·` separator ends a line, never starts one. The active entry is `--stock` with a 1px ink outline. A 32px SVG close button sits on the right. Asking the same question again replaces its entry and moves it to the top. A "Hide failed (N)" checkbox appears once anything has failed, and a removed entry leaves an undo line.
+**History rail.** Each entry has two lines: a mono 600 ID (with base-coloured alleles), on one line and cut with an ellipsis rather than broken inside an ID, then 12px metadata (kind · tables · time · status), where a failed status is `--fail`. A list's title is its count ("3 variants"), then its first items on one 12px `--ink-2` line, cut with an ellipsis. The `·` separator ends a line, never starts one. The active entry is `--stock` with a 1px ink outline. A 32px SVG close button sits on the right. Asking the same question again replaces its entry and moves it to the top. A "Hide failed (N)" checkbox appears once anything has failed, and removing an entry, or every entry with Clear, leaves a line with Undo for 8 seconds (longer while it has focus). Clear asks nothing first; the figures saved with the entries go when the line closes. While a question runs, a row at the top names it in `--ink-2` with "running…" and shows its waiting notice when clicked. The active entry and the active menu carry `aria-current`.
 
-**Code block.** A `--code-bg` block, 13px mono, padding 14px 16px, 4px radius, up to 480px tall, under an h3 header row whose small buttons are Copy and, outside Your code, "Edit in Your code".
+**Code block.** A `--code-bg` block, 13px mono, padding 14px 16px, 4px radius, up to 480px tall, under an h3 header row whose small buttons are Copy and, outside Your code, "Edit in Your code". The heading is short: "Code that ran", "Code" (code only) or "Code that failed".
 
-**Error box.** A `--bad-soft` ground with a 1px `--fail` border. The label "Failed." is in `--fail`, and the message text stays ink.
+**Run it yourself.** Between the heading and the code of an answer that did not fail, a closed disclosure, "Run it as-is in your own Hail session", in the disclosure style. Open, it is a numbered list in 14px, its text at most 75ch, each item led by a bold phrase:
+1. **Set up once:** Java 11 and the toolbox as the README's "Getting started" says (the prototype is not on PyPI), then `gnomad-toolbox doctor`, which prints the fix for each problem; the environment the page runs in is set up already.
+2. **Run it:** `gnomad-toolbox run answer.py` (with `--plot figure.png` when the code draws a figure), the container command, or in Python the `hl.init` line that reads the bucket anonymously, then what `result` holds.
+3. **Read the docs** of each toolbox function the code calls, fetched when the disclosure first opens (POST /api/function_docs, from the toolbox installed here): one disclosure per function, named in 13px mono, holding its import line, signature and docstring in a code block, as `help()` prints them. A long signature wraps at the block, continuing 4ch in under its name; the rest scrolls sideways.
 
-**Docked gnomAD browser.** A fixed bottom panel holding an iframe, 40vh by default (`--gb-height`) and resizable from a drag grip. It has docked, full-window and minimized states (Minimize/Restore, Full window/Dock, New tab, Close). Its bar notes that the external site can differ from these tables. The page's bottom padding and the rail height follow its state.
+Commands sit in code blocks as wide as their text (the page's width at most), so a one-line command is not a full-width slab. Your code's editor is the same block, editable: `--code-bg`, `--code-text` with a `--code-text` caret, 13px/1.55 mono, padding 14px 16px, and `--code-select` selection, so code looks the same before and after it runs.
+
+**Error box.** A `--bad-soft` ground with a 1px `--fail` border. The label "Failed." is in `--fail`, and the message text stays ink. When code fails at one line (a syntax error, a refused name, or the line that raised), the box says "Line N" (600), shows that line in mono on `--stock` in a 1px `--rule` box with the part Python points at under a wavy `--fail` line, and, for Your code, a small "Show line N in Your code" button that selects the line in the editor (keeping any edits). The fix follows: the import a toolbox function needs, or the close name meant. An error Hail raises while computing `result` says so, since Hail is lazy and the line is unknown. Below, "Code that failed" tints that line `--code-fail` across the block, with the same part under a wavy `--code-fail-mark` line. After a failed run the editor gets the invalid border until it is edited, and the status line says "Failed on line N".
+
+**Docked gnomAD browser.** A fixed panel holding an iframe. Under 1280px it sits at the bottom, 40vh by default (`--gb-height`), resizable from its top edge, and opening it scrolls the answer up so the call is in sight above it. From 1280px it sits beside the page, full height, `min(44vw, 820px)` wide by default (`--gb-width`), with a 3px ink left edge and the soft shadow turned to the left, resizable from its left edge; the page keeps the rest of the width, and below 1920px History moves under the answer (with the "History" jump link) so the answer keeps room. On a small screen (560px and below, or a window under 500px tall and under 1280px wide) the docked panel covers the whole window, as full window does, under one row: the name and a short note ("external site: its numbers can differ"), then New tab and Close. It has docked, full-window and minimized states (Minimize/Restore, Full window/Dock, New tab, Close); minimized is a bar along the bottom, as tall as its bar. The bar is one row: the name and the page loaded (mono `--ink-2`, cut with an ellipsis), the note that the external site can differ from these tables under them, then the buttons as one group; in a panel too narrow for both, the buttons move under the name together, never split. While the panel covers the page, the page under it is inert and does not scroll, focus moves into the panel, and Close returns focus to the link or button that opened it, without scrolling. The page's padding and the rail height follow its state.
 
 ## Figures
 
@@ -348,6 +381,7 @@ The figures (`gnomad_toolbox/plotting.py`, shown in answers and saved as PNG) ke
 
 ### Do:
 - **Do** use colour only for data, state or selection.
+- **Do** colour a QC column only when one of its rows fails.
 - **Do** keep A, C, G and T colours (`--base-a`, `--base-c`, `--base-g`, `--base-t`) on allele letters only.
 - **Do** put every new size, colour and radius on `:root`. The page is light only; do not add a dark theme.
 - **Do** set figures with `tabular-nums lining-nums` and right-align numeric table columns.
@@ -355,6 +389,9 @@ The figures (`gnomad_toolbox/plotting.py`, shown in answers and saved as PNG) ke
 - **Do** wrap every animation in `prefers-reduced-motion: no-preference`, using `--ease` (cubic-bezier(0.16, 1, 0.3, 1)).
 - **Do** draw icons as inline SVG with `currentColor` and `aria-hidden="true"`.
 - **Do** name the task on a primary button.
+- **Do** size controls for a finger under 560px and on any coarse pointer: 44px targets, 8px apart.
+- **Do** define a term where it is chosen, with a term button, rather than in a glossary elsewhere.
+- **Do** say where code failed and what to change, not only the exception.
 
 ### Don't:
 - **Don't** load external fonts, images or icon packages; the CSP forbids them.
@@ -364,4 +401,4 @@ The figures (`gnomad_toolbox/plotting.py`, shown in answers and saved as PNG) ke
 - **Don't** use gradient text.
 - **Don't** use hard offset shadows. The only shadows are the two soft ones in Elevation & Depth.
 - **Don't** wrap answers in white cards on a grey page, or show an answer as a raw field dump.
-- **Don't** rewrite the summary sentence in the page; change `recipes.summarize()` instead.
+- **Don't** rewrite the summary sentence in the page; change `recipes.summarize()` instead. (The page only sets its × 10⁻⁷ exponents as superscripts.)

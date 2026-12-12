@@ -13,10 +13,11 @@
     --heading: #13396b; --band: #edf2f9;
     --qbar: #7d8fa4;
     --base-a: #11783f; --base-c: #2160c4; --base-g: #16191d; --base-t: #c42f29;
-    --pass: #11783f; --fail: #c42f29; --stale: #8a5300; --bad-soft: #fbeceb;
+    --pass: #11783f; --fail: #c42f29; --stale: #8a5300; --caution: #8a3a8f; --bad-soft: #fbeceb;
     --link: #2160c4; --focus: #2160c4;
     --action: #2160c4; --action-text: #ffffff; --action-hover: #1a4f9f;
     --code-bg: #16191d; --code-text: #e8ecf0; --code-line: #16191d; --code-select: #3a5a8c;
+    --code-fail: #4a2326; --code-fail-mark: #f08a83;
     --t-xs: 12px; --t-s: 14px; --t-m: 16px; --t-l: 18px; --t-xl: 22px; --t-call: 52px;
     --t-code: 13px; --t-call-s: 40px;
     --sans: "Helvetica Neue", Helvetica, Arial, sans-serif;
@@ -69,7 +70,7 @@
     padding: 10px 12px 11px; border-bottom: 3px solid transparent;
   }
   .menubtn:hover, .menubtn[aria-expanded="true"] { color: var(--head-text); }
-  .menubtn.active { color: var(--head-text); font-weight: 600; border-bottom-color: var(--head-text); }
+  .menubtn.active { color: var(--head-text); border-bottom-color: var(--head-text); }
   .menubtn svg, .icon { width: 12px; height: 12px; flex: none; }
   .menubtn[aria-expanded="true"] svg { transform: rotate(180deg); }
   .menulist {
@@ -77,6 +78,7 @@
     width: max-content; min-width: 280px; max-width: min(380px, calc(100vw - 24px));
     background: var(--raised); color: var(--ink); border: 1px solid var(--rule);
     border-radius: 6px; box-shadow: 0 10px 28px rgba(10, 14, 20, 0.22); padding: 6px;
+    overflow-y: auto; overscroll-behavior: contain;
   }
   .menulist.right { left: auto; right: 0; }
   .menulist[hidden] { display: none; }
@@ -99,7 +101,9 @@
     background: transparent; border: 1px solid var(--head-2); border-radius: 4px;
     padding: 6px 12px; cursor: pointer;
   }
-  .gbopen:hover { border-color: var(--head-2); }
+  .gbopen:hover { border-color: var(--head-text); }
+  /* Open (docked or full window): filled, so the header says the panel is showing. */
+  .gbopen[aria-expanded="true"] { background: var(--head-line); border-color: var(--head-text); }
 
   /* Page: History on the left, the question and answer on the right. */
   .layout {
@@ -139,8 +143,10 @@
   .hmeta .hstate { color: var(--ink); }
   /* The separator ends a line, never starts one. */
   .hmeta > span:not(:last-child)::after { content: "\00a0·"; color: var(--ink-2); }
-  .htitle { font: 600 var(--t-s)/1.35 var(--mono); overflow-wrap: anywhere; }
+  .htitle { display: block; font: 600 var(--t-s)/1.35 var(--mono); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .htitle .hlist { display: block; font-weight: 400; font-size: var(--t-xs); color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; }
   .hitem.failed .hstate, .hmeta .hfail { color: var(--fail); }
+  .hitem.pending .htitle { color: var(--ink-2); }
   .histfilter { display: flex; align-items: center; gap: 6px; margin: 0 0 8px; font-size: var(--t-s); color: var(--ink-2); }
   .histfilter[hidden], .undo[hidden] { display: none; }
   .undo {
@@ -172,6 +178,18 @@
   .hint { margin: 8px 0; max-width: 75ch; }
   .row > .hint { margin: 0; }
   .nest { display: flex; flex-direction: column; gap: 6px; }
+  .term {
+    font: inherit; color: inherit; background: none; border: 0; padding: 0; margin: 0; cursor: help;
+    text-decoration: underline dotted var(--field); text-decoration-thickness: 1px; text-underline-offset: 3px;
+  }
+  .term:hover, .term[aria-expanded="true"] { text-decoration-style: solid; text-decoration-color: var(--ink); }
+  .termdef {
+    flex-basis: 100%; max-width: 75ch; margin: 0; padding: 8px 12px; border-radius: 3px;
+    background: var(--tint); color: var(--ink); font-size: var(--t-s);
+  }
+  .termdef[hidden] { display: none; }
+  p + .termdef { margin: -2px 0 12px; }
+  .termdef dfn { font-style: normal; font-weight: 600; }
   .nest .sub { padding-left: 24px; }
   label:has(> input:disabled) { color: var(--ink-2); }
   label { color: var(--ink); }
@@ -181,12 +199,19 @@
   }
   input[type=text] { width: 300px; max-width: 100%; font-family: var(--mono); font-size: var(--t-m); }
   input[type=number] { width: 130px; }
+  select { min-height: 42px; }
   input[type=checkbox] { accent-color: var(--ink); width: 16px; height: 16px; vertical-align: -2px; }
   textarea { width: 100%; min-height: 190px; font: var(--t-s)/1.5 var(--mono); }
+  textarea.code {
+    background: var(--code-bg); color: var(--code-text); border-color: var(--code-line);
+    font: var(--t-code)/1.55 var(--mono); padding: 14px 16px; caret-color: var(--code-text);
+    scrollbar-color: var(--field) transparent;
+  }
+  textarea.code::selection { background: var(--code-select); color: #ffffff; }
   input[aria-invalid="true"], textarea[aria-invalid="true"] { border-color: var(--fail); box-shadow: inset 0 0 0 1px var(--fail); }
   .fielderr { flex-basis: 100%; margin: 6px 0 0; font-size: var(--t-s); color: var(--fail); }
   .row > .fielderr { margin-top: -4px; }
-  .buttons { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 16px; align-items: center; }
+  .buttons { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 16px; align-items: flex-start; }
   .buttons button, .exbuttons button, .waiting button {
     font: inherit; font-size: var(--t-m); border-radius: 4px; padding: 9px 20px; cursor: pointer;
     border: 1px solid var(--action);
@@ -196,8 +221,15 @@
   .secondary { background: var(--raised); color: var(--ink); border-color: var(--field) !important; }
   .secondary:hover:not(:disabled) { background: var(--tint); }
   button:disabled { opacity: 0.5; cursor: default; }
-  .runopts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px; margin-top: 16px; font-size: var(--t-s); color: var(--ink-2); }
-  .buttons .runopts { margin: 0 0 0 auto; }
+  /* Run options: a quiet "Options" disclosure at the end of the button row; its summary
+     names any option that differs from the default. */
+  .runopts { margin-top: 16px; font-size: var(--t-s); color: var(--ink-2); text-align: right; }
+  .buttons .runopts { margin: 5px 0 0 auto; }
+  .runopts > summary { display: inline-flex; align-items: center; padding: 6px 2px; }
+  .runopts > summary:hover { color: var(--ink); }
+  .runopts .optstate { color: var(--ink); white-space: pre; }
+  .optbody { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 8px 20px; margin-top: 6px; }
+  .optbody [hidden] { display: none; }
   .runopts input[type=number] { width: 80px; padding: 4px 8px; }
   #status:empty { display: none; }
 
@@ -237,9 +269,11 @@
   .colchosen { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 12px; }
   .colchosen[hidden] { display: none; }
   .chip {
-    display: inline-flex; align-items: center; gap: 6px; font: var(--t-xs)/1.4 var(--mono); color: var(--ink);
+    display: inline-flex; align-items: center; gap: 6px; font: var(--t-xs)/1.4 var(--sans); color: var(--ink);
     background: var(--tint); border: 1px solid transparent; border-radius: 3px; padding: 3px 6px 3px 8px; cursor: pointer;
+    max-width: 100%; text-align: left;
   }
+  .chip code { font-size: var(--t-xs); color: var(--ink-2); min-width: 0; overflow-wrap: anywhere; }
   .chip:hover { border-color: var(--field); }
   .chip svg { width: 9px; height: 9px; flex: none; color: var(--ink-2); }
   .colfields { border: 0; margin: 0; padding: 0; min-width: 0; }
@@ -287,7 +321,7 @@
 
   /* The answer: the call, its quality bars, then the evidence. */
   #result { padding-top: 24px; }
-  .answer { position: relative; }
+  .answer { position: relative; scroll-margin-top: 12px; }
   /* A figure the code drew: the image is white, as saved, on a hairline frame. */
   .plot { margin: 24px 0 0; }
   .plot img {
@@ -299,15 +333,21 @@
   .plot figcaption { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-top: 6px; font-size: var(--t-s); color: var(--ink-2); }
   .plot .fullsize { font: inherit; color: var(--link); background: none; border: 0; padding: 0; cursor: pointer; text-decoration: underline; text-underline-offset: 0.18em; }
   .plot .fullsize[hidden], .plot .swipe { display: none; }
-  .ahead { font-size: var(--t-l); line-height: 1.3; margin: 0 0 16px; overflow-wrap: anywhere; }
+  .ahead { font-size: var(--t-l); line-height: 1.3; margin: 0 0 16px; overflow-wrap: break-word; }
   .ahead .q { font-family: var(--mono); font-size: var(--t-l); }
   .ahead .qd { font-weight: 400; font-size: var(--t-m); color: var(--ink-2); font-family: var(--sans); }
   .b-A { color: var(--base-a); } .b-C { color: var(--base-c); } .b-G { color: var(--base-g); } .b-T { color: var(--base-t); }
-  .call { display: grid; grid-template-columns: minmax(200px, auto) minmax(0, 62ch); gap: 8px 40px; align-items: start; }
+  main { container-type: inline-size; }
+  .call {
+    display: grid; grid-template-columns: minmax(200px, max-content) minmax(0, 62ch); justify-content: start;
+    gap: 8px 40px; align-items: start;
+  }
+  @container (max-width: 760px) { .call { grid-template-columns: minmax(0, 1fr); } }
   .callvalue { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 12px; }
   .clabel { font-size: var(--t-xl); color: var(--ink-2); }
   .cnum { font-size: var(--t-call); line-height: 1.05; font-weight: 600; letter-spacing: -0.02em; white-space: nowrap; }
   .ctext { margin: 6px 0 4px; font-size: var(--t-l); text-wrap: pretty; }
+  .cnum sup, .ctext sup, .cdetail sup { font-size: 0.55em; line-height: 0; vertical-align: 0.8em; letter-spacing: 0; }
   .cdetail { margin: 0; font-size: var(--t-s); color: var(--ink-2); }
   .ramp { display: flex; align-items: center; gap: 8px; margin-top: 10px; font-size: var(--t-xs); color: var(--ink-2); }
   .ramp .scale { position: relative; width: 200px; height: 6px; background: var(--panel); border: 1px solid var(--rule); }
@@ -316,6 +356,20 @@
   .ramp { margin-bottom: 14px; }
   .ramp .tick { position: absolute; top: 100%; width: 1px; height: 4px; margin-left: -0.5px; background: var(--field); }
   .ramp .tick i { position: absolute; top: 5px; left: 0; transform: translateX(-50%); font-style: normal; white-space: nowrap; }
+  /* The other tables' AFs (exomes and genomes under a joint call): hollow ticks, each
+     named above it. Of two, the left name ends at its tick and the right one starts there. */
+  .ramp.types { margin-top: 30px; }
+  .ramp .dt { position: absolute; top: -5px; width: 6px; height: 14px; margin-left: -3px; box-shadow: inset 0 0 0 1.5px var(--ink-2); }
+  .ramp .dt i { position: absolute; bottom: calc(100% + 2px); left: 50%; transform: translateX(-50%); font-style: normal; white-space: nowrap; }
+  .ramp .dt.lo i { left: auto; right: calc(50% + 2px); transform: none; }
+  .ramp .dt.hi i { left: calc(50% + 2px); transform: none; }
+  /* LOEUF from 0 to 2, darker where genes are more constrained. Past 2, the mark is a
+     hollow box at the end. */
+  .ramp .grad { position: absolute; inset: 0; background: linear-gradient(90deg, var(--qbar), var(--tint)); }
+  .ramp .mark.over { width: 6px; background: transparent; box-shadow: inset 0 0 0 2px var(--ink); }
+  .ramp .end { position: absolute; top: calc(100% + 5px); font-style: normal; white-space: nowrap; }
+  .ramp .end.lo { left: 0; }
+  .ramp .end.hi { right: 0; }
   .quality {
     display: flex; flex-wrap: wrap; gap: 8px 28px; margin: 20px 0 0; padding: 12px 0;
     border-top: 1px solid var(--rule); border-bottom: 1px solid var(--rule); list-style: none;
@@ -328,18 +382,25 @@
   .qbar { flex: none; width: 7px; min-height: 36px; background: var(--qbar); transform-origin: bottom; }
   .qbar.pass { background: var(--pass); }
   .qbar.fail { background: var(--fail); }
-  .qbar.absent { background: transparent; box-shadow: inset 0 0 0 1.5px var(--qbar); }
-  .qbar.notapplied { background: transparent; box-shadow: inset 0 0 0 1.5px var(--qbar); }
-  .qbar.notapplied.risky { box-shadow: inset 0 0 0 1.5px var(--fail); }
+  .qbar.absent, .qbar.notapplied { background: transparent; box-shadow: inset 0 0 0 2px var(--field); }
+  .qbar.notapplied.risky { box-shadow: inset 0 0 0 2px var(--fail); }
+  /* A list's variants in one table: the share that pass QC (green, at the foot) and
+     the share that fail (red, above it). */
+  .qbar.split { display: flex; flex-direction: column; gap: 2px; background: none; }
+  .qbar.split i { display: block; min-height: 3px; }
+  .qbar.split .fails { background: var(--fail); }
+  .qbar.split .passes { background: var(--pass); }
+  .quality .failtext { color: var(--fail); }
   .quality small { display: block; font-size: var(--t-xs); color: var(--ink-2); }
   .quality b { font-weight: 600; font-size: var(--t-m); }
   .quality li.pass b { color: var(--pass); }
   .quality li.fail b, .quality li.risky b { color: var(--fail); }
   .quality small.cov { margin-top: 2px; }
-  .quality small.cov.low { display: flex; align-items: center; gap: 6px; color: var(--stale); font-weight: 600; }
+  .quality small.cov.low { display: flex; align-items: center; gap: 6px; color: var(--caution); font-weight: 600; }
   .quality small.cov.low::before {
-    content: ""; flex: none; width: 8px; height: 8px; box-shadow: inset 0 0 0 1.5px var(--stale);
+    content: ""; flex: none; width: 8px; height: 8px; box-shadow: inset 0 0 0 1.5px var(--caution);
   }
+  .quality .cautiontext { color: var(--caution); }
   .quality a { color: inherit; }
   @media (prefers-reduced-motion: no-preference) {
     .answer.fresh .qbar { animation: read 700ms var(--ease) both; }
@@ -350,7 +411,7 @@
   }
   @keyframes read { from { transform: scaleY(0.2); } to { transform: scaleY(1); } }
   @media (forced-colors: active) {
-    .qbar, .reading i, .ramp .fill, .track i { border: 1px solid CanvasText; }
+    .qbar, .reading i, .ramp .fill, .ramp .grad, .ramp .dt, .track i, .qmark { border: 1px solid CanvasText; }
     .menubtn.active { text-decoration: underline; }
   }
   .stamp {
@@ -360,6 +421,10 @@
   .stamp + .stampnote { margin: -8px 0 16px; font-size: var(--t-s); color: var(--ink-2); }
   .stamp.stale { color: var(--stale); }
   .is-stale .callband { filter: grayscale(1); opacity: 0.7; }
+  /* Out of date: the answer's data in greys, and a small stamp again by each section's
+     heading, so the state is in sight wherever the answer is read. */
+  .is-stale :is(h2, .callband, .quality, .plot, .links, .tablebox, .cols ul) { filter: grayscale(1); }
+  .stamp.mini { margin: 0 0 0 10px; padding: 0 6px; vertical-align: 2px; border-width: 1.5px; }
   .stamp.cancelled, .stamp.codeonly { color: var(--ink-2); }
   h3 { font-size: var(--t-m); margin: 28px 0 8px; color: var(--heading); }
   .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 0 40px; max-width: 1100px; }
@@ -367,7 +432,8 @@
   li { overflow-wrap: break-word; }
   li { margin: 4px 0; }
   .applied li::marker { color: var(--pass); }
-  .notapplied li::marker { color: var(--ink-2); }
+  ul.notapplied { list-style-type: circle; }
+  ul.notapplied li::marker { color: var(--ink-2); }
   .links { margin: 16px 0 0; font-size: var(--t-s); color: var(--ink-2); }
   td a, .links a { text-decoration: none; }
   .links a, .nowrap { white-space: nowrap; }
@@ -381,8 +447,18 @@
   .error strong { color: var(--fail); }
   .error p { margin: 0; }
   .error p + p { margin-top: 6px; }
+  .error p code { font-size: var(--t-code); }
   .error details.more { margin-top: 10px; }
   .error pre { margin: 6px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--t-code); }
+  .errline { margin: 10px 0 2px; }
+  .errline .errat { font-weight: 600; }
+  .errline pre {
+    margin: 4px 0 8px; padding: 6px 10px; background: var(--stock); border: 1px solid var(--rule); border-radius: 3px;
+  }
+  .errline mark {
+    background: none; color: inherit; text-decoration: underline wavy var(--fail);
+    text-decoration-thickness: 1.5px; text-underline-offset: 4px; text-decoration-skip-ink: none;
+  }
   .atscale { max-width: 1100px; margin: 0 0 24px; }
   .atscale p { max-width: 75ch; }
 
@@ -403,11 +479,39 @@
   .record th.src small { display: block; font-size: var(--t-xs); font-weight: 400; color: var(--ink-2); }
   .stackonly { display: none; }
   .stackonly > .tablebox, .stackonly > div { margin-top: 16px; }
-  td { max-width: 560px; overflow-wrap: anywhere; }
+  td { max-width: 560px; overflow-wrap: break-word; }
+  td.num { white-space: nowrap; }
+  /* A variant: one ID (1-55051215-G-GA) with base-coloured alleles, linked to the browser.
+     In a table of variants it is the first column and stays in view while the table
+     scrolls sideways. */
+  td.vid { font: 600 var(--t-code)/1.6 var(--mono); white-space: nowrap; }
+  td.vcol, th.vcol { position: sticky; left: 0; z-index: 1; background: var(--stock); box-shadow: inset -1px 0 0 var(--rule); }
+  thead th.vcol { z-index: 3; background: var(--panel); }
+  .qcpart.fail { color: var(--fail); }
+  .qcpart.absent { color: var(--ink-2); }
+  /* A list's tables in one: a row per variant, each field's columns side by side, one per table. */
+  .grouped thead { position: sticky; top: 0; z-index: 2; }
+  .grouped thead th { position: static; }
+  .grouped thead th.vcol { position: sticky; }
+  .grouped thead tr + tr th { font-size: var(--t-xs); font-weight: 400; color: var(--ink-2); border-bottom: 2px solid var(--ink); }
+  .grouped thead tr:first-child th { border-bottom: 1px solid var(--rule); }
+  .grouped thead tr:first-child th[rowspan] { border-bottom: 2px solid var(--ink); }
+  .grouped .gstart { border-left: 1px solid var(--rule); }
+  td.absent { color: var(--ink-2); font-size: var(--t-xs); white-space: nowrap; }
   td.nowrap { white-space: nowrap; overflow-wrap: normal; }
   tbody th { font-weight: 400; white-space: nowrap; }
+  /* A record's field names may wrap (label, then raw name) so its values keep their width. */
+  .record tbody th { white-space: normal; }
+  .record tbody th code { white-space: nowrap; }
   tbody th code { font-size: var(--t-xs); color: var(--ink-2); margin-left: 8px; }
-  td.pass { color: var(--pass); font-weight: 600; }
+  /* QC in a table is coloured only when some row fails. Then each row's filters cell
+     starts with a pass or fail mark, and failing filters are red. */
+  td.qc { white-space: nowrap; }
+  td.qc.fail { color: var(--fail); }
+  .qmark { display: inline-block; width: 4px; height: 14px; margin-right: 8px; vertical-align: -2px; background: var(--qbar); }
+  .qmark.pass { background: var(--pass); }
+  .qmark.fail { background: var(--fail); }
+  td.alleles { font: 600 var(--t-code)/1.6 var(--mono); white-space: nowrap; }
   .missing { color: var(--ink-2); }
   summary { list-style: none; cursor: pointer; }
   summary::-webkit-details-marker { display: none; }
@@ -419,6 +523,7 @@
   .count { font-size: var(--t-s); color: var(--ink-2); margin: 16px 0 0; }
   .tablehead { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px 16px; margin: 16px 0 0; }
   .tablehead .count { margin: 0; }
+  .tablebuttons { display: flex; flex-wrap: wrap; gap: 6px; }
   .missing-list { margin: 12px 0 0; font-size: var(--t-s); }
   .missing-list summary { cursor: pointer; color: var(--link); }
   .missing-list p { margin: 6px 0 0; font: var(--t-xs)/1.6 var(--mono); overflow-wrap: anywhere; max-height: 160px; overflow: auto; }
@@ -428,8 +533,30 @@
     border-radius: 4px;
   }
   pre.code::selection, pre.code *::selection { background: var(--code-select); color: #ffffff; }
+  pre.code .failline {
+    display: inline-block; min-width: calc(100% + 32px); margin: 0 -16px; padding: 0 16px; background: var(--code-fail);
+  }
+  pre.code mark {
+    background: none; color: inherit; text-decoration: underline wavy var(--code-fail-mark);
+    text-decoration-thickness: 1.5px; text-underline-offset: 4px; text-decoration-skip-ink: none;
+  }
   .codehead { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap; }
   .codebuttons { display: flex; gap: 6px; }
+  /* Run it yourself: under the code heading, how to run the code outside this page
+     (set up once, run it, each function's docs). */
+  details.more.runself { margin: 0 0 8px; }
+  .setup { margin: 6px 0 16px; padding-left: 22px; font-size: var(--t-s); }
+  .setup > li { margin: 0 0 12px; padding-left: 2px; }
+  .setup > li::marker { color: var(--ink-2); }
+  .setup p { margin: 0 0 6px; max-width: 75ch; }
+  .setup p code { font-size: var(--t-code); overflow-wrap: anywhere; }
+  .setup pre.code { margin: 6px 0 8px; width: fit-content; max-width: 100%; }
+  .fndoc { margin: 4px 0 0; }
+  .fndoc > summary { color: var(--link); padding: 2px 0; }
+  .fndoc > summary code { color: inherit; font-size: var(--t-code); }
+  .fndoc pre.code { max-height: 360px; }
+  /* A long signature wraps at the box, continuing under its name. */
+  .fndoc .sig { display: block; white-space: pre-wrap; padding-left: 4ch; text-indent: -4ch; }
   .source { color: var(--ink-2); font-size: var(--t-s); }
   .source code { font-size: var(--t-xs); overflow-wrap: anywhere; }
   .steps code { font-size: var(--t-code); overflow-wrap: anywhere; }
@@ -443,6 +570,10 @@
   .waiting p { margin: 6px 0 0; color: var(--ink-2); max-width: 70ch; }
   .waiting button { margin-top: 14px; font-size: var(--t-s); padding: 6px 16px; }
   .waiting .wstep { color: var(--ink); font-size: var(--t-m); min-height: 1.5em; }
+  .waiting .wchanged { color: var(--stale); font-weight: 600; }
+  /* While a question runs, the answer shown before it stays under the notice, dimmed. */
+  .prevnote { margin: 24px 0 8px; font-size: var(--t-s); color: var(--ink-2); }
+  .answer.is-previous { opacity: 0.5; filter: grayscale(1); }
   /* The running Spark job: partitions done, in blue-grey like the reading bars. */
   .wjob { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin-top: 10px; font-size: var(--t-s); color: var(--ink-2); font-variant-numeric: tabular-nums; }
   .wjob[hidden] { display: none; }
@@ -461,10 +592,27 @@
   }
 
   /* Examples. */
-  .nbtitle { font-size: var(--t-l); margin: 32px 0 2px; }
-  .nbtitle:first-of-type { margin-top: 16px; }
+  /* Find an example: a filter over every example, and the notebooks with their counts. */
+  .exfind { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px 16px; margin: 16px 0 0; }
+  .exfind input[type=search] {
+    font: inherit; font-size: var(--t-m); color: var(--ink); background: var(--raised); width: 320px; max-width: 100%;
+    border: 1px solid var(--field); border-radius: 4px; padding: 8px 10px;
+  }
+  .excount { margin: 0 0 10px; font-size: var(--t-s); color: var(--ink-2); font-variant-numeric: tabular-nums; }
+  .exindex { display: block; margin: 0; padding: 0; overflow: visible; }
+  .exindex ol { display: flex; flex-wrap: wrap; gap: 6px 24px; list-style: none; padding: 0; margin: 14px 0 0; font-size: var(--t-s); }
+  .exindex .linkish { text-decoration: none; }
+  .exindex .linkish:hover:not(:disabled) { text-decoration: underline; }
+  .exindex .linkish:disabled { opacity: 1; color: var(--ink-2); }
+  .exindex .n { margin-left: 6px; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+  .exempty { margin: 24px 0 0; }
+  #examples-list { display: flex; flex-direction: column; gap: 32px; margin-top: 28px; }
+  #examples-list > [hidden] { display: none; }
+  .nbtitle { font-size: var(--t-l); margin: 0 0 2px; scroll-margin-top: 16px; }
   .examples { list-style: none; padding: 0; margin: 0; }
   .example { border-top: 1px solid var(--rule); padding: 8px 0; margin: 0; }
+  /* The example run last, found again on coming back to the list. */
+  .example.lastrun { background: var(--tint); padding: 8px 10px; margin: 0 -10px; }
   .exhead { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
   .exbuttons { display: flex; gap: 6px; flex: none; }
   .exbuttons button { font-size: var(--t-s); padding: 4px 12px; }
@@ -472,10 +620,16 @@
   .starter { margin: 24px 0 0; color: var(--ink-2); font-size: var(--t-s); }
   .starter p { margin: 0 0 10px; max-width: 75ch; }
   .tries { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  /* The question's section takes focus after a menu pick, so the next Tab reaches its
+     first field; the section itself shows no ring. */
+  #question:focus { outline: none; }
+  .alsolinks .linkish { text-decoration: none; white-space: nowrap; }
+  .alsolinks .linkish:hover { text-decoration: underline; }
+  .backline { margin: -8px 0 16px; font-size: var(--t-s); }
   .linkish { font: inherit; color: var(--link); background: none; border: 0; padding: 0; cursor: pointer; text-decoration: underline; text-underline-offset: 0.18em; }
   .nbabout { margin: 4px 0 0; max-width: 75ch; }
   .nbabout + .hint { margin-top: 2px; }
-  details.excode { margin-top: 4px; }
+  details.excode { margin-top: 8px; }
   .excode pre.code { margin-top: 8px; }
   .exchanges { margin: 0 0 8px; }
   .exbuttons .exrun { background: var(--raised); color: var(--action); font-weight: 600; }
@@ -494,9 +648,17 @@
   #gb.full { top: 0; height: auto; }
   #gb.full .gbgrip { display: none; }
   .gbgrip { height: 8px; margin-top: -5px; cursor: ns-resize; touch-action: none; }
-  .gbbar { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; padding: 4px 16px 8px; }
+  .gbbar { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 16px; padding: 8px 16px; }
+  .gbname { flex: 1 1 260px; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+  .gbline { display: flex; align-items: baseline; gap: 12px; min-width: 0; }
   .gbbar strong { flex: none; }
+  .gbactions { flex: none; display: flex; gap: 8px; margin-left: auto; }
   .gbnote { font-size: var(--t-xs); color: var(--ink-2); }
+  .gbnote .short { display: none; }
+  #gb:focus { outline: none; }
+  /* While the panel covers the page (full window, or docked on a phone), the page under
+     it stays still. */
+  body.gb-cover { overflow: hidden; }
   .gbtitle {
     flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
     color: var(--ink-2); font: var(--t-code) var(--mono); cursor: default;
@@ -505,8 +667,31 @@
   #gb.dragging iframe { pointer-events: none; }
   body.gb-docked { padding-bottom: var(--gb-height); }
   body.gb-docked #history { height: calc(100vh - var(--gb-height)); }
-  body.gb-min #history { height: calc(100vh - 56px); }
-  body.gb-min { padding-bottom: 56px; }
+  body.gb-min #history { height: calc(100vh - var(--gb-bar, 56px)); }
+  body.gb-min { padding-bottom: var(--gb-bar, 56px); }
+  /* From 1280px the docked browser sits beside the page, full height, resized from its
+     left edge; below 1920px History moves under the answer to leave the answer room. */
+  @media (min-width: 1280px) {
+    :root { --gb-width: min(44vw, 820px); }
+    #gb:not(.min):not(.full) {
+      top: 0; left: auto; width: var(--gb-width); height: auto;
+      border-top: 0; border-left: 3px solid var(--ink); box-shadow: -8px 0 24px rgba(10, 14, 20, 0.2);
+    }
+    #gb:not(.min):not(.full) .gbgrip {
+      position: absolute; top: 0; bottom: 0; left: -6px; z-index: 1; width: 9px; height: auto; margin: 0; cursor: ew-resize;
+    }
+    body.gb-docked { padding-bottom: 0; padding-right: var(--gb-width); }
+    body.gb-docked #history { height: 100vh; }
+  }
+  @media (min-width: 1280px) and (max-width: 1919px) {
+    body.gb-docked .layout { grid-template-columns: minmax(0, 1fr); }
+    body.gb-docked main, body.gb-docked #history { grid-column: 1; grid-row: auto; }
+    body.gb-docked #history {
+      position: static; height: auto; margin: 0 -32px; padding: 20px 32px 48px;
+      border-right: 0; border-top: 2px solid var(--ink);
+    }
+    body.gb-docked .histjump { display: block; float: right; margin: 2px 0 0 12px; font-size: var(--t-s); }
+  }
 
   @media (max-width: 1100px) {
     .call { grid-template-columns: 1fr; }
@@ -533,23 +718,21 @@
     .callband { padding: 16px 16px 2px; }
     .brand { padding-right: 150px; }
     .brand p { display: none; }
+    .beta .wrap { display: block; }
+    .betastamp { display: inline-block; margin-right: 8px; }
+    .beta p { display: inline; }
     .wideonly { display: none; }
     .stackonly { display: block; }
     .plotbox { overflow-x: auto; }
     .plot img { width: 720px; max-width: none; max-height: none; }
     .plot .swipe { display: inline; }
     .plot .fullsize { display: none; }
-    .hopen { min-height: 44px; }
-    .hdel { width: 44px; }
-    .small, .histbuttons button, .codebuttons button, .gbbar button, .gbbar a, .exbuttons button { min-height: 40px; padding: 8px 12px; }
-    .histclear { min-height: 40px; padding: 8px 0; }
-    .rm { width: 40px; height: 40px; }
-    .row > label:not(.field), .nest label, .checks label, .histfilter { min-height: 40px; display: inline-flex; align-items: center; gap: 8px; }
-    .menulist button { padding: 10px; }
-    .navrow { display: block; margin-top: 6px; }
+    .navrow { display: block; margin-top: 18px; }
+    .gbopen { top: 10px; }
     nav { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin: 0 -20px; padding: 0 12px; }
     nav::-webkit-scrollbar { display: none; }
-    .buttons .runopts { margin: 0; flex-basis: 100%; }
+    .buttons .runopts { margin: 0; flex-basis: 100%; text-align: left; }
+    .optbody { justify-content: flex-start; }
     .menubtn { padding: 8px 9px 9px; font-size: var(--t-s); white-space: nowrap; }
     .menu { position: static; }
     .menulist, .menulist.right { left: 20px; right: 20px; width: auto; min-width: 0; max-width: none; }
@@ -562,6 +745,53 @@
     .glabel { padding-top: 0; }
     .gitem input[type=text] { width: auto; flex: 1 1 200px; }
     .waiting { align-items: flex-start; }
+    .gbtitle, .gbnote .long { display: none; }
+    .gbnote .short { display: inline; }
+  }
+  /* On a small screen (a phone either way up, or a short window) the browser takes the
+     whole window under one row: its name and note, then New tab and Close. */
+  @media (max-width: 560px), (max-height: 500px) and (max-width: 1279px) {
+    #gb:not(.min) { top: 0; height: auto; border-top: 0; box-shadow: none; }
+    #gb .gbgrip, #gb-full, #gb:not(.min) #gb-min, #gb.min #gb-tab { display: none; }
+    body.gb-docked { padding-bottom: 0; }
+    .gbbar { flex-wrap: nowrap; gap: 8px; padding: 8px 12px 8px 16px; }
+    #gb:not(.min) .gbbar { border-bottom: 2px solid var(--ink); }
+    .gbname { flex-basis: 0; }
+    #gb iframe { border-top: 0; }
+  }
+  /* Touch, on a phone or wherever the pointer is a finger: controls are at least 44px
+     tall (and wide), 8px apart. Small links keep their look and get a larger hit area. */
+  @media (max-width: 560px), (pointer: coarse) {
+    .hopen { min-height: 44px; }
+    .hdel { width: 44px; }
+    .menubtn, .gbopen, .menulist button { min-height: 44px; }
+    .menulist button { padding: 10px; }
+    .small, .histbuttons button, .codebuttons button, .gbbar button, .gbbar a, .exbuttons button { min-height: 44px; padding: 10px 14px; }
+    .gbbar a { display: inline-flex; align-items: center; }
+    .histbuttons, .codebuttons, .exbuttons, .tablebuttons, .colchosen { gap: 8px; }
+    .histclear { min-height: 44px; padding: 10px 0 10px 12px; }
+    .rm { width: 44px; height: 44px; }
+    .row > label:not(.field), .nest label, .checks label, .histfilter, .optbody label {
+      min-height: 44px; display: inline-flex; align-items: center; gap: 8px;
+    }
+    .checks { row-gap: 8px; }
+    .nest { gap: 8px; }
+    input[type=text], input[type=number], input[type=search], select { min-height: 44px; }
+    details.more > summary, .missing-list summary, .colcat > summary { padding-top: 12px; padding-bottom: 12px; }
+    details.more, .missing-list { margin-top: 4px; }
+    .optbody { margin-top: 8px; }
+    details.more.excode { margin-top: 8px; }
+    .runopts > summary, .colpick > summary { min-height: 44px; }
+    .colrows label { min-height: 44px; align-content: center; padding-top: 8px; padding-bottom: 8px; }
+    .chip { min-height: 44px; padding: 0 10px 0 12px; }
+    .histjump, .backline .linkish, .alsolinks .linkish, .exindex .linkish, td > a.gblink, .term { position: relative; }
+    .exindex ol { row-gap: 20px; }
+    .exfind input[type=search] { width: 100%; }
+    .fndoc > summary { padding: 12px 0; }
+    .histjump::after, .backline .linkish::after, .alsolinks .linkish::after, .exindex .linkish::after, .term::after {
+      content: ""; position: absolute; inset: -12px -4px;
+    }
+    td > a.gblink::after { content: ""; position: absolute; inset: -6px -8px; }
   }
 </style>
 </head>
@@ -570,8 +800,8 @@
 <div class="beta" role="note" aria-label="Beta">
   <div class="wrap">
     <span class="betastamp">Beta</span>
-    <p>An unofficial prototype, here for testing. Answers can be wrong or change without
-      notice, so check anything you rely on.</p>
+    <p>An unofficial prototype for testing. Answers can be wrong or change, so check
+      anything you rely on.</p>
   </div>
 </div>
 <header>
@@ -587,7 +817,7 @@
           <button type="button" class="menubtn" aria-expanded="false">Variant <svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 4.5 6 8l3.5-3.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
           <div class="menulist" hidden>
             <button type="button" data-tab="variant"><strong>Frequencies and annotations</strong>
-              <span>AF, filters, grpmax, FAF, ancestry groups, transcripts</span><svg viewBox="0 0 14 14" aria-hidden="true"><path d="M2.5 7.5l3 3 6-7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+              <span>Allele frequency, QC filters, the highest group AF (grpmax) and filtering AF (FAF), ancestry groups, transcripts</span><svg viewBox="0 0 14 14" aria-hidden="true"><path d="M2.5 7.5l3 3 6-7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
             <button type="button" data-tab="age"><strong>Carrier ages</strong>
               <span>Age distribution of a variant's carriers</span><svg viewBox="0 0 14 14" aria-hidden="true"><path d="M2.5 7.5l3 3 6-7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
             <button type="button" data-tab="pext"><strong>pext</strong>
@@ -598,14 +828,14 @@
           <button type="button" class="menubtn" aria-expanded="false">Gene or region <svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 4.5 6 8l3.5-3.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
           <div class="menulist" hidden>
             <button type="button" data-tab="gene"><strong>Variants in a gene</strong>
-              <span>Filter by consequence, LOFTEE, QC, and allele frequency</span><svg viewBox="0 0 14 14" aria-hidden="true"><path d="M2.5 7.5l3 3 6-7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+              <span>Filter by consequence, LOFTEE pLoF confidence, QC, and allele frequency</span><svg viewBox="0 0 14 14" aria-hidden="true"><path d="M2.5 7.5l3 3 6-7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
             <button type="button" data-tab="region"><strong>Variants in a region</strong>
               <span>Filter by consequence, QC, and allele frequency</span><svg viewBox="0 0 14 14" aria-hidden="true"><path d="M2.5 7.5l3 3 6-7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
             <button type="button" data-tab="freq_bins"><strong>Counts by frequency bin</strong>
-              <span>AC0, singletons, doubletons, and AF bins in a gene or region</span><svg viewBox="0 0 14 14" aria-hidden="true"><path d="M2.5 7.5l3 3 6-7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+              <span>Variants with no high-quality carrier (AC0), singletons, doubletons, and AF bins in a gene or region</span><svg viewBox="0 0 14 14" aria-hidden="true"><path d="M2.5 7.5l3 3 6-7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
             <p class="menusep">Constraint</p>
             <button type="button" data-tab="constraint"><strong>Gene constraint</strong>
-              <span>LOEUF, pLI, missense Z, observed/expected</span><svg viewBox="0 0 14 14" aria-hidden="true"><path d="M2.5 7.5l3 3 6-7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+              <span>How depleted the gene is of pLoF and missense variants: LOEUF, pLI, missense Z</span><svg viewBox="0 0 14 14" aria-hidden="true"><path d="M2.5 7.5l3 3 6-7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
             <button type="button" data-tab="constraint_plofs"><strong>pLoFs counted in constraint</strong>
               <span>The observed pLoF variants behind LOEUF</span><svg viewBox="0 0 14 14" aria-hidden="true"><path d="M2.5 7.5l3 3 6-7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
             <p class="menusep">Expression and coverage</p>
@@ -626,7 +856,7 @@
               <span>Each gene's variants with the same filters, or counts per gene</span><svg viewBox="0 0 14 14" aria-hidden="true"><path d="M2.5 7.5l3 3 6-7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
             <button type="button" data-tab="region_list"><strong>Variants in regions</strong>
               <span>Paste regions or upload a BED file</span><svg viewBox="0 0 14 14" aria-hidden="true"><path d="M2.5 7.5l3 3 6-7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
-            <button type="button" data-tab="constraint_list"><strong>Gene constraint</strong>
+            <button type="button" data-tab="constraint_list"><strong>Constraint of genes</strong>
               <span>The same metrics for each gene; paste or upload a gene list</span><svg viewBox="0 0 14 14" aria-hidden="true"><path d="M2.5 7.5l3 3 6-7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
           </div>
         </div>
@@ -641,7 +871,7 @@
         </div>
       </nav>
       <button type="button" id="gb-open" class="gbopen" aria-expanded="false"
-        title="Show the gnomAD browser in a panel at the bottom of this page; while it is open, it shows the page for each answer">gnomAD browser</button>
+        title="Show the gnomAD browser in a panel on this page; while it is open, it shows the page for each answer">gnomAD browser</button>
     </div>
   </div>
 </header>
@@ -653,7 +883,7 @@
     <form id="form-variant" data-kind="variant">
       <div class="row">
         <label class="field"><span>Variant (GRCh38, chrom-pos-ref-alt)</span>
-          <input type="text" name="variant" value="1-55051215-G-GA" required></label>
+          <input type="text" autocomplete="off" spellcheck="false" name="variant" value="1-55051215-G-GA" required></label>
         <fieldset class="field"><legend>Tables</legend>
           <div class="checks">
             <label><input type="checkbox" name="data_types" value="exomes" data-list checked> exomes v4.1.1</label>
@@ -664,7 +894,7 @@
       <div class="row" role="group" aria-label="Also show">
         <span class="hint" aria-hidden="true">Also show:</span>
         <label><input type="checkbox" name="ancestry"> frequencies by genetic ancestry group</label>
-        <label><input type="checkbox" name="transcripts"> per-transcript VEP and LOFTEE</label>
+        <label><input type="checkbox" name="transcripts"> <span>per-transcript <button type="button" class="term" data-term="vep">VEP</button> and <button type="button" class="term" data-term="loftee">LOFTEE</button></span></label>
         <label><input type="checkbox" name="plot"> figure of the AF by genetic ancestry group</label>
       </div>
       <div class="buttons">
@@ -676,16 +906,16 @@
     <form id="form-gene" data-kind="gene" hidden>
       <div class="row">
         <label class="field"><span>Gene symbol</span>
-          <input type="text" name="gene" value="PCSK9" required></label>
+          <input type="text" autocomplete="off" spellcheck="false" name="gene" value="PCSK9" required></label>
         <label class="field"><span>Table</span>
           <select name="data_type"><option value="exomes">exomes v4.1.1</option>
             <option value="genomes">genomes v4.1.1</option></select></label>
-        <label class="field"><span>Max allele frequency (adj)</span>
-          <input type="number" name="max_af" step="any" min="0" max="1" placeholder="e.g. 0.001" value="0.001"></label>
+        <label class="field"><span>Max allele frequency (<button type="button" class="term" data-term="adj">adj</button>)</span>
+          <input type="number" autocomplete="off" name="max_af" step="any" min="0" max="1" placeholder="e.g. 0.001" value="0.001"></label>
       </div>
       <div class="row" role="group" aria-label="Consequences">
         <span class="hint" aria-hidden="true">Consequences:</span>
-        <label><input type="checkbox" name="plof" checked> pLoF</label>
+        <label><input type="checkbox" name="plof" checked> <span><button type="button" class="term" data-term="plof">pLoF</button></span></label>
         <label><input type="checkbox" name="missense"> missense / inframe</label>
         <label><input type="checkbox" name="synonymous"> synonymous</label>
         <label><input type="checkbox" name="other"> other</label>
@@ -693,10 +923,10 @@
       </div>
       <div class="row">
         <div class="nest">
-          <label><input type="checkbox" name="lof_hc" checked> LOFTEE high-confidence pLoF in this gene</label>
-          <label class="sub"><input type="checkbox" name="mane_select_only"> only high-confidence in the MANE Select transcript</label>
+          <label><input type="checkbox" name="lof_hc" checked> <span><button type="button" class="term" data-term="loftee">LOFTEE</button> high-confidence pLoF in this gene</span></label>
+          <label class="sub"><input type="checkbox" name="mane_select_only"> <span>only high-confidence in the <button type="button" class="term" data-term="mane">MANE Select</button> transcript</span></label>
         </div>
-        <label><input type="checkbox" name="include_failing"> include variants that fail QC</label>
+        <label><input type="checkbox" name="include_failing"> <span>include variants that fail <button type="button" class="term" data-term="qc">QC</button></span></label>
       </div>
       <div class="row" role="group" aria-label="Also show">
         <span class="hint" aria-hidden="true">Also show:</span>
@@ -715,23 +945,23 @@
     <form id="form-region" data-kind="region" hidden>
       <div class="row">
         <label class="field"><span>Region (GRCh38 chrom-start-end, both ends included, up to 1 Mb)</span>
-          <input type="text" name="region" value="1-55039447-55064852" required></label>
+          <input type="text" autocomplete="off" spellcheck="false" name="region" value="1-55039447-55064852" required></label>
         <label class="field"><span>Table</span>
           <select name="data_type"><option value="exomes">exomes v4.1.1</option>
             <option value="genomes">genomes v4.1.1</option></select></label>
-        <label class="field"><span>Max allele frequency (adj)</span>
-          <input type="number" name="max_af" step="any" min="0" max="1" placeholder="e.g. 0.001"></label>
+        <label class="field"><span>Max allele frequency (<button type="button" class="term" data-term="adj">adj</button>)</span>
+          <input type="number" autocomplete="off" name="max_af" step="any" min="0" max="1" placeholder="e.g. 0.001"></label>
       </div>
       <div class="row" role="group" aria-label="Consequences">
         <span class="hint" aria-hidden="true">Consequences:</span>
-        <label><input type="checkbox" name="plof" checked> pLoF</label>
+        <label><input type="checkbox" name="plof" checked> <span><button type="button" class="term" data-term="plof">pLoF</button></span></label>
         <label><input type="checkbox" name="missense"> missense / inframe</label>
         <label><input type="checkbox" name="synonymous"> synonymous</label>
         <label><input type="checkbox" name="other"> other</label>
         <span class="hint consall" aria-live="polite"></span>
       </div>
       <div class="row">
-        <label><input type="checkbox" name="include_failing"> include variants that fail QC</label>
+        <label><input type="checkbox" name="include_failing"> <span>include variants that fail <button type="button" class="term" data-term="qc">QC</button></span></label>
       </div>
       <div class="row" role="group" aria-label="Also show">
         <span class="hint" aria-hidden="true">Also show:</span>
@@ -750,11 +980,11 @@
     <form id="form-variant_list" data-kind="variant_list" hidden>
       <div class="listin">
         <label class="field"><span>Variants (GRCh38 chrom-pos-ref-alt), one per line; up to 1,000</span>
-          <textarea name="variants" data-items="variant" data-max="1000" rows="6" spellcheck="false" required>1-55051215-G-GA
+          <textarea autocomplete="off" name="variants" data-items="variant" data-max="1000" rows="6" spellcheck="false" required>1-55051215-G-GA
 1-55039870-G-A
 X-31241164-C-T</textarea></label>
         <div class="listbar">
-          <label class="small upload"><svg viewBox="0 0 14 14" aria-hidden="true"><path d="M7 10V2.5M3.8 5.7 7 2.5l3.2 3.2M2.5 11.5h9" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>Upload a file<input type="file" class="sr-only" accept=".txt,.tsv,.csv,.vcf,.list,text/plain,text/csv,text/tab-separated-values" data-upload></label>
+          <label class="small upload"><svg viewBox="0 0 14 14" aria-hidden="true"><path d="M7 10V2.5M3.8 5.7 7 2.5l3.2 3.2M2.5 11.5h9" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>Upload a file<input type="file" id="upload-variant_list" class="sr-only" accept=".txt,.tsv,.csv,.vcf,.list,text/plain,text/csv,text/tab-separated-values" data-upload></label>
           <span class="listcount" aria-live="polite"></span>
         </div>
         <p class="hint">A text, CSV, or TSV file with one variant per line in its first column, or a VCF (each ALT allele is one variant). Lines starting with # and a header line are skipped.</p>
@@ -770,7 +1000,7 @@ X-31241164-C-T</textarea></label>
       <div class="row" role="group" aria-label="Also show">
         <span class="hint" aria-hidden="true">Also show:</span>
         <label><input type="checkbox" name="ancestry"> frequencies by genetic ancestry group</label>
-        <label><input type="checkbox" name="transcripts"> per-transcript VEP and LOFTEE</label>
+        <label><input type="checkbox" name="transcripts"> <span>per-transcript <button type="button" class="term" data-term="vep">VEP</button> and <button type="button" class="term" data-term="loftee">LOFTEE</button></span></label>
         <label><input type="checkbox" name="plot"> figure of each variant's AF (up to 40 variants)</label>
       </div>
       <p class="hint">One row per variant found, in each table; the answer names the
@@ -785,11 +1015,11 @@ X-31241164-C-T</textarea></label>
     <form id="form-gene_list" data-kind="gene_list" hidden>
       <div class="listin">
         <label class="field"><span>Gene symbols, one per line or separated by commas or spaces; up to 100</span>
-          <textarea name="genes" data-items="gene" data-max="100" rows="6" spellcheck="false" required>PCSK9
+          <textarea autocomplete="off" name="genes" data-items="gene" data-max="100" rows="6" spellcheck="false" required>PCSK9
 LDLR
 APOB</textarea></label>
         <div class="listbar">
-          <label class="small upload"><svg viewBox="0 0 14 14" aria-hidden="true"><path d="M7 10V2.5M3.8 5.7 7 2.5l3.2 3.2M2.5 11.5h9" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>Upload a file<input type="file" class="sr-only" accept=".txt,.tsv,.csv,.list,text/plain,text/csv,text/tab-separated-values" data-upload></label>
+          <label class="small upload"><svg viewBox="0 0 14 14" aria-hidden="true"><path d="M7 10V2.5M3.8 5.7 7 2.5l3.2 3.2M2.5 11.5h9" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>Upload a file<input type="file" id="upload-gene_list" class="sr-only" accept=".txt,.tsv,.csv,.list,text/plain,text/csv,text/tab-separated-values" data-upload></label>
           <span class="listcount" aria-live="polite"></span>
         </div>
         <p class="hint">A text, CSV, or TSV file with one gene symbol per line in its first column. Lines starting with # and a header line (e.g. gene_symbol) are skipped.</p>
@@ -798,12 +1028,12 @@ APOB</textarea></label>
         <label class="field"><span>Table</span>
           <select name="data_type"><option value="exomes">exomes v4.1.1</option>
             <option value="genomes">genomes v4.1.1</option></select></label>
-        <label class="field"><span>Max allele frequency (adj)</span>
-          <input type="number" name="max_af" step="any" min="0" max="1" placeholder="e.g. 0.001" value="0.001"></label>
+        <label class="field"><span>Max allele frequency (<button type="button" class="term" data-term="adj">adj</button>)</span>
+          <input type="number" autocomplete="off" name="max_af" step="any" min="0" max="1" placeholder="e.g. 0.001" value="0.001"></label>
       </div>
       <div class="row" role="group" aria-label="Consequences">
         <span class="hint" aria-hidden="true">Consequences:</span>
-        <label><input type="checkbox" name="plof" checked> pLoF</label>
+        <label><input type="checkbox" name="plof" checked> <span><button type="button" class="term" data-term="plof">pLoF</button></span></label>
         <label><input type="checkbox" name="missense"> missense / inframe</label>
         <label><input type="checkbox" name="synonymous"> synonymous</label>
         <label><input type="checkbox" name="other"> other</label>
@@ -811,10 +1041,10 @@ APOB</textarea></label>
       </div>
       <div class="row">
         <div class="nest">
-          <label><input type="checkbox" name="lof_hc" checked> LOFTEE high-confidence pLoF in a listed gene</label>
-          <label class="sub"><input type="checkbox" name="mane_select_only"> only high-confidence in the gene's MANE Select transcript</label>
+          <label><input type="checkbox" name="lof_hc" checked> <span><button type="button" class="term" data-term="loftee">LOFTEE</button> high-confidence pLoF in a listed gene</span></label>
+          <label class="sub"><input type="checkbox" name="mane_select_only"> <span>only high-confidence in the gene's <button type="button" class="term" data-term="mane">MANE Select</button> transcript</span></label>
         </div>
-        <label><input type="checkbox" name="include_failing"> include variants that fail QC</label>
+        <label><input type="checkbox" name="include_failing"> <span>include variants that fail <button type="button" class="term" data-term="qc">QC</button></span></label>
       </div>
       <div class="row" role="group" aria-label="Also show">
         <span class="hint" aria-hidden="true">Also show:</span>
@@ -836,10 +1066,10 @@ APOB</textarea></label>
     <form id="form-region_list" data-kind="region_list" hidden>
       <div class="listin">
         <label class="field"><span>Regions (GRCh38 chrom-start-end, both ends included), one per line; up to 100, 1 Mb each, 10 Mb in all</span>
-          <textarea name="regions" data-items="region" data-max="100" rows="6" spellcheck="false" required>1-55039447-55064852
+          <textarea autocomplete="off" name="regions" data-items="region" data-max="100" rows="6" spellcheck="false" required>1-55039447-55064852
 19-11089462-11133820</textarea></label>
         <div class="listbar">
-          <label class="small upload"><svg viewBox="0 0 14 14" aria-hidden="true"><path d="M7 10V2.5M3.8 5.7 7 2.5l3.2 3.2M2.5 11.5h9" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>Upload a file<input type="file" class="sr-only" accept=".txt,.tsv,.csv,.bed,.list,text/plain,text/csv,text/tab-separated-values" data-upload></label>
+          <label class="small upload"><svg viewBox="0 0 14 14" aria-hidden="true"><path d="M7 10V2.5M3.8 5.7 7 2.5l3.2 3.2M2.5 11.5h9" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>Upload a file<input type="file" id="upload-region_list" class="sr-only" accept=".txt,.tsv,.csv,.bed,.list,text/plain,text/csv,text/tab-separated-values" data-upload></label>
           <span class="listcount" aria-live="polite"></span>
         </div>
         <p class="hint">A text, CSV, or TSV file with one region per line in its first column, or a BED file (chrom, start, end; BED starts count from 0, so 1 is added). Lines starting with # and track or header lines are skipped.</p>
@@ -848,19 +1078,19 @@ APOB</textarea></label>
         <label class="field"><span>Table</span>
           <select name="data_type"><option value="exomes">exomes v4.1.1</option>
             <option value="genomes">genomes v4.1.1</option></select></label>
-        <label class="field"><span>Max allele frequency (adj)</span>
-          <input type="number" name="max_af" step="any" min="0" max="1" placeholder="e.g. 0.001"></label>
+        <label class="field"><span>Max allele frequency (<button type="button" class="term" data-term="adj">adj</button>)</span>
+          <input type="number" autocomplete="off" name="max_af" step="any" min="0" max="1" placeholder="e.g. 0.001"></label>
       </div>
       <div class="row" role="group" aria-label="Consequences">
         <span class="hint" aria-hidden="true">Consequences:</span>
-        <label><input type="checkbox" name="plof" checked> pLoF</label>
+        <label><input type="checkbox" name="plof" checked> <span><button type="button" class="term" data-term="plof">pLoF</button></span></label>
         <label><input type="checkbox" name="missense"> missense / inframe</label>
         <label><input type="checkbox" name="synonymous"> synonymous</label>
         <label><input type="checkbox" name="other"> other</label>
         <span class="hint consall" aria-live="polite"></span>
       </div>
       <div class="row">
-        <label><input type="checkbox" name="include_failing"> include variants that fail QC</label>
+        <label><input type="checkbox" name="include_failing"> <span>include variants that fail <button type="button" class="term" data-term="qc">QC</button></span></label>
       </div>
       <div class="row" role="group" aria-label="Also show">
         <span class="hint" aria-hidden="true">Also show:</span>
@@ -882,20 +1112,20 @@ APOB</textarea></label>
     <form id="form-freq_bins" data-kind="freq_bins" hidden>
       <div class="row">
         <label class="field"><span>Gene symbol or region (GRCh38 chrom-start-end, up to 1 Mb)</span>
-          <input type="text" name="where" value="PCSK9" required></label>
+          <input type="text" autocomplete="off" spellcheck="false" name="where" value="PCSK9" required></label>
         <label class="field"><span>Table</span>
           <select name="data_type"><option value="exomes">exomes v4.1.1</option>
             <option value="genomes">genomes v4.1.1</option></select></label>
         <label class="field"><span>AF bin edges (comma-separated)</span>
-          <input type="text" name="af_cutoffs" value="0.0001, 0.001, 0.01" data-numbers required></label>
+          <input type="text" autocomplete="off" spellcheck="false" name="af_cutoffs" value="0.0001, 0.001, 0.01" data-numbers required></label>
       </div>
       <div class="row">
         <label><input type="checkbox" name="singletons" checked> singletons in their own bin</label>
         <label><input type="checkbox" name="doubletons" checked> doubletons in their own bin</label>
-        <label><input type="checkbox" name="include_failing"> include variants that fail QC</label>
+        <label><input type="checkbox" name="include_failing"> <span>include variants that fail <button type="button" class="term" data-term="qc">QC</button></span></label>
       </div>
       <p class="hint">Counts every variant in the gene or region (no consequence filter) by
-        its adj AC and AF, with the toolbox's get_variant_count_by_freq_bin.</p>
+        its <button type="button" class="term" data-term="adj">adj</button> AC and AF, with the toolbox's get_variant_count_by_freq_bin.</p>
       <div class="row" role="group" aria-label="Also show">
         <span class="hint" aria-hidden="true">Also show:</span>
         <label><input type="checkbox" name="plot"> figure of the variant count in each bin</label>
@@ -909,7 +1139,7 @@ APOB</textarea></label>
     <form id="form-age" data-kind="age" hidden>
       <div class="row">
         <label class="field"><span>Variant (GRCh38, chrom-pos-ref-alt)</span>
-          <input type="text" name="variant" value="1-55051215-G-GA" required></label>
+          <input type="text" autocomplete="off" spellcheck="false" name="variant" value="1-55051215-G-GA" required></label>
         <fieldset class="field"><legend>Tables</legend>
           <div class="checks">
             <label><input type="checkbox" name="data_types" value="exomes" data-list checked> exomes v4.1.1</label>
@@ -931,7 +1161,7 @@ APOB</textarea></label>
     <form id="form-constraint" data-kind="constraint" hidden>
       <div class="row">
         <label class="field"><span>Gene symbol</span>
-          <input type="text" name="gene" value="PCSK9" required></label>
+          <input type="text" autocomplete="off" spellcheck="false" name="gene" value="PCSK9" required></label>
       </div>
       <p class="hint">LOEUF, pLI, missense Z, and observed/expected counts for the MANE
         Select transcript (else the canonical one), from constraint v4.1.2.</p>
@@ -952,11 +1182,11 @@ APOB</textarea></label>
     <form id="form-constraint_list" data-kind="constraint_list" hidden>
       <div class="listin">
         <label class="field"><span>Gene symbols, one per line or separated by commas or spaces; up to 1,000</span>
-          <textarea name="genes" data-items="gene" data-max="1000" rows="6" spellcheck="false" required>PCSK9
+          <textarea autocomplete="off" name="genes" data-items="gene" data-max="1000" rows="6" spellcheck="false" required>PCSK9
 LDLR
 APOB</textarea></label>
         <div class="listbar">
-          <label class="small upload"><svg viewBox="0 0 14 14" aria-hidden="true"><path d="M7 10V2.5M3.8 5.7 7 2.5l3.2 3.2M2.5 11.5h9" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>Upload a file<input type="file" class="sr-only" accept=".txt,.tsv,.csv,.list,text/plain,text/csv,text/tab-separated-values" data-upload></label>
+          <label class="small upload"><svg viewBox="0 0 14 14" aria-hidden="true"><path d="M7 10V2.5M3.8 5.7 7 2.5l3.2 3.2M2.5 11.5h9" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>Upload a file<input type="file" id="upload-constraint_list" class="sr-only" accept=".txt,.tsv,.csv,.list,text/plain,text/csv,text/tab-separated-values" data-upload></label>
           <span class="listcount" aria-live="polite"></span>
         </div>
         <p class="hint">A text, CSV, or TSV file with one gene symbol per line in its first column. Lines starting with # and a header line (e.g. gene_symbol) are skipped.</p>
@@ -981,7 +1211,7 @@ APOB</textarea></label>
     <form id="form-constraint_plofs" data-kind="constraint_plofs" hidden>
       <div class="row">
         <label class="field"><span>Gene symbol</span>
-          <input type="text" name="gene" value="PCSK9" required></label>
+          <input type="text" autocomplete="off" spellcheck="false" name="gene" value="PCSK9" required></label>
       </div>
       <p class="hint">The pLoF variants that constraint v4.1.2 counts as observed (lof_obs,
         behind LOEUF): PASS exome SNVs with AF at most 0.1%, at least 20% of possible
@@ -995,7 +1225,7 @@ APOB</textarea></label>
     <form id="form-pext" data-kind="pext" hidden>
       <div class="row">
         <label class="field"><span>Variant (GRCh38 SNV, chrom-pos-ref-alt)</span>
-          <input type="text" name="variant" value="1-55039870-G-A" required></label>
+          <input type="text" autocomplete="off" spellcheck="false" name="variant" value="1-55039870-G-A" required></label>
       </div>
       <div class="row">
         <label><input type="checkbox" name="tissues" checked> the score in each GTEx tissue</label>
@@ -1015,7 +1245,7 @@ APOB</textarea></label>
     <form id="form-pext_region" data-kind="pext_region" hidden>
       <div class="row">
         <label class="field"><span>Gene symbol or region (GRCh38 chrom-start-end, up to 1 Mb)</span>
-          <input type="text" name="where" value="PCSK9" required></label>
+          <input type="text" autocomplete="off" spellcheck="false" name="where" value="PCSK9" required></label>
       </div>
       <p class="hint">pext v10 base-level scores (mean over GTEx tissues) at each base of
         the gene's exons, with a summary.</p>
@@ -1032,7 +1262,7 @@ APOB</textarea></label>
     <form id="form-coverage" data-kind="coverage" hidden>
       <div class="row">
         <label class="field"><span>Gene symbol or region (GRCh38 chrom-start-end, up to 1 Mb)</span>
-          <input type="text" name="where" value="PCSK9" required></label>
+          <input type="text" autocomplete="off" spellcheck="false" name="where" value="PCSK9" required></label>
         <label class="field"><span>Table</span>
           <select name="data_type"><option value="exomes">exomes (coverage v4.0)</option>
             <option value="genomes">genomes (coverage v3.0.1)</option></select></label>
@@ -1052,12 +1282,12 @@ APOB</textarea></label>
     <form id="form-allele_number" data-kind="allele_number" hidden>
       <div class="row">
         <label class="field"><span>Gene symbol or region (GRCh38 chrom-start-end, up to 1 Mb)</span>
-          <input type="text" name="where" value="PCSK9" required></label>
+          <input type="text" autocomplete="off" spellcheck="false" name="where" value="PCSK9" required></label>
         <label class="field"><span>Table</span>
           <select name="data_type"><option value="exomes">exomes (all sites AN v4.1)</option>
             <option value="genomes">genomes (all sites AN v4.1)</option></select></label>
       </div>
-      <p class="hint">Alleles called (adj AN, and by XX and XY) at every base, whether or not
+      <p class="hint">Alleles called (<button type="button" class="term" data-term="adj">adj</button> AN, and by XX and XY) at every base, whether or not
         a variant was seen, and AN_percent: the percent of possible alleles, the coverage
         measure of constraint v4.1.1 and v4.1.2.</p>
       <div class="buttons">
@@ -1070,7 +1300,7 @@ APOB</textarea></label>
       <label class="field"><span>Toolbox code; assign the answer to <code>result</code>
         (a Table, an expression, or a value), and a figure from
         <code>gnomad_toolbox.plotting</code> to <code>figure</code> to see it</span>
-        <textarea name="code" spellcheck="false">from gnomad_toolbox.filtering.variant import get_single_variant
+        <textarea class="code" autocomplete="off" name="code" spellcheck="false">from gnomad_toolbox.filtering.variant import get_single_variant
 
 ht = get_single_variant("chr1-55051215-G-GA", data_type="exomes", version="4.1.1")
 result = ht.select(AF=ht.freq[ht.freq_index_dict["adj"]].AF, filters=ht.filters)</textarea></label>
@@ -1096,13 +1326,24 @@ result = ht.select(AF=ht.freq[ht.freq_index_dict["adj"]].AF, filters=ht.filters)
           <code>describe()</code> and <code>print()</code> print is shown below the answer.
           The notebooks are in <code>gnomad_toolbox/notebooks</code>.</p>
       </details>
+      <div class="exfind">
+        <label class="field" for="ex-filter"><span>Find an example</span>
+          <input type="search" id="ex-filter" name="ex-filter" autocomplete="off" spellcheck="false"
+            placeholder="e.g. pext, DRD2, get_single_variant"></label>
+        <p class="excount" id="ex-count" aria-live="polite"></p>
+      </div>
+      <nav class="exindex" aria-label="Notebooks"><ol id="ex-index"></ol></nav>
+      <p class="exempty hint" id="ex-empty" hidden></p>
       <div id="examples-list"></div>
     </div>
 
-    <div class="runopts">
-      <label>Rows shown per table <input type="number" id="limit" value="50" min="1" max="1000"></label>
-      <label><input type="checkbox" id="no_cache"> rerun even if cached</label>
-    </div>
+    <details class="runopts">
+      <summary><svg class="icon" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 4.5 6 8l3.5-3.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Options</span><span class="optstate"></span></summary>
+      <div class="optbody">
+        <label class="rowsopt">Rows shown per table <input type="number" autocomplete="off" id="limit" value="50" min="1" max="1000"></label>
+        <label><input type="checkbox" id="no_cache"> rerun even if cached</label>
+      </div>
+    </details>
     <p id="status" class="sr-only" role="status" aria-live="polite"></p>
   </section>
 
@@ -1125,18 +1366,24 @@ result = ht.select(AF=ht.freq[ht.freq_index_dict["adj"]].AF, filters=ht.filters)
 </aside>
 </div>
 
-<section id="gb" aria-label="gnomAD browser" hidden>
+<section id="gb" aria-label="gnomAD browser" tabindex="-1" hidden>
   <div class="gbgrip" id="gb-grip" title="Drag to resize"></div>
   <div class="gbbar">
-    <strong>gnomAD browser</strong>
-    <span class="gbnote">external site, latest v4 release: its numbers can differ from these tables</span>
-    <span class="gbtitle" id="gb-title"></span>
-    <button type="button" id="gb-min">Minimize</button>
-    <button type="button" id="gb-full">Full window</button>
-    <a id="gb-tab" target="_blank" rel="noopener noreferrer"
-      title="Opens the page shown when it was loaded here">New tab</a>
-    <button type="button" id="gb-close" aria-label="Close the gnomAD browser">Close</button>
+    <div class="gbname">
+      <div class="gbline"><strong>gnomAD browser</strong><span class="gbtitle" id="gb-title"></span></div>
+      <span class="gbnote"><span class="long">external site, latest v4 release: its numbers can differ from these tables</span><span class="short">external site: its numbers can differ</span></span>
+    </div>
+    <div class="gbactions">
+      <button type="button" id="gb-min">Minimize</button>
+      <button type="button" id="gb-full">Full window</button>
+      <a id="gb-tab" target="_blank" rel="noopener noreferrer"
+        title="Opens the page shown when it was loaded here">New tab</a>
+      <button type="button" id="gb-close" aria-label="Close the gnomAD browser">Close</button>
+    </div>
   </div>
+  <!-- allow-same-origin lets the browser keep its own origin (its API calls and storage
+       need it); Chrome warns about it with allow-scripts, but the frame is another site,
+       so it cannot reach this page. -->
   <iframe id="gb-frame" title="gnomAD browser" referrerpolicy="no-referrer"
     sandbox="allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox allow-forms allow-downloads"></iframe>
 </section>
@@ -1176,6 +1423,15 @@ function el(tag, attrs, ...children) {
 
 // Questions, grouped in menus. Each question keeps its own last result.
 const results = {};
+// Questions whose answers are a row or two (the Rows option does nothing for them).
+const NO_ROWS = new Set(["age", "constraint", "freq_bins"]);
+function optsState() {
+  const limit = document.getElementById("limit");
+  const bits = [];
+  if (!limit.closest(".rowsopt").hidden && Number(limit.value) !== 50) bits.push(`${limit.value} rows`);
+  if (document.getElementById("no_cache").checked) bits.push("rerun even if cached");
+  document.querySelector(".runopts .optstate").textContent = bits.length ? `: ${bits.join(", ")}` : "";
+}
 let current = "variant";
 let busy = false;
 // Names from the menus, e.g. "Variants › In a region".
@@ -1197,7 +1453,7 @@ const STARTERS = {
   coverage: [["LDLR", { where: "LDLR" }]],
   allele_number: [["LDLR", { where: "LDLR" }]],
 };
-function starterView(kind) {
+function starterView(kind, from = null, edited = false) {
   if (kind === "examples") return null;
   const form = document.getElementById(`form-${kind}`);
   if (kind === "run") {
@@ -1221,33 +1477,102 @@ function starterView(kind) {
     });
     return b;
   });
+  const holds = from ? `The form holds ${subjectOf(from).value}, from your last question (${KIND_NAMES[from.kind]}).` :
+    "The form holds an example.";
   return el("div", { class: "starter" },
-    el("p", {}, `The form holds an example. ${action} runs it as it is; change any field first to ask your own question.`),
+    el("p", {}, edited ? `${action} asks the question as the form has it now.` :
+      `${holds} ${action} runs it as it is; change any field first to ask your own question.`),
     tries.length ? el("p", { class: "tries" }, el("span", {}, "Or try"), ...tries) : null);
 }
 function showResult(kind) {
-  const shown = results[kind] || starterView(kind);
+  const shown = results[kind] || firstView(kind);
   document.getElementById("result").replaceChildren(...(shown ? [shown] : []));
 }
-function selectTab(kind) {
+// What a question is about (a variant, a gene, or a region), and the field each tool
+// takes it in, so it carries from one tool to another.
+const INPUT_FIELDS = { variant: "variant", age: "variant", pext: "variant", gene: "gene", constraint: "gene",
+  constraint_plofs: "gene", region: "region", freq_bins: "where", pext_region: "where", coverage: "where",
+  allele_number: "where" };
+const FIELD_TAKES = { variant: ["variant"], gene: ["gene"], region: ["region"], where: ["gene", "region"] };
+function subjectOf(e) {
+  const p = (e && e.payload) || {};
+  if (typeof p.variant === "string" && p.variant.trim()) return { type: "variant", value: p.variant.trim() };
+  const v = [p.gene, p.region, p.where].find(x => typeof x === "string" && x.trim());
+  return v ? { type: REGION_RE.test(v.trim()) ? "region" : "gene", value: v.trim() } : null;
+}
+function takes(kind, subject) {
+  const field = INPUT_FIELDS[kind];
+  return Boolean(field && subject && FIELD_TAKES[field].includes(subject.type));
+}
+// A tool with nothing asked in it on this page yet. If the last question about a
+// variant, gene or region it takes is newer than its own last answer, its field takes
+// that (unless you have typed in the form); else its last answer comes back from
+// History; else the starter.
+function firstView(kind) {
+  const form = document.getElementById(`form-${kind}`);
+  if (!form || form.dataset.touched) return starterView(kind, null, Boolean(form));
+  const own = entries.find(e => e.kind === kind && succeeded(e));
+  const last = entries.find(e => takes(kind, subjectOf(e)));
+  if (last && last.kind !== kind && (!own || last.time > own.time) && carry(form, kind, subjectOf(last).value)) {
+    return starterView(kind, last);
+  }
+  if (own) {
+    fillForm(kind, own.payload);
+    const full = asked.get(own.id);
+    return renderEntry(full ? { ...full, failed: own.failed } : own, true);
+  }
+  return starterView(kind);
+}
+// Put a variant, gene or region in a tool's field, if the field still holds its example
+// or a value carried before.
+function carry(form, kind, value) {
+  const input = form.elements[INPUT_FIELDS[kind]];
+  if (!input || (input.value !== input.defaultValue && input.value !== form.dataset.carried)) return false;
+  input.value = value;
+  form.dataset.carried = value;
+  clearInputErrors(form);
+  form.dispatchEvent(new Event("filled"));
+  return true;
+}
+// Show a tool. Each switch is a step in the browser's history, so Back returns to the
+// tool before (push = false when following the URL, at load or on Back).
+function selectTab(kind, push = true) {
   current = kind;
-  if (location.hash.slice(1) !== kind) history.replaceState(null, "", `#${kind}`);
+  if (location.hash.slice(1) !== kind) history[push ? "pushState" : "replaceState"](null, "", `#${kind}`);
   for (const item of document.querySelectorAll("[data-tab]")) {
     item.setAttribute("aria-current", String(item.dataset.tab === kind));
   }
   for (const button of document.querySelectorAll(".menubtn")) {
     const menu = button.closest(".menu");
-    button.classList.toggle("active", menu ? Boolean(menu.querySelector(`[data-tab="${kind}"]`)) : button.dataset.tab === kind);
+    const on = menu ? Boolean(menu.querySelector(`[data-tab="${kind}"]`)) : button.dataset.tab === kind;
+    button.classList.toggle("active", on);
+    if (on) button.setAttribute("aria-current", "true");
+    else button.removeAttribute("aria-current");
   }
   document.getElementById("form-title").textContent = KIND_NAMES[kind];
-  for (const f of document.querySelectorAll("[data-kind]")) f.hidden = f.dataset.kind !== kind;
+  // The forms only: an answer also carries its kind, and must not be hidden with its form.
+  for (const f of document.querySelectorAll("#question [data-kind]")) f.hidden = f.dataset.kind !== kind;
   const runopts = document.querySelector(".runopts");
   const row = document.querySelector(`form[data-kind="${kind}"] .buttons`);
   if (row) row.append(runopts);
   else document.getElementById("status").before(runopts);
+  runopts.querySelector(".rowsopt").hidden = NO_ROWS.has(kind);
+  optsState();
   showResult(kind);
+  // History outlines the entry whose answer is on screen, or none.
+  const shown = results[kind];
+  activeId = (shown && shown.dataset && shown.dataset.id) || null;
+  refreshHistory();
+  if (kind === "examples" && lastExample) requestAnimationFrame(() => lastExample.scrollIntoView({ block: "center" }));
   if (!busy) document.getElementById("status").textContent = "";
 }
+// A menu taller than the room under its button scrolls inside, so its last item is in reach.
+function fitMenu(list) {
+  list.style.maxHeight = `${Math.max(window.innerHeight - list.getBoundingClientRect().top - 12, 200)}px`;
+}
+window.addEventListener("resize", () => {
+  for (const list of document.querySelectorAll(".menulist:not([hidden])")) fitMenu(list);
+});
 function closeMenus(except) {
   for (const menu of document.querySelectorAll(".menu")) {
     if (menu === except) continue;
@@ -1268,6 +1593,7 @@ for (const menu of document.querySelectorAll(".menu")) {
     const phone = getComputedStyle(menu).position === "static";
     list.style.top = phone ? `${button.offsetTop + button.offsetHeight + 2}px` : "";
     if (!phone && list.getBoundingClientRect().right > window.innerWidth - 8) list.classList.add("right");
+    fitMenu(list);
   };
   list.addEventListener("focusout", (event) => {
     if (!menu.contains(event.relatedTarget)) closeMenus();
@@ -1307,8 +1633,15 @@ for (const item of document.querySelectorAll("[data-tab]")) {
   item.addEventListener("click", () => {
     closeMenus();
     selectTab(item.dataset.tab);
+    // Focus moves to the question, not back to the page, so Tab goes on to its fields.
+    document.getElementById("question").focus();
   });
 }
+// The skip link moves focus without changing the URL, which names the tool.
+document.querySelector(".skip").addEventListener("click", (event) => {
+  event.preventDefault();
+  document.getElementById("question").focus();
+});
 document.addEventListener("click", (event) => {
   if (!(event.target.closest && event.target.closest(".menu"))) closeMenus();
 });
@@ -1453,6 +1786,7 @@ function fillForm(kind, p) {
     }
   }
   if (p.limit) document.getElementById("limit").value = p.limit;
+  optsState();
   fillPicker(kind, p);
   clearInputErrors(form);
   form.dispatchEvent(new Event("filled"));
@@ -1649,7 +1983,8 @@ function groupingView(state, refresh) {
     // Group by: one select is always shown; its empty choice lists the variants.
     const rows = state.groupBy.length ? state.groupBy : [""];
     const selects = rows.map((id, i) => {
-      const select = el("select", { "aria-label": i ? `Also group by (column ${i + 1})` : "Group the variants by" },
+      const select = el("select", { id: `groupby-${kind}-${i}`,
+        "aria-label": i ? `Also group by (column ${i + 1})` : "Group the variants by" },
         el("option", { value: "" }, i ? "Choose a column" : "Nothing: one row per variant"),
         listed ? el("option", { value: listed },
           `Listed ${LIST_GROUPS[listed]} (counts per ${LIST_GROUPS[listed]})`) : null,
@@ -1694,11 +2029,11 @@ function groupingView(state, refresh) {
     // Aggregations: a name and the value it summarizes, picked from a list that
     // holds the values the name applies to.
     const aggs = state.aggregates.map((a, i) => {
-      const op = el("select", { "aria-label": `Aggregation ${i + 1}` },
+      const op = el("select", { id: `aggop-${kind}-${i}`, "aria-label": `Aggregation ${i + 1}` },
         Object.entries(AGG_LABELS).map(([name, label]) => el("option", { value: name }, label)));
       op.value = a.op;
       const listId = `agg-${kind}-${i}`;
-      const input = el("input", { type: "text", list: listId, spellcheck: "false", autocomplete: "off",
+      const input = el("input", { type: "text", id: `aggcol-${kind}-${i}`, list: listId, spellcheck: "false", autocomplete: "off",
         placeholder: "a column, e.g. freq[adj].AF", "aria-label": `Column of aggregation ${i + 1}` });
       input.value = a.text ?? a.value;
       input.dataset.row = i;
@@ -1747,8 +2082,26 @@ function groupingView(state, refresh) {
   render();
   return view;
 }
+// A column as the answer's table headers name it: "Filters" for filters, "Frequency,
+// afr" for freq[afr_adj]. Null when the headers use the field's own name (its names).
+const TABLE_WORDS = { exomes: "Exome", genomes: "Genome", joint: "Joint" };
+function columnWords(c) {
+  const m = /^(?:(exomes|genomes|joint)\.)?(freq|faf)\[(\w+)\]$/.exec(c.id);
+  if (m) {
+    const what = m[2] === "freq" ? "frequency" : "FAF";
+    const head = m[1] ? `${TABLE_WORDS[m[1]]} ${what}` : what.replace(/^f/, "F");
+    const group = m[3] === "adj" ? "all individuals" : m[3].replace(/_adj$/, "").replace(/_/g, " ");
+    return `${head}, ${group}`;
+  }
+  const own = c.names.length === 1 ? FIELD_LABELS[c.names[0]] : null;
+  if (own) return own;
+  const tc = /\.transcript_consequences\.(\w+)$/.exec(c.id);
+  return tc && FIELD_LABELS[tc[1]] ? FIELD_LABELS[tc[1]] : null;
+}
 function buildPicker(state) {
   const { catalog } = state;
+  const kind = state.form.dataset.kind;
+  const byId = new Map(catalog.columns.map(c => [c.id, c]));
   const body = state.box.querySelector(".colbody");
   const note = el("p", { class: "hint colnote", "aria-live": "polite" }, state.note);
   const chips = el("div", { class: "colchosen", "aria-label": "Columns shown" });
@@ -1762,7 +2115,7 @@ function buildPicker(state) {
     const cols = catalog.columns.filter(c => c.category === name);
     const count = el("span", { class: "ccount" });
     const rows = cols.map(c => {
-      const input = el("input", { type: "checkbox", value: c.id });
+      const input = el("input", { type: "checkbox", value: c.id, id: `col-${kind}-${c.id}` });
       boxes.set(c.id, input);
       const names = c.names.join(", ");
       const label = el("label", { title: `In the answer: ${names}` }, input,
@@ -1784,7 +2137,10 @@ function buildPicker(state) {
       count.textContent = n ? `${n} of ${cols.length} chosen` : `${cols.length}`;
     }
     chips.replaceChildren(...shown.map(id => {
-      const chip = el("button", { type: "button", class: "chip", title: `Remove ${id}` }, id, crossIcon());
+      const c = byId.get(id);
+      const words = c ? columnWords(c) || c.names.join(", ") : id;
+      const chip = el("button", { type: "button", class: "chip", title: `Remove ${words}` },
+        words, words === id ? null : el("code", {}, id), crossIcon());
       chip.addEventListener("click", () => {
         setChosen(state, shown.filter(i => i !== id));
         refresh();
@@ -1804,7 +2160,8 @@ function buildPicker(state) {
     setChosen(state, input.checked ? [...shown, input.value] : shown);
     refresh();
   });
-  const search = el("input", { type: "search", placeholder: "e.g. cadd, hgvsp, lof, nfe" });
+  const search = el("input", { type: "search", id: `colsearch-${kind}`, autocomplete: "off", spellcheck: "false",
+    placeholder: "e.g. cadd, hgvsp, lof, nfe" });
   const filter = () => {
     const words = search.value.toLowerCase().split(/\s+/).filter(Boolean);
     for (const { cat, rows } of cats) {
@@ -1885,8 +2242,15 @@ function regionProblem(v) {
   const [start, end] = [m[2], m[3]].map(x => Number(x.replace(/,/g, "")));
   return start >= 1 && start <= end ? "" : "The start must be at least 1 and no larger than the end.";
 }
+// An rsID is a name for a site, not a variant ID: the browser finds its variant IDs.
+function rsidProblem(v) {
+  const rsid = v.toLowerCase();
+  return [`${rsid} is an rsID. This field takes a variant ID, chrom-pos-ref-alt on GRCh38 (e.g. ` +
+    "1-55051215-G-GA). ", browserLink(`variant/${rsid}`, `Find the variant IDs of ${rsid} on the gnomAD browser`), "."];
+}
 const FIELD_CHECKS = {
-  variant: v => VARIANT_RE.test(v) ? "" : "Not a variant ID. Write chrom-pos-ref-alt on GRCh38, e.g. 1-55051215-G-GA.",
+  variant: v => VARIANT_RE.test(v) ? "" : /^rs\d+$/i.test(v) ? rsidProblem(v) :
+    "Not a variant ID. Write chrom-pos-ref-alt on GRCh38, e.g. 1-55051215-G-GA.",
   gene: v => GENE_RE.test(v) ? "" : "Not a gene symbol, e.g. PCSK9.",
   region: regionProblem,
   where: v => REGION_RE.test(v) ? regionProblem(v) : GENE_RE.test(v) ? "" :
@@ -1909,10 +2273,18 @@ function fieldFor(form, message) {
     i.value.split(/[\r\n,]+/).map(x => x.trim()).includes(value))) ||
     form.querySelector("textarea[data-items]") || null;
 }
+// The gnomAD browser addresses in a message, as links that open the browser panel.
+function linkUrls(text) {
+  return String(text).split(/(https:\/\/gnomad\.broadinstitute\.org\/[^\s;,)]+)/).map((bit, i) => {
+    if (!(i % 2)) return bit;
+    const url = new URL(bit);
+    return browserLink(url.pathname.slice(1), `${url.host}${url.pathname}`);
+  });
+}
 function showInputError(form, message, input = fieldFor(form, message)) {
   clearInputErrors(form);
   const id = `err-${form.dataset.kind}`;
-  const box = el("p", { class: "fielderr", id }, message);
+  const box = el("p", { class: "fielderr", id }, typeof message === "string" ? linkUrls(message) : message);
   if (input) {
     input.setAttribute("aria-invalid", "true");
     input.setAttribute("aria-describedby", id);
@@ -1936,6 +2308,63 @@ function checkForm(form) {
   }
   return true;
 }
+// The field's terms, defined where they are chosen: a term opens its definition under
+// its row (or paragraph); pressing it again, or Esc, closes it.
+const TERMS = {
+  adj: ["adj", "High-quality genotypes only: genotype quality (GQ) at least 20, depth at least 10 " +
+    "(5 for haploid calls), and allele balance at least 0.2 for heterozygotes. Every gnomAD frequency counts these."],
+  plof: ["pLoF", "Predicted loss of function: stop-gained, frameshift, splice donor and splice acceptor " +
+    "variants, and transcript ablations."],
+  loftee: ["LOFTEE", "A VEP plugin that grades each pLoF call: HC is high confidence; LC marks calls that " +
+    "are likely wrong, such as a stop near the end of the gene."],
+  mane: ["MANE Select", "One transcript per gene that Ensembl and NCBI RefSeq agree on (MANE v0.95 in VEP 105)."],
+  qc: ["QC", "gnomAD's variant quality filters (AC0, AS_VQSR, InbreedingCoeff). A variant that fails none " +
+    "passes: its filters are empty (PASS)."],
+  vep: ["VEP", "Ensembl's Variant Effect Predictor: each variant's consequence for every transcript it " +
+    "overlaps (VEP 105, GENCODE v39, in these tables)."],
+};
+const termDefs = new WeakMap();
+let termCount = 0;
+function termHost(term) {
+  return term.closest(".row") || term.closest("p") || term.parentElement;
+}
+function closeTerms(host) {
+  for (const t of host.querySelectorAll(".term")) t.setAttribute("aria-expanded", "false");
+  const def = termDefs.get(host);
+  if (def) def.hidden = true;
+}
+function toggleTerm(term) {
+  const host = termHost(term);
+  let def = termDefs.get(host);
+  if (!def) {
+    def = el("p", { class: "termdef", id: `termdef-${++termCount}`, hidden: "" });
+    if (host.classList.contains("row")) host.append(def);
+    else host.after(def);
+    termDefs.set(host, def);
+    for (const t of host.querySelectorAll(".term")) t.setAttribute("aria-controls", def.id);
+  }
+  const open = term.getAttribute("aria-expanded") === "true";
+  closeTerms(host);
+  if (open) return;
+  const [name, meaning] = TERMS[term.dataset.term];
+  def.replaceChildren(el("dfn", {}, name), ": ", meaning);
+  def.hidden = false;
+  term.setAttribute("aria-expanded", "true");
+}
+for (const term of document.querySelectorAll(".term")) term.setAttribute("aria-expanded", "false");
+document.addEventListener("click", (event) => {
+  const term = event.target.closest ? event.target.closest("button.term") : null;
+  if (!term) return;
+  // A term inside a checkbox's label explains it; it does not tick the box.
+  event.preventDefault();
+  toggleTerm(term);
+});
+document.addEventListener("keydown", (event) => {
+  const term = event.target.closest ? event.target.closest("button.term") : null;
+  if (event.key !== "Escape" || !term || term.getAttribute("aria-expanded") !== "true") return;
+  event.stopPropagation();
+  closeTerms(termHost(term));
+});
 // With no consequence ticked, every consequence is kept: say so where the boxes are.
 for (const note of document.querySelectorAll(".consall")) {
   const form = note.closest("form");
@@ -2009,19 +2438,58 @@ for (const form of document.querySelectorAll("form")) {
     event.preventDefault();
     form.requestSubmit(form.querySelector("button.primary"));
   });
-  const markStale = () => {
-    const shown = results[form.dataset.kind];
-    if (!shown || !shown.classList.contains("answer") || shown.classList.contains("cancelled") ||
-      shown.classList.contains("is-stale")) return;
-    shown.classList.add("is-stale");
-    const from = shown.querySelector(".saved.from");
-    if (from) from.remove();
-    shown.prepend(stamp("stale", "Out of date"),
-      el("p", { class: "stampnote" }, `The question has changed since this ${from ? `answer from ${from.dataset.when}` : "answer"}. ` +
-        "Run it again to update it."));
-  };
-  form.addEventListener("input", markStale);
-  form.addEventListener("change", markStale);
+  form.addEventListener("input", () => formChanged(form));
+  form.addEventListener("change", () => formChanged(form));
+}
+// The question a form asks now, to compare with the question an answer is for.
+function formKey(kind) {
+  const form = document.getElementById(`form-${kind}`);
+  return form ? questionKey({ kind, payload: payloadFor(form, false) }) : null;
+}
+// The form changed. A question running still answers the question as it was asked,
+// and says so; an answer on screen is stamped out of date.
+function formChanged(form) {
+  const kind = form.dataset.kind;
+  form.dataset.touched = "1";
+  const shown = results[kind];
+  if (shown && shown.classList.contains("waitwrap")) {
+    const note = shown.querySelector(".wchanged");
+    const was = note.hidden;
+    note.hidden = formKey(kind) === shown.dataset.key;
+    if (was && !note.hidden) document.getElementById("status").textContent = note.textContent;
+    return;
+  }
+  if (shown && shown.dataset.key && formKey(kind) === shown.dataset.key) unmarkStale(kind);
+  else markStale(kind);
+}
+function markStale(kind, why = null) {
+  const shown = results[kind];
+  if (!shown || !shown.classList.contains("answer") || shown.classList.contains("cancelled") ||
+    shown.classList.contains("is-stale") || shown.querySelector(":scope > .error")) return;
+  shown.classList.add("is-stale");
+  const from = shown.querySelector(".saved.from");
+  if (from) from.hidden = true;
+  shown.prepend(stamp("stale", "Out of date"),
+    el("p", { class: "stampnote stalenote" }, why || `The question has changed since this ${from ? `answer from ${from.dataset.when}` : "answer"}. ` +
+      "Run it again to update it."));
+  for (const h of shown.querySelectorAll(":scope > h3, :scope .codehead h3")) {
+    h.append(el("span", { class: "stamp stale mini" }, "Out of date"));
+  }
+  if (kind === current && !busy) {
+    document.getElementById("status").textContent = "Out of date: the question has changed since this answer.";
+  }
+}
+// The form asks the answer's question again (a change undone): the answer is current.
+function unmarkStale(kind) {
+  const shown = results[kind];
+  if (!shown || !shown.classList.contains("is-stale")) return;
+  shown.classList.remove("is-stale");
+  for (const n of shown.querySelectorAll(":scope > .stamp.stale, :scope > .stalenote, .stamp.stale.mini")) n.remove();
+  const from = shown.querySelector(".saved.from");
+  if (from) from.hidden = false;
+  if (kind === current && !busy) {
+    document.getElementById("status").textContent = "Up to date: the form asks this answer's question again.";
+  }
 }
 const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 function stamp(kind, text) {
@@ -2064,10 +2532,16 @@ function waitEstimate(kind, payload) {
   }
   return `${guess} Starting Hail, if it is not running yet, adds 10-30 s. The same question again comes from the cache, at once.`;
 }
+// Take an answer out of the waiting notice, as it was.
+function unwait(previous) {
+  previous.classList.remove("is-previous");
+  previous.inert = false;
+}
 async function ask(kind, payload, codeOnly) {
   busy = true;
   const before = results[kind];
-  const buttons = document.querySelectorAll("form button, button.exrun");
+  const previous = before && before.classList.contains("answer") && !before.classList.contains("cancelled") ? before : null;
+  const buttons = document.querySelectorAll("form button, button.exrun, button.also");
   buttons.forEach(b => b.disabled = true);
   const status = document.getElementById("status");
   const started = Date.now();
@@ -2082,13 +2556,15 @@ async function ask(kind, payload, codeOnly) {
     // A large notice in place of the answer, so the wait is expected, with the step
     // Hail is on and how far its Spark job has got.
     const waitTitle = el("strong", {});
-    const step = el("p", { class: "wstep" });
+    const step = el("p", { class: "wstep" }, kind === "run" ? "Sending your code to Hail" : "Sending the question to Hail");
     const fill = el("i");
     const track = el("div", { class: "track", role: "progressbar", "aria-label": "Reading the tables",
       "aria-valuemin": "0", "aria-valuemax": "100", "aria-valuenow": "0" }, fill);
     const jobText = el("span", {});
     const job = el("div", { class: "wjob" }, track, jobText);
     job.hidden = true;
+    const changed = el("p", { class: "wchanged", hidden: "" }, "You changed the form after asking. This run answers " +
+      "the question as you asked it, and its answer will be marked out of date.");
     const cancel = el("button", { type: "button", class: "secondary" }, "Cancel");
     cancel.addEventListener("click", async () => {
       cancel.disabled = true;
@@ -2109,12 +2585,21 @@ async function ask(kind, payload, codeOnly) {
     });
     const wait = el("div", { class: "waiting" },
       el("div", { class: "reading", "aria-hidden": "true" }, el("i"), el("i"), el("i"), el("i"), el("i")),
-      el("div", { class: "wbody" }, waitTitle, step, job,
+      el("div", { class: "wbody" }, waitTitle, step, job, changed,
         el("p", {}, waitEstimate(kind, payload)),
         cancel));
-    results[kind] = wait;
+    const waitwrap = el("div", { class: "waitwrap", "data-key": questionKey({ kind, payload }) }, wait);
+    if (previous) {
+      previous.classList.add("is-previous");
+      previous.inert = true;
+      waitwrap.append(el("p", { class: "prevnote" }, "Until the new answer is ready, the one shown before you asked:"),
+        previous);
+    }
+    results[kind] = waitwrap;
+    pending = { kind, payload, time: started };
+    refreshHistory();
     if (kind === current) {
-      document.getElementById("result").replaceChildren(wait);
+      document.getElementById("result").replaceChildren(waitwrap);
       wait.scrollIntoView({ block: "nearest", behavior: reducedMotion ? "auto" : "smooth" });
     }
     const tick = () => (waitTitle.textContent = `${stopping ? "Stopping" : "Running in Hail"}… ${seconds()} s`);
@@ -2131,7 +2616,7 @@ async function ask(kind, payload, codeOnly) {
         return;
       }
       if (!poller) return;
-      step.textContent = p.stopping && !p.too_long ? "Spark is cancelling the job." : p.step || "";
+      step.textContent = p.stopping && !p.too_long ? "Spark is cancelling the job." : p.step || step.textContent;
       if (!p.job || !p.job.tasks) {
         job.hidden = true;
         shown = 0;
@@ -2154,13 +2639,15 @@ async function ask(kind, payload, codeOnly) {
   try {
     const res = await post(`/api/${kind}`, payload, controller.signal);
     const data = await res.json();
+    pending = null;
     if (data.cancelled) {
-      renderCancelled(kind, payload, seconds(), true);
+      renderCancelled(kind, payload, seconds(), true, previous);
       status.textContent = "Cancelled.";
       return;
     }
     if (res.status === 400 && data.error && !data.code) {
       // Invalid input: the message goes under the field, and the answer shown stays.
+      if (previous) unwait(previous);
       results[kind] = before;
       if (kind === current) showResult(kind);
       showInputError(document.getElementById(`form-${kind}`), data.error);
@@ -2176,15 +2663,31 @@ async function ask(kind, payload, codeOnly) {
     showAboveBrowser(art);
     if (kept && kept !== entry) {
       activeId = kept.id;
+      art.dataset.id = kept.id;
       refreshHistory();
       if (!succeeded(entry)) art.querySelector(".error").after(keptNote(kept));
     }
-    if (!succeeded(entry)) status.textContent = `Failed. ${plainError(res.status, data.error).what}`;
+    // The form changed while this ran: the answer is for the question as it was asked.
+    const moved = formKey(kind) !== questionKey(entry);
+    if (moved) {
+      markStale(kind, "You changed the form while this ran, so this answer is for the question as you asked it. " +
+        "Run it again to answer the new one.");
+    }
+    if (!succeeded(entry) && kind === "run" && data.line) {
+      const box = document.getElementById("form-run").elements.code;
+      box.setAttribute("aria-invalid", "true");
+      box.setAttribute("aria-describedby", "run-errline");
+      box.dataset.checked = "";
+    }
+    if (!succeeded(entry)) {
+      status.textContent = `Failed${data.line ? ` on line ${data.line}` : ""}. ${plainError(res.status, data.error).what}`;
+    }
     else if (codeOnly) status.textContent = "Code ready.";
-    else status.textContent = `Answer ready. ${data.summary ? data.summary.text : ""}`;
+    else if (moved) status.textContent = "Answer ready, for the question as you asked it: you changed the form while it ran.";
+    else status.textContent = `Answer ready.${data.summary ? ` ${data.summary.text}` : ""}`;
   } catch (err) {
     if (err.name === "AbortError") {
-      renderCancelled(kind, payload, seconds(), false);
+      renderCancelled(kind, payload, seconds(), false, previous);
       status.textContent = "Cancelled.";
     } else {
       renderEntry({ kind, payload, codeOnly, status: 0, time: Date.now(),
@@ -2198,28 +2701,45 @@ async function ask(kind, payload, codeOnly) {
     clearTimeout(giveUp);
     buttons.forEach(b => b.disabled = false);
     busy = false;
+    if (!codeOnly) {
+      pending = null;
+      refreshHistory();
+    }
   }
 }
-// With the browser docked, an answer that starts under the panel scrolls up to the
-// top of the window, so its call is in sight.
+// An answer that starts low in sight (under the docked browser, or in the window's
+// lower half, where a phone leaves the call) scrolls up to the top of the window, so its
+// call is in sight. One whose place was scrolled out of sight while it ran stays there.
 function showAboveBrowser(art) {
-  if (browserState() !== "docked" || current !== art.dataset.kind) return;
-  const panel = document.getElementById("gb").getBoundingClientRect().top;
-  if (art.getBoundingClientRect().top > panel - 160) {
-    art.scrollIntoView({ block: "start", behavior: reducedMotion ? "auto" : "smooth" });
-  }
+  if (coversPage() || current !== art.dataset.kind) return;
+  const top = art.getBoundingClientRect().top;
+  if (top < 0 || top > innerHeight) return;
+  const docked = browserState() === "docked" && !besidePage();
+  const bottom = docked ? document.getElementById("gb").getBoundingClientRect().top - 160 : innerHeight / 2;
+  if (top > bottom) art.scrollIntoView({ block: "start", behavior: reducedMotion ? "auto" : "smooth" });
 }
-// A cancelled question: Spark stopped its job, or the page stopped waiting for it.
-function renderCancelled(kind, payload, seconds, stopped) {
+// A cancelled question: Spark stopped its job, or the page stopped waiting for it. The
+// answer shown before the question comes back, with a note, and is stamped out of date
+// if the form now asks something else.
+function renderCancelled(kind, payload, seconds, stopped, previous = null) {
+  const why = stopped
+    ? `Stopped after ${seconds} s: Spark cancelled the Hail job, so the next question starts right away.`
+    : `You stopped waiting after ${seconds} s. Hail on this computer may still be finishing the ` +
+      "run, and the next question starts when it is done; the same question asked again after " +
+      "that comes from the cache (unless \"rerun even if cached\" is ticked).";
+  if (previous) {
+    unwait(previous);
+    const old = previous.querySelector(":scope > .cancelnote");
+    if (old) old.remove();
+    results[kind] = previous;
+    if (previous.dataset.key && formKey(kind) !== previous.dataset.key) markStale(kind);
+    previous.prepend(el("p", { class: "saved cancelnote" }, `Cancelled. ${why} Below is the answer shown before you asked.`));
+    if (kind === current) document.getElementById("result").replaceChildren(previous);
+    return;
+  }
   const e = { kind, payload, codeOnly: false, status: 0, data: {}, time: Date.now() };
   const art = el("article", { class: "answer cancelled", "aria-labelledby": "answer-title" },
-    stamp("cancelled", "Cancelled"),
-    el("p", { class: "stampnote" }, stopped
-      ? `Stopped after ${seconds} s: Spark cancelled the Hail job, so the next question starts right away.`
-      : `You stopped waiting after ${seconds} s. Hail on this computer may still be finishing the ` +
-        "run, and the next question starts when it is done; the same question asked again after " +
-        "that comes from the cache (unless \"rerun even if cached\" is ticked)."),
-    answerHeading(e));
+    stamp("cancelled", "Cancelled"), el("p", { class: "stampnote" }, why), answerHeading(e));
   results[kind] = art;
   if (kind === current) document.getElementById("result").replaceChildren(art);
 }
@@ -2229,6 +2749,8 @@ function renderCancelled(kind, payload, seconds, stopped) {
 // add to one History instead of overwriting each other.
 let entries = loadHistory() || [];
 let activeId = null;
+// The question running, listed at the top of History until its answer is kept.
+let pending = null;
 // Answers asked in this tab, whole: History keeps only the first rows of each.
 const asked = new Map();
 function loadHistory() {
@@ -2361,7 +2883,7 @@ function describe(e) {
   const shape = shapeOf(p);
   switch (e.kind) {
     case "variant":
-      return { title: p.variant, detail: detail((p.data_types || []).join(", "),
+      return { title: variantId(p.variant) || p.variant, detail: detail((p.data_types || []).join(", "),
         p.ancestry && "by ancestry", p.transcripts && "transcripts") };
     case "gene":
       return { title: p.gene, detail: detail(p.data_type, consequences,
@@ -2371,9 +2893,9 @@ function describe(e) {
     case "freq_bins":
       return { title: p.where, detail: detail(p.data_type, `edges ${(p.af_cutoffs || []).join(", ")}`, failing) };
     case "age":
-      return { title: p.variant, detail: (p.data_types || []).join(", ") };
+      return { title: variantId(p.variant) || p.variant, detail: (p.data_types || []).join(", ") };
     case "pext":
-      return { title: p.variant, detail: p.tissues ? "by tissue" : "" };
+      return { title: variantId(p.variant) || p.variant, detail: p.tissues ? "by tissue" : "" };
     case "pext_region":
       return { title: p.where, detail: "" };
     case "coverage":
@@ -2405,8 +2927,15 @@ function listTitle(e, key) {
   const items = query && Array.isArray(query[key]) ? query[key] :
     String(e.payload[key] || "").split(/\r?\n/).map(s => s.trim()).filter(s => s && !s.startsWith("#"));
   const noun = items.length === 1 ? key.slice(0, -1) : key;
-  const first = items.slice(0, 2).join(", ");
+  const first = items.slice(0, 2).map(s => (key === "variants" && variantId(s)) || s).join(", ");
   return `${items.length.toLocaleString("en-US")} ${noun}: ${first}${items.length > 2 ? ", …" : ""}`;
+}
+// A History title on one line, cut with an ellipsis rather than broken mid-ID; a list's
+// count comes first, then its first items on a second line.
+function historyTitle(kind, title) {
+  const list = /^([\d,]+ (?:variants?|genes?|regions?)): (.+)$/.exec(title);
+  if (list) return el("span", { class: "htitle" }, list[1], el("span", { class: "hlist" }, list[2]));
+  return el("span", { class: "htitle" }, VARIANT_KINDS.includes(kind) ? variantTitle(title) : title);
 }
 // The same question: same form, same inputs (cached or not, code only or run).
 function questionKey(e) {
@@ -2431,17 +2960,29 @@ function when(t) {
 function refreshHistory() {
   const hideFailed = document.getElementById("hide-failed").checked;
   const failures = entries.filter(e => !succeeded(e)).length;
-  document.getElementById("hist-list").replaceChildren(...entries.map(e => {
+  let running = null;
+  if (pending) {
+    const { kind, title, detail } = describe(pending);
+    const name = kind || KIND_NAMES[pending.kind].split(" › ").pop();
+    const open = el("button", { type: "button", class: "hopen", title: "Show the question running" },
+      historyTitle(pending.kind, title),
+      el("span", { class: "hmeta" }, [name, ...(detail ? detail.split(" · ") : [])].filter(Boolean)
+        .flatMap(bit => [el("span", {}, bit), " "]), el("span", { class: "hstate" }, "running…")));
+    open.addEventListener("click", () => selectTab(pending ? pending.kind : current));
+    running = el("li", { class: "hitem pending" }, open);
+  }
+  document.getElementById("hist-list").replaceChildren(...[running].filter(Boolean), ...entries.map(e => {
     const { kind, title, detail } = describe(e);
     const result = outcome(e);
     if (hideFailed && result === "failed") return null;
     const name = kind || KIND_NAMES[e.kind].split(" › ").pop();
     const open = el("button", { type: "button", class: "hopen", title: "Show this answer again" },
-      el("span", { class: "htitle" }, VARIANT_KINDS.includes(e.kind) ? variantTitle(title) : title),
+      historyTitle(e.kind, title),
       el("span", { class: "hmeta" }, [name, ...(detail ? detail.split(" · ") : []), when(e.time)].filter(Boolean)
         .flatMap(bit => [el("span", {}, bit), " "]),
         result ? el("span", { class: "hstate" }, result) : null, e.failed ? " " : null,
         e.failed ? el("span", { class: "hfail" }, `rerun failed ${when(e.failed.time)}`) : null));
+    if (e.id === activeId) open.setAttribute("aria-current", "true");
     open.addEventListener("click", () => openEntry(e));
     const remove = el("button", { type: "button", class: "hdel", title: "Remove", "aria-label": `Remove ${title}, ${name}, ${when(e.time)}` });
     remove.innerHTML = CLOSE_ICON;
@@ -2453,7 +2994,7 @@ function refreshHistory() {
   const filter = document.getElementById("hist-filter");
   filter.hidden = !failures;
   filter.querySelector("span").textContent = `Hide failed (${failures})`;
-  document.getElementById("hist-empty").hidden = entries.length > 0;
+  document.getElementById("hist-empty").hidden = entries.length > 0 || Boolean(pending);
   const withCode = entries.some(e => e.data && e.data.code);
   document.getElementById("copy-all").disabled = !withCode;
   document.getElementById("download").disabled = !withCode;
@@ -2466,8 +3007,13 @@ const CLOSE_ICON = '<svg class="icon" viewBox="0 0 12 12" aria-hidden="true"><pa
 function variantTitle(text) {
   const m = /^(.*?[-:_ ]\d+[-:_ ])([ACGTN]+)([-:_ >/])([ACGTN]+)$/i.exec(String(text).trim());
   if (!m) return String(text);
-  const bases = seq => [...seq].map(b => el("span", { class: `b-${b.toUpperCase()}` }, b));
-  return el("span", {}, m[1], bases(m[2]), m[3], bases(m[4]));
+  return el("span", {}, m[1], baseSpans(m[2]), m[3], baseSpans(m[4]));
+}
+// An allele's bases in their colours; a long one is cut after `max` bases.
+function baseSpans(seq, max = Infinity) {
+  const s = String(seq);
+  const spans = [...s.slice(0, max)].map(b => el("span", { class: `b-${b.toUpperCase()}` }, b));
+  return s.length > max ? [...spans, "…"] : spans;
 }
 function openEntry(e) {
   selectTab(e.kind);
@@ -2475,33 +3021,46 @@ function openEntry(e) {
   const full = asked.get(e.id);
   renderEntry(full ? { ...full, failed: e.failed } : e, true);
 }
-// Remove one entry, with a few seconds to undo it.
+// Removing entries leaves a line with Undo for a few seconds. `gone` runs once the line
+// closes without an undo.
 let undoTimer = null;
+let undoGone = null;
+function closeUndo(undone) {
+  clearTimeout(undoTimer);
+  document.getElementById("hist-undo").hidden = true;
+  const gone = undoGone;
+  undoGone = null;
+  if (gone && !undone) gone();
+}
+function showUndo(message, restore, gone = null) {
+  closeUndo(false);
+  const undo = document.getElementById("hist-undo");
+  const again = el("button", { type: "button", class: "histclear" }, "Undo");
+  again.addEventListener("click", () => {
+    closeUndo(true);
+    restore();
+  });
+  undo.replaceChildren(message, again);
+  undo.hidden = false;
+  undoGone = gone;
+  undoTimer = setTimeout(() => {
+    if (!undo.contains(document.activeElement)) closeUndo(false);
+  }, 8000);
+  return again;
+}
 function removeEntry(e, title, button) {
   const at = entries.findIndex(x => x.id === e.id);
   const row = [...document.querySelectorAll("#hist-list li")].indexOf(button.closest("li"));
   updateHistory(list => list.filter(x => x.id !== e.id));
-  const undo = document.getElementById("hist-undo");
-  const again = el("button", { type: "button", class: "histclear" }, "Undo");
-  again.addEventListener("click", () => {
-    clearTimeout(undoTimer);
-    undo.hidden = true;
-    updateHistory(list => list.some(x => x.id === e.id) ? list : [...list.slice(0, at), e, ...list.slice(at)]);
-  });
-  undo.replaceChildren(`Removed ${title}. `, again);
-  undo.hidden = false;
-  clearTimeout(undoTimer);
-  undoTimer = setTimeout(() => {
-    if (undo.contains(document.activeElement)) return;
-    undo.hidden = true;
-  }, 8000);
+  const again = showUndo(`Removed ${title}. `, () =>
+    updateHistory(list => list.some(x => x.id === e.id) ? list : [...list.slice(0, at), e, ...list.slice(at)]));
   // Focus moves to the entry that took its place, or the one above it.
   const rows = document.querySelectorAll("#hist-list .hopen");
   (rows[row] || rows[row - 1] || again).focus();
 }
 document.getElementById("hist-undo").addEventListener("focusout", () => {
   clearTimeout(undoTimer);
-  undoTimer = setTimeout(() => (document.getElementById("hist-undo").hidden = true), 4000);
+  undoTimer = setTimeout(() => closeUndo(false), 4000);
 });
 document.getElementById("hide-failed").addEventListener("change", refreshHistory);
 function allCode() {
@@ -2537,11 +3096,19 @@ function saveFile(text, name, type) {
 }
 document.getElementById("download").addEventListener("click", () =>
   saveFile(allCode(), "gnomad-toolbox-code.py", "text/x-python"));
+// Clear removes every entry, with the same Undo; saved figures go once it closes.
 document.getElementById("clear").addEventListener("click", () => {
-  if (!confirm("Remove every saved question and its code from this browser?")) return;
+  const before = loadHistory() || entries;
+  if (!before.length) return;
+  const was = activeId;
   activeId = null;
   updateHistory(() => []);
-  pruneFigures();
+  const n = before.length;
+  showUndo(`Removed ${n.toLocaleString("en-US")} question${n === 1 ? "" : "s"} and ${n === 1 ? "its" : "their"} code. `,
+    () => {
+      activeId = was;
+      updateHistory(list => [...list, ...before.filter(e => !list.some(x => x.id === e.id))]);
+    }, pruneFigures).focus();
 });
 
 // Links to the gnomAD browser (v4, GRCh38). They open pages; answers still come from Hail.
@@ -2634,18 +3201,104 @@ function formatNumber(v) {
   if (Math.abs(v) >= 1000) return v.toLocaleString("en-US", { maximumFractionDigits: 1 });
   return String(Number(v.toPrecision(4)));
 }
-function cell(v, link, key = "") {
+function cell(v, link, key = "", marks = false) {
   if (v === null || v === undefined) return el("td", { class: "missing", title: "missing" }, "—");
   if (typeof v === "number") return el("td", { class: "num", title: String(v) }, formatNumber(v));
+  if (key === "variant" && typeof v === "object" && !Array.isArray(v)) return variantCell(v);
+  if (/filters$/.test(key) && typeof v === "object" && !Array.isArray(v)) return jointFiltersCell(v, marks);
   if (Array.isArray(v)) {
-    if (!v.length && /filters$/.test(key)) {
-      return el("td", { class: "pass", title: "No QC filters: the variant passes" }, "PASS");
+    if (/filters$/.test(key) && v.every(x => typeof x === "string")) return filtersCell(v, marks);
+    if (/(^|\.)alleles$/.test(key) && v.length > 1 && v.every(x => typeof x === "string" && /^[ACGTN]+$/i.test(x))) {
+      return el("td", { class: "alleles", title: v.join(" > ") },
+        v.flatMap((a, i) => [i === 0 ? null : i === 1 ? ">" : ",", ...baseSpans(a, 12)]));
     }
     const scalar = v.every(x => x === null || typeof x !== "object");
     return textCell(v.length === 0 ? "none" : scalar ? v.join(", ") : JSON.stringify(v));
   }
   if (link) return el("td", { class: "nowrap" }, browserLink(link, String(v)));
   return textCell(String(v));
+}
+// QC filters. A table colours them only when some row fails: then every row's cell
+// starts with a pass or fail mark, and failing filters are red. A table where every
+// row passes stays ink, as the quality strip already says so.
+function filtersCell(v, marks) {
+  const fails = v.length > 0;
+  const text = fails ? v.join(", ") : "PASS";
+  const title = fails ? `Fails QC: ${text}` : "No QC filters: the variant passes";
+  if (!marks) return el("td", { class: "qc", title }, text);
+  return el("td", { class: fails ? "qc fail" : "qc", title },
+    el("i", { class: fails ? "qmark fail" : "qmark pass", "aria-hidden": "true" }), text);
+}
+function anyFailing(flat) {
+  const fails = v => (Array.isArray(v) ? v.length > 0 : v && typeof v === "object" ? Object.values(v).some(fails) : false);
+  return flat.some(r => Object.entries(r).some(([k, v]) => /filters$/.test(k) && fails(v)));
+}
+// A joint row's QC: the exome and the genome filters in one cell.
+function jointFiltersCell(v, marks) {
+  const parts = Object.entries(v).map(([dt, f]) => {
+    if (!Array.isArray(f)) return el("span", { class: "qcpart absent" }, `not in ${dt}`);
+    const fails = f.length > 0;
+    return el("span", { class: fails ? "qcpart fail" : "qcpart" },
+      marks ? el("i", { class: fails ? "qmark fail" : "qmark pass", "aria-hidden": "true" }) : null,
+      `${dt} ${fails ? f.join(", ") : "PASS"}`);
+  });
+  return el("td", { class: "qc" }, parts.flatMap((p, i) => [i ? " · " : null, p]));
+}
+// One label for a variant everywhere on the page, e.g. 1-55051215-G-GA ("chr" only in code).
+function displayId(locus, alleles) {
+  return [String(locus).replace(/^chr/i, "").replace(":", "-"), ...alleles].join("-");
+}
+function variantCell({ locus, alleles }) {
+  const id = displayId(locus, alleles);
+  const path = `variant/${[String(locus).replace(/^chr/i, "").replace(":", "-"), ...alleles.map(encodeURIComponent)].join("-")}`;
+  const parts = [`${String(locus).replace(/^chr/i, "").replace(":", "-")}-`,
+    ...alleles.flatMap((a, i) => [i ? "-" : null, ...baseSpans(a, 12)])];
+  return el("td", { class: "vid", title: id }, browserLink(path, parts));
+}
+function isVariantRow(r) {
+  return typeof r.locus === "string" && Array.isArray(r.alleles);
+}
+// Flattened fields that are one struct of true/false flags (e.g. region_flags.lcr), by struct.
+function flagGroups(flat) {
+  const groups = new Map();
+  for (const r of flat) {
+    for (const [k, v] of Object.entries(r)) {
+      const at = k.lastIndexOf(".");
+      if (at < 0) continue;
+      const g = groups.get(k.slice(0, at)) || { keys: new Set(), flags: true };
+      g.keys.add(k);
+      if (!(v === null || v === undefined || typeof v === "boolean")) g.flags = false;
+      groups.set(k.slice(0, at), g);
+    }
+  }
+  const out = new Map();
+  for (const [prefix, g] of groups) if (g.flags && g.keys.size > 1) for (const k of g.keys) out.set(k, prefix);
+  return out;
+}
+// Rows as the page shows them: locus and alleles become one Variant, a struct of flags
+// becomes the list of flags that are true, and a joint row's exome and genome filters
+// become one Filters value.
+function shownRows(flat) {
+  const flags = flagGroups(flat);
+  return flat.map(r => {
+    const out = {};
+    for (const [k, v] of Object.entries(r)) {
+      if (isVariantRow(r) && !("variant" in r) && (k === "locus" || k === "alleles")) {
+        if (k === "locus") out.variant = { locus: r.locus, alleles: r.alleles };
+      } else if (flags.has(k)) {
+        const prefix = flags.get(k);
+        if (prefix in out) continue;
+        const names = Object.keys(r).filter(x => flags.get(x) === prefix);
+        out[prefix] = names.every(x => r[x] === null || r[x] === undefined) ? null :
+          names.filter(x => r[x] === true).map(x => x.slice(prefix.length + 1));
+      } else if (k === "exomes_filters" || k === "genomes_filters") {
+        if (!("filters" in out)) out.filters = { exomes: r.exomes_filters, genomes: r.genomes_filters };
+      } else {
+        out[k] = v;
+      }
+    }
+    return out;
+  });
 }
 // Long values (e.g. a frequency array) are folded so one cell cannot fill the screen.
 function textCell(text) {
@@ -2662,14 +3315,18 @@ function emptyNote() {
   return el("p", { class: "hint" }, "No rows matched. No row is not the same as AF = 0: " +
     "check the filters, the build, the variant ID, and whether the site is covered.");
 }
+// The most rows of a table the page asks for (the Rows shown box's maximum).
+const MAX_ROWS = Number(document.getElementById("limit").max) || 1000;
 function truncNote(t) {
   if (!t.truncated) return null;
-  if (t.saved_rows) {
-    return el("p", { class: "hint" }, `Saved with the first ${t.rows.length} of ` +
-      `${t.n_rows.toLocaleString()} rows; run it again to see them all.`);
+  const shown = `${t.rows.length.toLocaleString("en-US")} of ${t.n_rows.toLocaleString("en-US")} rows`;
+  if (t.saved_rows) return el("p", { class: "hint" }, `Saved with the first ${shown}; run it again to see more.`);
+  if (t.n_rows > MAX_ROWS) {
+    return el("p", { class: "hint" }, `Showing ${shown}. This page shows at most ` +
+      `${MAX_ROWS.toLocaleString("en-US")} rows of a table; for all of them, run the code below in your own ` +
+      "Hail session and write the table out with Table.export.");
   }
-  return el("p", { class: "hint" }, `Showing ${t.rows.length} of ${t.n_rows.toLocaleString()} rows; ` +
-    `raise "Rows shown per table" to see more. The .tsv has the rows shown.`);
+  return el("p", { class: "hint" }, `Showing ${shown}.`);
 }
 // TSV of a table's rows, nested fields as dotted columns. Variant rows start with
 // their ID (e.g. chr1-55051215-G-GA), as a variant list writes it.
@@ -2692,23 +3349,42 @@ function tsvText(rows) {
   });
   return [head.join("\t"), ...lines].join("\n") + "\n";
 }
+// The rows shown, as a .tsv; the label says when that is not all of the table.
 function tsvButton(t, name) {
+  const part = t.rows.length < t.n_rows;
   const button = el("button", { type: "button", class: "small",
-    title: `The ${t.rows.length.toLocaleString("en-US")} rows shown, as tab-separated text` }, "Download .tsv");
+    title: `The ${t.rows.length.toLocaleString("en-US")} rows shown, as tab-separated text` },
+    part ? `Download ${t.rows.length.toLocaleString("en-US")} of ${t.n_rows.toLocaleString("en-US")} rows (.tsv)` :
+      "Download .tsv");
   button.addEventListener("click", () =>
     saveFile(tsvText(t.rows), `gnomad-${name}.tsv`, "text/tab-separated-values"));
   return button;
 }
 function tableHead(t, ctx) {
   const name = [ctx.kind, ctx.name].filter(Boolean).join("-") || "table";
+  const buttons = [tsvButton(t, name)];
+  if (t.rows.length < t.n_rows && ctx.rerun) {
+    const n = Math.min(t.n_rows, MAX_ROWS);
+    const more = el("button", { type: "button", class: "small", title: "Run the question again with more rows shown" },
+      n === t.n_rows ? `Show all ${n.toLocaleString("en-US")} rows` : `Show ${n.toLocaleString("en-US")} rows`);
+    more.addEventListener("click", () => ctx.rerun(n));
+    buttons.push(more);
+  }
   return el("div", { class: "tablehead" },
-    el("p", { class: "count" }, `${t.n_rows.toLocaleString("en-US")} ${t.n_rows === 1 ? "row" : "rows"}`),
-    tsvButton(t, name));
+    el("p", { class: "count" }, `${t.n_rows.toLocaleString("en-US")} ${t.noun || "row"}${t.n_rows === 1 ? "" : "s"}`),
+    el("div", { class: "tablebuttons" }, buttons));
+}
+// Ask an answer's question again with more rows shown per table.
+function rerunWith(e, limit) {
+  if (busy) return;
+  const form = document.getElementById(`form-${e.kind}`);
+  fillForm(e.kind, { ...e.payload, limit });
+  form.requestSubmit(form.querySelector("button.primary"));
 }
 const FIELD_LABELS = {
   AC: "Allele count", AN: "Allele number", AN_possible: "Possible allele number", AF: "Allele frequency",
   homozygote_count: "Homozygotes", hemizygote_count: "Hemizygotes", filters: "Filters",
-  exomes_filters: "Exome filters", genomes_filters: "Genome filters",
+  exomes_filters: "Exome filters", genomes_filters: "Genome filters", variant: "Variant", region_flags: "Region flags",
   grpmax_AF: "grpmax AF", grpmax_gen_anc: "grpmax group", faf95_grpmax: "grpmax FAF95",
   faf95_grpmax_gen_anc: "grpmax FAF95 group", most_severe_consequence: "Most severe consequence",
   rsid: "rsID", cmh_p_value: "CMH p-value", stat_union_p_value: "Stat-union p-value",
@@ -2725,8 +3401,7 @@ const FIELD_LABELS = {
 };
 // The fields shown first; the rest fold into "All fields".
 const KEY_FIELDS = {
-  variant: ["AC", "AN", "AN_possible", "AF", "homozygote_count", "hemizygote_count", "filters", "exomes_filters",
-    "genomes_filters", "faf95_grpmax", "faf95_grpmax_gen_anc", "grpmax_AF", "grpmax_gen_anc",
+  variant: ["AC", "AN", "AN_possible", "AF", "homozygote_count", "hemizygote_count", "filters", "faf95_grpmax", "faf95_grpmax_gen_anc", "grpmax_AF", "grpmax_gen_anc",
     "most_severe_consequence", "rsid"],
   pext: ["gene_symbol", "most_severe_consequence", "lof", "lof_flags", "exp_prop_mean"],
 };
@@ -2735,16 +3410,17 @@ function fieldHead(k) {
   const label = FIELD_LABELS[k];
   return el("th", { scope: "row" }, label || k, label ? el("code", {}, k) : null);
 }
-function verticalTable(columns, rowsByColumn, cls = "tablebox record", keyFields = null, source = -1) {
-  const flat = rowsByColumn.map(r => (r ? flatten(r) : {}));
+function verticalTable(columns, rowsByColumn, cls = "tablebox record", keyFields = null, source = -1, marks = null) {
+  const flat = shownRows(rowsByColumn.map(r => (r ? flatten(r) : {})));
   const keys = keysOf(flat);
+  const failing = marks === null ? anyFailing(flat) : marks;
   const src = i => (i === source ? "src" : null);
-  const table = shown => el("div", { class: cls }, el("table", {},
-    el("thead", {}, el("tr", {}, el("th", {}, "Field"), columns.map((c, i) => el("th", { class: src(i) }, c,
+  const table = shown => el("div", { class: cls, "data-label": columns.length > 1 ? "Table by column" : "Table" }, el("table", {},
+    el("thead", {}, el("tr", {}, el("th", {}, "Field"), columns.map((c, i) => el("th", { class: src(i) }, variantTitle(c),
       i === source ? el("small", {}, "the call above") : null)))),
     el("tbody", {}, shown.map(k => el("tr", {}, fieldHead(k),
       flat.map((r, i) => {
-        const td = cell(r[k], linkFor(k, r[k], r), k);
+        const td = cell(r[k], linkFor(k, r[k], r), k, failing);
         if (i === source) td.classList.add("src");
         return td;
       }))))));
@@ -2755,17 +3431,107 @@ function verticalTable(columns, rowsByColumn, cls = "tablebox record", keyFields
   // On a phone, one table under the other, so no column scrolls out of sight.
   view.classList.add("wideonly");
   return el("div", {}, view, el("div", { class: "stackonly" }, columns.map((c, i) =>
-    verticalTable([c], [rowsByColumn[i]], cls, keyFields, i === source ? 0 : -1))));
+    verticalTable([c], [rowsByColumn[i]], cls, keyFields, i === source ? 0 : -1, failing))));
 }
-function wideTable(t) {
-  const flat = t.rows.map(r => flatten(r));
-  const keys = keysOf(flat);
+// A box that scrolls (a wide table, long code) takes keyboard focus as a named region,
+// so it scrolls without a mouse; a box that fits stays out of the tab order.
+const scrollers = new ResizeObserver(boxes => boxes.forEach(({ target }) => {
+  const over = target.scrollWidth > target.clientWidth + 1 || target.scrollHeight > target.clientHeight + 1;
+  if (over) {
+    target.tabIndex = 0;
+    target.setAttribute("role", "region");
+    target.setAttribute("aria-label", target.dataset.label || "Table");
+  } else {
+    for (const a of ["tabindex", "role", "aria-label"]) target.removeAttribute(a);
+  }
+}));
+function watchScrollers(root) {
+  for (const box of root.querySelectorAll(".tablebox, pre.code")) scrollers.observe(box);
+}
+function wideTable(t, label = "Table") {
+  const flat = shownRows(t.rows.map(r => flatten(r)));
+  let keys = keysOf(flat);
+  if (keys.includes("variant")) {
+    const first = ["variant", ...KEY_FIELDS.variant.filter(k => keys.includes(k))];
+    keys = [...first, ...keys.filter(k => !first.includes(k))];
+  }
   const numeric = k => flat.some(r => typeof r[k] === "number") &&
     flat.every(r => r[k] === null || r[k] === undefined || typeof r[k] === "number");
-  return el("div", { class: "tablebox" }, el("table", {},
-    el("thead", {}, el("tr", {}, keys.map(k => el("th", { class: numeric(k) ? "num" : "", title: k },
+  const failing = anyFailing(flat);
+  return el("div", { class: "tablebox", "data-label": label }, el("table", {},
+    el("thead", {}, el("tr", {}, keys.map(k => el("th", { class: k === "variant" ? "vcol" : numeric(k) ? "num" : "", title: k },
       FIELD_LABELS[k] || k)))),
-    el("tbody", {}, flat.map(r => el("tr", {}, keys.map(k => cell(r[k], linkFor(k, r[k], r), k)))))));
+    el("tbody", {}, flat.map(r => el("tr", {}, keys.map(k => {
+      const td = cell(r[k], linkFor(k, r[k], r), k, failing);
+      if (k === "variant") td.classList.add("vcol");
+      return td;
+    }))))));
+}
+// A list's tables (exomes, genomes, joint) in one: a row per variant, in genome order, and
+// each field's columns side by side, one per table. Every field of each table stays below,
+// under "All fields".
+const LIST_FIELDS = [["AF", "Allele frequency"], ["AC", "Allele count"], ["AN", "Allele number"],
+  ["filters", "Filters"], ["faf95_grpmax", "grpmax FAF95"], ["homozygote_count", "Homozygotes"]];
+const SHARED_FIELDS = ["most_severe_consequence", "rsid"];
+const CONTIGS = [...Array.from({ length: 22 }, (_, i) => String(i + 1)), "X", "Y", "M"];
+function genomeOrder(a, b) {
+  const at = v => {
+    const [c, p] = String(v.locus).replace(/^chr/i, "").split(":");
+    return [CONTIGS.indexOf(c.toUpperCase()), Number(p)];
+  };
+  const [ca, pa] = at(a);
+  const [cb, pb] = at(b);
+  return ca - cb || pa - pb || a.alleles.join().localeCompare(b.alleles.join());
+}
+function listByVariant(parts, ctx, named) {
+  const byId = new Map();
+  for (const [dt, t] of parts) {
+    const shown = shownRows(t.rows.map(r => flatten(r)));
+    t.rows.forEach((r, i) => {
+      const id = displayId(r.locus, r.alleles);
+      if (!byId.has(id)) byId.set(id, { locus: r.locus, alleles: r.alleles, shown: {}, raw: {} });
+      const { locus, alleles, ...rest } = r;
+      byId.get(id).shown[dt] = shown[i];
+      byId.get(id).raw[dt] = rest;
+    });
+  }
+  const rows = [...byId.values()].sort(genomeOrder);
+  const failing = anyFailing(rows.flatMap(r => Object.values(r.shown)));
+  const fields = LIST_FIELDS.map(([f, label]) => [f, label, parts.map(([dt]) => dt)
+    .filter(dt => rows.some(r => r.shown[dt] && f in r.shown[dt]))]).filter(([, , dts]) => dts.length);
+  const shared = SHARED_FIELDS.filter(f => rows.some(r => Object.values(r.shown).some(s => f in s)));
+  const head = el("thead", {},
+    el("tr", {}, el("th", { rowspan: 2, class: "vcol" }, "Variant"),
+      fields.map(([f, label, dts]) => el("th", { colspan: dts.length, class: "grp gstart", title: f }, label)),
+      shared.map(f => el("th", { rowspan: 2, class: "gstart", title: f }, FIELD_LABELS[f] || f))),
+    el("tr", {}, fields.flatMap(([f, , dts]) => dts.map((dt, i) =>
+      el("th", { class: [i === 0 ? "gstart" : "", f === "filters" ? "" : "num"].join(" ").trim(), title: named(dt) }, dt)))));
+  const body = el("tbody", {}, rows.map(r => el("tr", {},
+    (() => { const td = variantCell(r); td.classList.add("vcol"); return td; })(),
+    fields.flatMap(([f, , dts]) => dts.map((dt, i) => {
+      const s = r.shown[dt];
+      const td = s ? cell(s[f], null, f, failing) :
+        el("td", { class: "absent", title: `Not in ${named(dt)}` }, f === "AF" ? "not found" : "—");
+      if (i === 0) td.classList.add("gstart");
+      return td;
+    })),
+    shared.map(f => {
+      const v = Object.values(r.shown).map(s => s[f]).find(x => x !== null && x !== undefined);
+      const td = cell(v, null, f, failing);
+      td.classList.add("gstart");
+      return td;
+    }))));
+  const truncated = parts.some(([, t]) => t.truncated);
+  const merged = {
+    rows: rows.map(r => ({ locus: r.locus, alleles: r.alleles, ...r.raw })),
+    n_rows: truncated ? Math.max(...parts.map(([, t]) => t.n_rows)) : rows.length,
+    truncated, noun: "variant",
+  };
+  return el("div", {}, tableHead(merged, { ...ctx, name: "variants" }),
+    el("div", { class: "tablebox grouped", "data-label": "Variants by table" }, el("table", {}, head, body)),
+    truncNote(merged),
+    el("details", { class: "more" }, summaryEl(`All fields, table by table (${parts.length} tables)`),
+      parts.map(([k, v]) => el("div", {}, el("h3", {}, named(k)), tableView(v, { ...ctx, name: k })))));
 }
 function binsView(bins) {
   const total = bins.reduce((n, b) => n + b.count, 0);
@@ -2807,7 +3573,7 @@ function ageView(ans, named) {
 }
 function rowLabel(r, i) {
   if (typeof r.locus !== "string") return `Row ${i + 1}`;
-  return Array.isArray(r.alleles) ? `${r.locus} ${r.alleles.join(">")}` : r.locus;
+  return Array.isArray(r.alleles) ? displayId(r.locus, r.alleles) : r.locus;
 }
 function tableView(t, ctx = {}) {
   if (t.n_rows === 0) return emptyNote();
@@ -2817,7 +3583,8 @@ function tableView(t, ctx = {}) {
   }
   // A few rows with many fields (e.g. ht.head(5) of a release table) read better as columns.
   const many = keysOf(t.rows.map(r => flatten(r))).length > 24 && t.rows.length <= 10;
-  const view = many ? verticalTable(t.rows.map(rowLabel), t.rows, "tablebox") : wideTable(t);
+  const view = many ? verticalTable(t.rows.map(rowLabel), t.rows, "tablebox") :
+    wideTable(t, ctx.name ? `Table: ${ctx.name}` : "Table");
   return el("div", {}, tableHead(t, ctx), view, truncNote(t));
 }
 function answerView(ans, ctx = {}) {
@@ -2840,11 +3607,15 @@ function answerView(ans, ctx = {}) {
         return verticalTable(names, parts.map(([, v]) => v.rows[0]), "tablebox record", KEY_FIELDS[ctx.kind],
           at >= 0 ? 0 : -1);
       }
+      if (parts.length > 1 && parts.every(([k, v]) => ["exomes", "genomes", "joint"].includes(k) && v.rows.every(isVariantRow))) {
+        return listByVariant(parts, ctx, named);
+      }
       return el("div", {}, parts.map(([k, v]) => el("div", {}, el("h3", {}, named(k)), tableView(v, { ...ctx, name: k }))));
     }
     // A mix, e.g. a summary and the rows it summarizes.
     if (parts.some(([, v]) => isTable(v))) {
-      return el("div", {}, parts.map(([k, v]) => el("div", {}, el("h3", {}, k), answerView(v, { kind: ctx.kind }))));
+      return el("div", {}, parts.map(([k, v]) => el("div", {}, el("h3", {}, k),
+        answerView(v, { kind: ctx.kind, rerun: ctx.rerun }))));
     }
     // Values by name, e.g. variant counts by frequency bin.
     if (parts.length) return verticalTable(["Value"], [ans]);
@@ -2861,7 +3632,87 @@ function list(title, items, cls) {
   return el("div", {}, el("h3", {}, title),
     el("ul", { class: cls || "" }, items.map(i => el("li", {}, keepIds(i)))));
 }
-function codeView(code, title, kind) {
+// A line of code with the part an error points at (columns from 0, end excluded) marked.
+function markedLine(line, col, endCol) {
+  const from = Math.min(col ?? line.length, line.length);
+  const to = Math.min(Math.max(endCol ?? from, from), line.length);
+  return to > from ? [line.slice(0, from), el("mark", {}, line.slice(from, to)), line.slice(to)] : [line];
+}
+// Code with the line that failed (at.line, from 1) highlighted.
+function failedCode(code, at) {
+  const lines = code.trimEnd().split("\n");
+  const n = at && at.line;
+  if (!n || n > lines.length) return code.trimEnd();
+  const before = lines.slice(0, n - 1).join("\n");
+  const after = lines.slice(n).join("\n");
+  return [before ? `${before}\n` : "", el("span", { class: "failline" }, markedLine(lines[n - 1], at.col, at.end_col)),
+    after ? `\n${after}` : ""];
+}
+// Run it yourself, under the heading of code that ran (or would run): set up once,
+// run it from a file or in Python, and the docs of each toolbox function it calls
+// (POST /api/function_docs, from the toolbox installed here), fetched when opened.
+const HAIL_INIT = 'import hail as hl\nhl.init(spark_conf={"spark.hadoop.fs.gs.auth.type": "UNAUTHENTICATED"})';
+function fnDocsView(functions) {
+  if (!functions.length) return [el("p", {}, "This code calls no toolbox function.")];
+  return [
+    el("p", {}, "From the toolbox installed here; ", el("code", {}, "gnomad-toolbox functions NAME"),
+      " prints the same."),
+    ...functions.map(f => el("details", { class: "fndoc" }, summaryEl(el("code", {}, f.name)),
+      el("pre", { class: "code printed", "data-label": `Docs: ${f.name}` },
+        el("code", {}, `${f.import}\n\n`, el("span", { class: "sig" }, f.signature), `\n${f.docstring}`.trimEnd())))),
+  ];
+}
+function runYourselfView(code) {
+  const figure = /^figure\s*=/m.test(code);
+  const plot = figure ? " --plot figure.png" : "";
+  const docs = el("div", { class: "fndocs" }, el("p", {}, "Loading…"));
+  const box = el("details", { class: "more runself" },
+    summaryEl("Run it as-is in your own Hail session"),
+    el("ol", { class: "setup" },
+      el("li", {},
+        el("p", {}, el("strong", {}, "Set up once. "), "Install Java 11 and this toolbox as the README's ",
+          "\u201cGetting started\u201d says (this prototype is not on PyPI yet). Then ",
+          el("code", {}, "gnomad-toolbox doctor"), " checks Java, the Cloud Storage connector, and access to ",
+          "the bucket, and prints the fix for each problem. The Python environment this page runs in is ",
+          "set up already.")),
+      el("li", {},
+        el("p", {}, el("strong", {}, "Run it. "), "Save the code as ", el("code", {}, "answer.py"), ", then:"),
+        el("pre", { class: "code", "data-label": "Run the code from a file" },
+          el("code", {}, `gnomad-toolbox run answer.py${plot}`)),
+        el("p", {}, "That starts Hail and prints the answer, the code, and its filters",
+          figure ? ", and saves the figure" : "", ". With the container image: ",
+          el("code", {}, `podman run --rm -v "$PWD":/work gnomad-toolbox run answer.py${plot}`), "."),
+        el("p", {}, "Or, in Python or Jupyter, start Hail so it reads the bucket without a Google account, ",
+          "then paste the code:"),
+        el("pre", { class: "code", "data-label": "Start Hail" }, el("code", {}, HAIL_INIT)),
+        el("p", {}, "The answer is in ", el("code", {}, "result"), ": ", el("code", {}, "result.show()"),
+          " prints a table, ", el("code", {}, "print(result)"), " anything else",
+          figure ? ["; ", el("code", {}, 'figure.savefig("figure.png")'), " saves the figure"] : "", ".")),
+      el("li", {},
+        el("p", {}, el("strong", {}, "Read the docs "), "of each toolbox function it calls:"),
+        docs)));
+  let loaded = false;
+  box.addEventListener("toggle", () => {
+    if (!box.open || loaded) return;
+    loaded = true;
+    fetch("/api/function_docs", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Toolbox-Token": TOKEN },
+      body: JSON.stringify({ code }),
+    }).then(async (res) => {
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+      docs.replaceChildren(...fnDocsView(data.functions));
+      watchScrollers(docs);
+    }).catch(() => {
+      loaded = false;
+      docs.replaceChildren(el("p", {}, "The docs did not load; close and open this again, or run ",
+        el("code", {}, "gnomad-toolbox functions NAME"), "."));
+    });
+  });
+  return box;
+}
+function codeView(code, title, kind, failedAt = null, yourself = false) {
   const copy = el("button", { type: "button" }, "Copy");
   copy.addEventListener("click", async () => {
     await navigator.clipboard.writeText(code);
@@ -2881,7 +3732,8 @@ function codeView(code, title, kind) {
   }
   return el("div", {},
     el("div", { class: "codehead" }, el("h3", {}, title), el("div", { class: "codebuttons" }, buttons)),
-    el("pre", { class: "code" }, el("code", {}, code.trimEnd())));
+    yourself ? runYourselfView(code) : null,
+    el("pre", { class: "code", "data-label": title }, el("code", {}, failedCode(code, failedAt))));
 }
 // How to run code too big for this machine on a cluster: the code as a script, the
 // commands, and Hail's docs.
@@ -2930,28 +3782,71 @@ function answerHeading(e) {
   const info = describe(e);
   return el("h2", { class: "ahead", id: "answer-title", tabindex: "-1" },
     el("span", { class: "q" }, VARIANT_KINDS.includes(e.kind) ? variantTitle(info.title) : info.title), " ",
-    el("span", { class: "qd" }, [info.kind || KIND_NAMES[e.kind], info.detail].filter(Boolean).join(" · ")));
+    el("span", { class: "qd" }, [info.kind, info.detail].filter(Boolean).join(" · ")));
 }
-function rampView(af) {
-  const at = af > 0 ? Math.min(Math.max((Math.log10(af) + 6) / 6, 0), 1) : 0;
+// Scientific notation as the server writes it in prose (7.087 × 10⁻⁷), with the
+// exponent set as a superscript in the page's own figures.
+const SUPERSCRIPTS = "⁻⁰¹²³⁴⁵⁶⁷⁸⁹";
+function sciNodes(text) {
+  const str = String(text);
+  const out = [];
+  let last = 0;
+  for (const m of str.matchAll(/10([⁻⁰¹²³⁴⁵⁶⁷⁸⁹]+)/g)) {
+    const power = [...m[1]].map(c => "−0123456789"[SUPERSCRIPTS.indexOf(c)]).join("");
+    out.push(str.slice(last, m.index), "10", el("sup", {}, power));
+    last = m.index + m[0].length;
+  }
+  out.push(str.slice(last));
+  return out.filter(bit => bit !== "");
+}
+function rampView(af, afs = {}) {
+  const pos = v => (v > 0 ? Math.min(Math.max((Math.log10(v) + 6) / 6, 0), 1) : 0);
+  const at = pos(af);
+  // Below 10⁻⁶ the AF is off the scale: a hollow mark at its end says so.
+  const under = af < 1e-6;
   const fill = el("span", { class: "fill" });
-  const mark = el("span", { class: "mark" });
+  const mark = el("span", { class: under ? "mark over" : "mark" });
   fill.style.width = `${at * 100}%`;
-  mark.style.left = `calc(${at * 100}% - 1px)`;
+  mark.style.left = under ? "-1px" : `calc(${at * 100}% - 1px)`;
   const ticks = [1, 2, 3, 4, 5].map(i => {
     const tick = el("span", { class: "tick" }, i === 2 ? el("i", {}, "10⁻⁴") : i === 4 ? el("i", {}, "10⁻²") : null);
     tick.style.left = `${(i / 6) * 100}%`;
     return tick;
   });
-  return el("div", { class: "ramp", "aria-hidden": "true", title: "Allele frequency on a log scale" },
-    "AF 10⁻⁶", el("span", { class: "scale" }, fill, ...ticks, mark), "1");
+  const types = Object.entries(afs || {}).filter(([, v]) => typeof v === "number" && v > 0)
+    .sort((a, b) => a[1] - b[1]);
+  const dts = types.map(([dt, v], i) => {
+    const side = types.length < 2 ? "" : i === 0 ? " lo" : " hi";
+    const tick = el("span", { class: `dt${side}`, title: `${dt} AF ${formatNumber(v)}` }, el("i", {}, dt));
+    tick.style.left = `${pos(v) * 100}%`;
+    return tick;
+  });
+  return el("div", { class: dts.length ? "ramp types" : "ramp", "aria-hidden": "true",
+    title: under ? "Allele frequency on a log scale; this one is below 10⁻⁶, off the scale" : "Allele frequency on a log scale" },
+    "AF 10⁻⁶", el("span", { class: "scale" }, fill, ...ticks, ...dts, mark,
+      under ? el("i", { class: "end lo" }, "< 10⁻⁶") : null), "1");
+}
+function loeufView(v) {
+  const over = v > 2;
+  const mark = el("span", { class: over ? "mark over" : "mark" });
+  mark.style.left = over ? "calc(100% - 5px)" : `calc(${(Math.max(v, 0) / 2) * 100}% - 1px)`;
+  const ticks = [0.5, 1, 1.5].map(x => {
+    const tick = el("span", { class: "tick" });
+    tick.style.left = `${x * 50}%`;
+    return tick;
+  });
+  return el("div", { class: "ramp", "aria-hidden": "true", title: "LOEUF on a scale from 0 to 2: lower is more constrained" },
+    "LOEUF 0", el("span", { class: "scale" }, el("span", { class: "grad" }), ...ticks, mark,
+      el("i", { class: "end lo" }, "more constrained"), el("i", { class: "end hi" }, "less")), "2");
 }
 function callView(s) {
+  const scale = typeof s.af === "number" && s.af > 0 ? rampView(s.af, s.afs) :
+    typeof s.loeuf === "number" && !s.flagged ? loeufView(s.loeuf) : null;
   return el("div", { class: "call" },
     el("div", {}, el("div", { class: "callvalue" },
-      el("span", { class: "clabel" }, s.label), el("span", { class: "cnum" }, s.value)),
-    typeof s.af === "number" ? rampView(s.af) : null),
-    el("div", {}, el("p", { class: "ctext" }, keepIds(s.text)), s.detail ? el("p", { class: "cdetail" }, s.detail) : null));
+      el("span", { class: "clabel" }, s.label), el("span", { class: "cnum" }, sciNodes(s.value))),
+    scale),
+    el("div", {}, el("p", { class: "ctext" }, keepIds(s.text).flatMap(bit => typeof bit === "string" ? sciNodes(bit) : [bit])), s.detail ? el("p", { class: "cdetail" }, sciNodes(s.detail)) : null));
 }
 function qualityItem(cls, label, value, note = null) {
   return el("li", { class: cls }, el("span", { class: `qbar ${cls}`, "aria-hidden": "true" }),
@@ -2966,23 +3861,46 @@ function coverageNote(q) {
     title: "AN as a share of the allele number if every sample were called" },
     q.low_coverage ? `Low coverage: AN ${pct} of possible` : `AN ${pct} of possible`);
 }
+// A list's variants in one table, some failing QC: a bar split by the share that
+// pass and fail, and the failures in red.
+function listQcItem(q, label) {
+  const n = v => v.toLocaleString("en-US");
+  const bar = el("span", { class: "qbar mixed split", "aria-hidden": "true" }, el("i", { class: "fails" }), el("i", { class: "passes" }));
+  bar.querySelector(".fails").style.flexGrow = String(q.n_fail);
+  bar.querySelector(".passes").style.flexGrow = String(q.n_pass);
+  const shown = q.n_shown < q.n_found ? `of the ${n(q.n_shown)} shown, ` : "";
+  return el("li", { class: "mixed" }, bar, el("span", {}, el("small", {}, label),
+    el("b", {}, `${n(q.n_found)} found · ${shown}${n(q.n_pass)} PASS · `, el("span", { class: "failtext" }, `${n(q.n_fail)} fail QC`),
+      q.n_low_coverage ? [" · ", el("span", { class: "cautiontext" }, `${n(q.n_low_coverage)} low coverage`)] : "")));
+}
 function qualityView(data) {
   const s = data.summary || {};
   const items = [];
   if (s.data) items.push(qualityItem("", "Data", s.data, coverageNote(s)));
   for (const q of s.qc || []) {
+    const label = q.data_type.replace(/^./, c => c.toUpperCase());
+    if (q.status === "mixed") {
+      items.push(listQcItem(q, label));
+      continue;
+    }
     const value = q.status === "fail" ? `Fails QC: ${q.filters}` :
       q.status === "absent" ? "Not in this table" : q.filters;
-    items.push(qualityItem(q.status, q.data_type.replace(/^./, c => c.toUpperCase()), value, coverageNote(q)));
+    items.push(qualityItem(q.status, label, value, coverageNote(q)));
   }
   // What was not filtered, named in the strip ("No PASS filter: ..." becomes "No PASS
   // filter"). A fact, in ink; red only when a variant that fails QC was kept because
   // there was no PASS filter.
   const notApplied = (data.filters_not_applied || []).map(f => f.split(": ")[0].replace(/\.$/, ""));
   if (notApplied.length) {
-    const failing = (s.qc || []).some(q => q.status === "fail") && notApplied.some(f => /PASS/.test(f));
-    items.push(qualityItem(failing ? "notapplied risky" : "notapplied", el("span", {}, "Not applied (",
-      el("a", { href: "#notapplied" }, "details below"), ")"), notApplied.join(" · ")));
+    const failing = (s.qc || []).some(q => q.status === "fail" || q.n_fail > 0) && notApplied.some(f => /PASS/.test(f));
+    const below = el("a", { href: "#notapplied" }, "details below");
+    below.addEventListener("click", (event) => {
+      event.preventDefault();
+      const target = below.closest("article").querySelector("#notapplied");
+      if (target) target.scrollIntoView({ block: "start", behavior: reducedMotion ? "auto" : "smooth" });
+    });
+    items.push(qualityItem(failing ? "notapplied risky" : "notapplied", el("span", {}, "Not applied (", below, ")"),
+      notApplied.join(" · ")));
   }
   return items.length ? el("ul", { class: "quality", "aria-label": "Data and QC" }, items) : null;
 }
@@ -3054,11 +3972,39 @@ function codeWords(text) {
   out.push(text.slice(last));
   return out.filter(bit => bit !== "");
 }
-function errorView(status, data) {
-  const { what, fix, detail } = plainError(status, data.error);
+// The line of the code that failed, with what Python points at underlined; from Your
+// code, a button selects that line in the box.
+function errorLine(data, kind) {
+  const lines = String(data.code || "").split("\n");
+  const n = data.line;
+  if (!n || n > lines.length) return null;
+  const show = kind === "run" ? smallButton(`Show line ${n} in Your code`, () => showCodeLine(n)) : null;
+  return el("div", kind === "run" ? { class: "errline", id: "run-errline" } : { class: "errline" },
+    el("p", { class: "errat" }, `Line ${n}`),
+    el("pre", {}, el("code", {}, markedLine(lines[n - 1], data.col, data.end_col))), show);
+}
+// Select line n in Your code; edits made since the run are kept.
+function showCodeLine(n) {
+  if (current !== "run") selectTab("run");
+  const box = document.getElementById("form-run").elements.code;
+  const lines = box.value.split("\n");
+  const i = Math.min(n, lines.length) - 1;
+  const start = lines.slice(0, i).reduce((sum, line) => sum + line.length + 1, 0);
+  box.focus({ preventScroll: true });
+  box.setSelectionRange(start, start + lines[i].length);
+  const lineHeight = parseFloat(getComputedStyle(box).lineHeight) || 20;
+  box.scrollTop = Math.max(0, i * lineHeight - box.clientHeight / 3);
+  box.scrollIntoView({ block: "center", behavior: reducedMotion ? "auto" : "smooth" });
+}
+const DURING_RESULT = "The code ran; Hail raised this while computing `result`. Hail works lazily, so the " +
+  "mistake can be on any line that builds `result`.";
+function errorView(status, data, kind = "") {
+  const { what, fix: known, detail } = plainError(status, data.error);
+  const fix = known || data.hint || (data.during === "result" ? DURING_RESULT : "");
   return el("div", { class: "error" }, el("p", {}, el("strong", {}, "Failed. "), what),
+    errorLine(data, kind),
     fix ? el("p", {}, ...withCode(fix)) : null,
-    detail && detail !== fix ? el("details", { class: "more" }, summaryEl("Technical detail"),
+    detail && detail.replace(/^rejected: /, "") !== fix ? el("details", { class: "more" }, summaryEl("Technical detail"),
       el("pre", {}, detail)) : null);
 }
 // Tables a saved answer read at another release than questions read now, from the
@@ -3078,10 +4024,38 @@ function keptNote(kept) {
   show.addEventListener("click", () => openEntry(kept));
   return el("p", { class: "saved" }, `History kept your last answer to this question, from ${when(kept.time)}. `, show);
 }
+// The other tools that take an answer's variant, gene or region, each a click away
+// (it fills that tool's field and asks).
+const ALSO_KINDS = ["variant", "age", "pext", "gene", "constraint", "constraint_plofs", "region", "freq_bins",
+  "pext_region", "coverage", "allele_number"];
+function alsoView(e) {
+  const subject = subjectOf(e);
+  if (!subject || !INPUT_FIELDS[e.kind]) return null;
+  const kinds = ALSO_KINDS.filter(k => k !== e.kind && takes(k, subject));
+  if (!kinds.length) return null;
+  const links = kinds.flatMap((k, i) => {
+    const b = el("button", { type: "button", class: "linkish also" }, KIND_NAMES[k].split(" › ").pop());
+    b.addEventListener("click", () => askAbout(k, subject.value));
+    return [i ? " · " : "", b];
+  });
+  return el("p", { class: "links alsolinks" }, "Also for ",
+    subject.type === "variant" ? variantTitle(subject.value) : subject.value, ": ", ...links);
+}
+function askAbout(kind, value) {
+  if (busy) return;
+  selectTab(kind);
+  const form = document.getElementById(`form-${kind}`);
+  form.elements[INPUT_FIELDS[kind]].value = value;
+  form.dataset.carried = value;
+  clearInputErrors(form);
+  form.requestSubmit(form.querySelector("button.primary"));
+}
 function renderEntry(e, saved = false) {
   const { kind, data, status, codeOnly, payload } = e;
   const art = el("article", { class: "answer", "aria-labelledby": "answer-title" });
   art.dataset.kind = kind;
+  if (payload) art.dataset.key = questionKey(e);
+  if (e.id) art.dataset.id = e.id;
   results[kind] = art;
   if (e.id) {
     activeId = e.id;
@@ -3107,17 +4081,22 @@ function renderEntry(e, saved = false) {
         "or as-is in any Hail session that can read the bucket."));
   }
   art.append(answerHeading(e));
+  if (kind === "run" && payload && EXAMPLE_BY_CODE.has(String(payload.code).trimEnd())) {
+    const back = el("button", { type: "button", class: "linkish" }, "Back to examples");
+    back.addEventListener("click", () => selectTab("examples"));
+    art.append(el("p", { class: "backline" }, back));
+  }
   const failed = status !== 200 || data.ok === false;
   if (failed) {
-    art.append(errorView(status, data));
+    art.append(errorView(status, data, kind));
     if (data.at_scale) art.append(atScaleView(data.at_scale));
   }
   if (status !== 200) return art;
   const pages = data.ok === false ? [] : browserPages(kind, payload, data).filter(pg => !unfound(kind, data, pg));
   // An open browser panel follows the answer on screen.
   if (kind === current) followBrowser(pages.length ? `${BROWSER}/${pages[0].path}?dataset=gnomad_r4` : null);
-  const code = data.code ? codeView(data.code, failed ? "Code that failed" :
-    `${codeOnly ? "Code" : "Code that ran"} (runs as-is in any Hail session that can read the bucket)`, kind) : null;
+  const code = data.code ? codeView(data.code, failed ? "Code that failed" : codeOnly ? "Code" : "Code that ran",
+    kind, failed ? data : null, !failed) : null;
   if (codeOnly || failed) art.append(...[code].filter(Boolean));
   if (!codeOnly && data.ok) {
     const quality = qualityView(data);
@@ -3130,13 +4109,17 @@ function renderEntry(e, saved = false) {
   }
   const links = browserLinks(pages);
   if (links) art.append(links);
+  const also = failed ? null : alsoView(e);
+  if (also) art.append(also);
   // The table comes right under the quality strip; the strip already counts the filters.
   if (!codeOnly && data.ok) {
     const result = "answer" in data ? data.answer : data.result;
     art.append(el("h3", {}, data.summary ? "Details" : "Answer"),
-      answerView(result, { kind, versions: (data.source || {}).versions, summary: data.summary }));
+      answerView(result, { kind, versions: (data.source || {}).versions, summary: data.summary,
+        rerun: payload ? limit => rerunWith(e, limit) : null }));
     if (data.stdout && data.stdout.trim()) {
-      art.append(el("h3", {}, "Printed output"), el("pre", { class: "code printed" }, data.stdout.trimEnd()));
+      art.append(el("h3", {}, "Printed output"),
+        el("pre", { class: "code printed", "data-label": "Printed output" }, data.stdout.trimEnd()));
     }
   }
   const filters = filtersView(data);
@@ -3156,6 +4139,7 @@ function renderEntry(e, saved = false) {
   }
   if (!data.steps) { const notes = notesView(data.toolbox_functions); if (notes) art.append(notes); }
   if (!codeOnly) { const src = sourceView(data); if (src) art.append(src); }
+  watchScrollers(art);
   return art;
 }
 
@@ -3224,34 +4208,98 @@ function openExample(ex) {
   form.elements.code.value = ex.code;
   return form;
 }
+// The example run or opened last: Examples scrolls back to it.
+let lastExample = null;
+function markExample(li) {
+  if (lastExample) lastExample.classList.remove("lastrun");
+  lastExample = li;
+  li.classList.add("lastrun");
+}
 function exampleView(ex) {
   const open = el("button", { type: "button", class: "secondary", title: "Copy the code to Your code to change it" },
     "Open in Your code");
-  open.addEventListener("click", () => openExample(ex).elements.code.focus());
   const run = el("button", { type: "button", class: "exrun" }, "Run");
-  run.addEventListener("click", () => {
-    if (busy) return;
-    const form = openExample(ex);
-    ask("run", payloadFor(form, false), false);
-  });
-  return el("li", { class: "example" },
+  const li = el("li", { class: "example" },
     el("div", { class: "exhead" }, el("strong", {}, ex.title), el("div", { class: "exbuttons" }, run, open)),
     ex.note ? el("p", { class: "exnote" }, ex.note) : null,
     el("details", { class: "more excode" }, summaryEl("Code"),
-      el("pre", { class: "code" }, el("code", {}, ex.code.trimEnd()))));
+      el("pre", { class: "code", "data-label": `Code: ${ex.title}` }, el("code", {}, ex.code.trimEnd()))));
+  open.addEventListener("click", () => {
+    markExample(li);
+    openExample(ex).elements.code.focus();
+  });
+  run.addEventListener("click", () => {
+    if (busy) return;
+    markExample(li);
+    const form = openExample(ex);
+    ask("run", payloadFor(form, false), false);
+  });
+  return li;
 }
-document.getElementById("examples-list").replaceChildren(...NOTEBOOK_EXAMPLES.flatMap(nb => {
-  const sections = [...new Set(nb.examples.map(ex => ex.section))];
-  return [
-    el("h2", { class: "nbtitle" }, nb.title),
-    el("p", { class: "nbabout" }, nb.outcome),
-    el("div", { class: "hint" }, el("code", {}, nb.file), ` · ${nb.examples.length} examples`),
-    ...sections.map(s => el("div", {}, el("h3", {}, s),
-      el("ul", { class: "examples" }, nb.examples.filter(ex => ex.section === s).map(exampleView)))),
-  ];
-}));
+// Each notebook's examples, an index of the notebooks with their counts, and a filter
+// over every example's notebook, section, title, note and code (all words must match).
+const exBlocks = NOTEBOOK_EXAMPLES.map((nb, i) => {
+  const items = nb.examples.map(ex => ({ ex, li: exampleView(ex),
+    words: [nb.title, ex.section, ex.title, ex.note, ex.code].join(" ").toLowerCase() }));
+  const sections = [...new Set(nb.examples.map(ex => ex.section))].map(s => {
+    const mine = items.filter(it => it.ex.section === s);
+    return { node: el("div", {}, el("h3", {}, s), el("ul", { class: "examples" }, mine.map(it => it.li))), items: mine };
+  });
+  const head = el("h2", { class: "nbtitle", id: `nb-${i + 1}`, tabindex: "-1" }, nb.title);
+  const jump = el("button", { type: "button", class: "linkish" }, nb.title);
+  jump.addEventListener("click", () => {
+    head.scrollIntoView({ block: "start" });
+    head.focus({ preventScroll: true });
+  });
+  const count = el("span", { class: "n" }, String(items.length));
+  return {
+    items, sections, count, jump,
+    node: el("div", { class: "nb" }, head, el("p", { class: "nbabout" }, nb.outcome),
+      el("div", { class: "hint" }, el("code", {}, nb.file), ` · ${nb.examples.length} examples`),
+      sections.map(s => s.node)),
+    entry: el("li", {}, jump, count),
+  };
+});
+const EXAMPLE_COUNT = exBlocks.reduce((n, b) => n + b.items.length, 0);
+document.getElementById("examples-list").replaceChildren(...exBlocks.map(b => b.node));
+document.getElementById("ex-index").replaceChildren(...exBlocks.map(b => b.entry));
+const exFilter = document.getElementById("ex-filter");
+function filterExamples() {
+  const words = exFilter.value.toLowerCase().split(/\s+/).filter(Boolean);
+  let shown = 0;
+  for (const b of exBlocks) {
+    let n = 0;
+    for (const it of b.items) {
+      it.li.hidden = !words.every(w => it.words.includes(w));
+      if (!it.li.hidden) n += 1;
+    }
+    for (const s of b.sections) s.node.hidden = s.items.every(it => it.li.hidden);
+    b.node.hidden = n === 0;
+    b.count.textContent = words.length ? `${n} of ${b.items.length}` : String(b.items.length);
+    b.jump.disabled = n === 0;
+    shown += n;
+  }
+  document.getElementById("ex-count").textContent = !words.length ? `${EXAMPLE_COUNT} examples in ${exBlocks.length} notebooks` :
+    shown ? `${shown} of ${EXAMPLE_COUNT} examples` : "No example matches";
+  const empty = document.getElementById("ex-empty");
+  empty.hidden = shown > 0;
+  if (!shown) {
+    const clear = el("button", { type: "button", class: "linkish" }, "Show every example");
+    clear.addEventListener("click", () => {
+      exFilter.value = "";
+      filterExamples();
+      exFilter.focus();
+    });
+    empty.replaceChildren(`Nothing in the ${EXAMPLE_COUNT} examples' titles, sections, notes or code has ` +
+      `${words.length > 1 ? "every word of " : ""}\u201c${exFilter.value.trim()}\u201d. `, clear);
+  }
+}
+exFilter.addEventListener("input", filterExamples);
+filterExamples();
+watchScrollers(document.getElementById("examples-list"));
 
-// The gnomAD browser in a panel docked at the bottom: minimize, full window, or close.
+// The gnomAD browser in a panel: under the page, beside it from 1280px, over it on a
+// small screen; minimize, full window, or close.
 // The browser is a separate site; answers on this page still come only from Hail.
 const gb = document.getElementById("gb");
 const gbFrame = document.getElementById("gb-frame");
@@ -3264,7 +4312,28 @@ function setBrowserState(state) {
   document.getElementById("gb-min").textContent = state === "min" ? "Restore" : "Minimize";
   document.getElementById("gb-full").textContent = state === "full" ? "Dock" : "Full window";
   document.getElementById("gb-open").setAttribute("aria-expanded", String(state === "docked" || state === "full"));
+  syncCover();
 }
+// On a small screen (a phone either way up, or a short window) the docked panel takes
+// the whole window.
+const SMALL = window.matchMedia("(max-width: 560px), (max-height: 500px) and (max-width: 1279px)");
+function coversPage() {
+  const state = browserState();
+  return state === "full" || (state === "docked" && SMALL.matches);
+}
+// While the panel covers the page, the page under it is inert and focus moves into the
+// panel; Close takes focus back to the link or button that opened it.
+let gbOpener = null;
+function syncCover() {
+  const covers = coversPage();
+  if (covers === document.body.classList.contains("gb-cover")) return;
+  document.body.classList.toggle("gb-cover", covers);
+  for (const node of document.body.children) if (node !== gb && node.tagName !== "SCRIPT") node.inert = covers;
+  if (covers && !gb.contains(document.activeElement)) gb.focus();
+}
+SMALL.addEventListener("change", syncCover);
+new ResizeObserver(([entry]) => document.documentElement.style.setProperty(
+  "--gb-bar", `${Math.ceil(entry.target.getBoundingClientRect().height) + 3}px`)).observe(gb.querySelector(".gbbar"));
 function browserState() {
   if (gb.hidden) return "closed";
   return gb.classList.contains("min") ? "min" : gb.classList.contains("full") ? "full" : "docked";
@@ -3274,9 +4343,24 @@ function loadBrowser(url) {
   document.getElementById("gb-title").textContent = decodeURIComponent(new URL(url).pathname.slice(1)) || "home";
   document.getElementById("gb-tab").href = url;
 }
+// From 1280px the docked panel sits beside the page rather than under it.
+const WIDE = window.matchMedia("(min-width: 1280px)");
+function besidePage() {
+  return WIDE.matches && browserState() === "docked";
+}
+// Opening the panel under the page keeps the answer's call in sight above it.
+function dockBrowser() {
+  setBrowserState("docked");
+  const art = results[current];
+  if (besidePage() || coversPage() || !art || !art.isConnected) return;
+  const call = art.querySelector(".callband") || art;
+  if (call.getBoundingClientRect().bottom > gb.getBoundingClientRect().top || call.getBoundingClientRect().top < 0) {
+    art.scrollIntoView({ block: "start", behavior: reducedMotion ? "auto" : "smooth" });
+  }
+}
 function showBrowser(url) {
   loadBrowser(url);
-  if (["closed", "min"].includes(browserState())) setBrowserState("docked");
+  if (["closed", "min"].includes(browserState())) dockBrowser();
 }
 let answerPage = null;  // The browser page of the answer on screen, if it has one.
 function followBrowser(url) {
@@ -3287,25 +4371,33 @@ document.addEventListener("click", (event) => {
   const link = event.target.closest ? event.target.closest("a.gblink") : null;
   if (!link || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
   event.preventDefault();
+  gbOpener = link;
   showBrowser(link.href);
 });
 document.getElementById("gb-open").addEventListener("click", () => {
+  gbOpener = document.getElementById("gb-open");
   const state = browserState();
-  if (state !== "closed") setBrowserState(state === "docked" ? "min" : "docked");
+  if (state === "docked") setBrowserState("min");
+  else if (state !== "closed") dockBrowser();
   else showBrowser(answerPage || gbFrame.getAttribute("src") || `${BROWSER}/?dataset=gnomad_r4`);
 });
-document.getElementById("gb-min").addEventListener("click", () =>
-  setBrowserState(browserState() === "min" ? "docked" : "min"));
+document.getElementById("gb-min").addEventListener("click", () => {
+  if (browserState() === "min") dockBrowser();
+  else setBrowserState("min");
+});
 document.getElementById("gb-full").addEventListener("click", () =>
   setBrowserState(browserState() === "full" ? "docked" : "full"));
 document.getElementById("gb-close").addEventListener("click", () => {
+  const covered = coversPage();
+  const back = covered && gbOpener && gbOpener.isConnected ? gbOpener : document.getElementById("gb-open");
   setBrowserState("closed");
-  document.getElementById("gb-open").focus();
+  back.focus({ preventScroll: covered });
 });
 document.getElementById("gb-title").addEventListener("click", () => {
   if (browserState() === "min") setBrowserState("docked");
 });
-// Drag the top edge to resize; the frame ignores the pointer while dragging.
+// Drag the edge next to the page (top, or left beside it) to resize; the frame ignores
+// the pointer while dragging.
 const grip = document.getElementById("gb-grip");
 grip.addEventListener("pointerdown", (event) => {
   grip.setPointerCapture(event.pointerId);
@@ -3313,17 +4405,26 @@ grip.addEventListener("pointerdown", (event) => {
 });
 grip.addEventListener("pointermove", (event) => {
   if (!grip.hasPointerCapture(event.pointerId)) return;
+  if (besidePage()) {
+    const width = Math.min(Math.max(window.innerWidth - event.clientX, 420), window.innerWidth - 640);
+    document.documentElement.style.setProperty("--gb-width", `${width}px`);
+    return;
+  }
   const height = Math.min(Math.max(window.innerHeight - event.clientY, 120), window.innerHeight - 60);
   document.documentElement.style.setProperty("--gb-height", `${height}px`);
 });
 grip.addEventListener("pointerup", () => gb.classList.remove("dragging"));
 grip.addEventListener("pointercancel", () => gb.classList.remove("dragging"));
+grip.addEventListener("lostpointercapture", () => gb.classList.remove("dragging"));
 
-selectTab(Object.hasOwn(KIND_NAMES, location.hash.slice(1)) ? location.hash.slice(1) : current);
-window.addEventListener("hashchange", () => {
+selectTab(Object.hasOwn(KIND_NAMES, location.hash.slice(1)) ? location.hash.slice(1) : current, false);
+const followUrl = () => {
   const kind = location.hash.slice(1);
-  if (Object.hasOwn(KIND_NAMES, kind) && kind !== current) selectTab(kind);
-});
+  if (Object.hasOwn(KIND_NAMES, kind) && kind !== current) selectTab(kind, false);
+};
+window.addEventListener("hashchange", followUrl);
+for (const id of ["limit", "no_cache"]) document.getElementById(id).addEventListener("input", optsState);
+window.addEventListener("popstate", followUrl);
 refreshHistory();
 pruneFigures();
 </script>
