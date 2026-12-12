@@ -671,6 +671,22 @@ def public_functions() -> Dict[str, Any]:
     return funcs
 
 
+def _describe(name: str, func: Any) -> Dict[str, str]:
+    """
+    Describe one toolbox function: import line, signature, and docstring.
+
+    :param name: Function name.
+    :param func: The function.
+    :return: Dictionary with 'name', 'import', 'signature', and 'docstring'.
+    """
+    return {
+        "name": name,
+        "import": f"from {func.__module__} import {name}",
+        "signature": f"{name}{inspect.signature(func)}",
+        "docstring": inspect.getdoc(func) or "",
+    }
+
+
 def list_toolbox_functions() -> List[Dict[str, Any]]:
     """
     Describe every public toolbox function: import path, signature, docs, and filters.
@@ -682,10 +698,7 @@ def list_toolbox_functions() -> List[Dict[str, Any]]:
         notes = FUNCTION_NOTES.get(name, {})
         out.append(
             {
-                "name": name,
-                "import": f"from {func.__module__} import {name}",
-                "signature": f"{name}{inspect.signature(func)}",
-                "docstring": inspect.getdoc(func) or "",
+                **_describe(name, func),
                 "does": notes.get("does", ""),
                 "applies": notes.get("applies", []),
                 "does_not_apply": notes.get("does_not_apply", []),
@@ -732,3 +745,20 @@ def notes_for(names: List[str]) -> List[Dict[str, Any]]:
         'does_not_apply'.
     """
     return [{"function": n, **FUNCTION_NOTES.get(n, {})} for n in names]
+
+
+def function_docs(code: str) -> List[Dict[str, str]]:
+    """
+    Describe the toolbox functions a piece of code calls, so their docs can be read.
+
+    :param code: Python code.
+    :return: One dictionary per function, in order of first call, with 'name',
+        'import', 'signature', and 'docstring' from the toolbox installed here. Code
+        that is not valid Python has none.
+    """
+    try:
+        names = toolbox_calls(code)
+    except (SyntaxError, ValueError):
+        return []
+    funcs = public_functions()
+    return [_describe(n, funcs[n]) for n in names if n in funcs]

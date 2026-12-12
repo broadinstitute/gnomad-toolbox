@@ -29,6 +29,7 @@ from gnomad_toolbox import plotting
 from gnomad_toolbox.assistant import runner, session
 from gnomad_toolbox.assistant.functions import (
     FUNCTION_NOTES,
+    function_docs,
     list_toolbox_functions,
     toolbox_calls,
 )
@@ -202,6 +203,106 @@ def test_check_code_rejects(code, reason) -> None:
     """Imports outside the toolbox stack, writes, and session changes are refused."""
     with pytest.raises(CodeRejected, match=re.escape(reason)):
         check_code(code)
+
+
+@pytest.mark.parametrize(
+    "code,reason,at",
+    [
+        (
+            "x = 1\nresult = (",
+            "syntax error on line 2: '(' was never closed",
+            {"line": 2, "col": 9, "end_col": 10},
+        ),
+        (
+            "import os\nresult = 1",
+            "import of 'os'",
+            {"line": 1, "col": 0, "end_col": 9},
+        ),
+        # Columns count characters, not UTF-8 bytes.
+        (
+            "é = 'é'; result = hl.export_vcf",
+            ".export_vcf",
+            {"line": 1, "col": 18, "end_col": 31},
+        ),
+        ("x = 1", "assign its answer", {}),
+    ],
+)
+def test_rejections_say_where(code, reason, at) -> None:
+    """A refusal about one place in the code names its line and columns."""
+    with pytest.raises(CodeRejected, match=re.escape(reason)) as e:
+        check_code(code)
+    assert e.value.at == at
+    out = run_code(code, use_cache=False)
+    assert {k: out[k] for k in ("line", "col", "end_col") if k in out} == at
+
+
+def _run_offline(monkeypatch, tmp_path) -> None:
+    """Run code with no Hail session; `result` is returned as it is."""
+    monkeypatch.setenv("GNOMAD_TOOLBOX_CACHE_DIR", str(tmp_path))
+    monkeypatch.setattr(runner, "spark_context", lambda: _FakeSpark())
+    monkeypatch.setattr(runner, "init_hail", lambda: None)
+    monkeypatch.setattr(runner, "collect", lambda value, limit, label="": value)
+
+
+IMPORT_SV = "from gnomad_toolbox.filtering.variant import get_single_variant"
+
+
+@pytest.mark.parametrize(
+    "code,at,hint",
+    [
+        (
+            'x = 1\nht = get_single_variant("1-55051215-G-GA")\nresult = ht',
+            {"line": 2, "col": 5, "end_col": 23},
+            f"get_single_variant is a toolbox function: import it first, with "
+            f"`{IMPORT_SV}`.",
+        ),
+        (
+            f"{IMPORT_SV}\nresult = get_single_varient(1)",
+            {"line": 2, "col": 9, "end_col": 27},
+            "Did you mean `get_single_variant`?",
+        ),
+        (
+            "result = get_single_varient(1)",
+            {"line": 1, "col": 9, "end_col": 27},
+            "Did you mean `get_single_variant`? It is a toolbox function: import it "
+            f"first, with `{IMPORT_SV}`.",
+        ),
+        (
+            "result = hail.literal(1)",
+            {"line": 1, "col": 9, "end_col": 13},
+            "Did you mean `hl`?",
+        ),
+        # The innermost line of the code, inside a function it defines.
+        (
+            "def f():\n    return 1 / 0\n\nresult = f()",
+            {"line": 2, "col": 11, "end_col": 16},
+            None,
+        ),
+    ],
+)
+def test_failed_run_says_where_and_how_to_fix(
+    monkeypatch, tmp_path, code, at, hint
+) -> None:
+    """A failed run names the line that raised, and the import a name needs."""
+    _run_offline(monkeypatch, tmp_path)
+    out = run_code(code, use_cache=False)
+    assert not out["ok"]
+    assert {k: out[k] for k in ("line", "col", "end_col") if k in out} == at
+    assert out.get("hint") == hint
+    assert "during" not in out
+
+
+def test_error_computing_the_result_says_so(monkeypatch, tmp_path) -> None:
+    """An error from Hail's lazy computation of `result` has no line of the code."""
+    _run_offline(monkeypatch, tmp_path)
+
+    def fail(value, limit, label=""):
+        raise ValueError("bad expression")
+
+    monkeypatch.setattr(runner, "collect", fail)
+    out = run_code("x = 1\nresult = x", use_cache=False)
+    assert out["error"] == "ValueError: bad expression"
+    assert out["during"] == "result" and "line" not in out and "hint" not in out
 
 
 def test_rejected_code_never_starts_hail() -> None:
@@ -574,6 +675,29 @@ def test_toolbox_calls_in_source_order() -> None:
         "filter_by_gene_symbol",
         "filter_to_high_confidence_loftee",
     ]
+
+
+def test_function_docs_follow_the_calls() -> None:
+    """The docs come for each toolbox function the code calls, in call order."""
+    code = (
+        "from gnomad_toolbox.filtering.variant import filter_by_gene_symbol\n"
+        "from gnomad_toolbox.filtering.vep import filter_to_high_confidence_loftee\n"
+        "ht = filter_by_gene_symbol('PCSK9')\n"
+        "ht = filter_to_high_confidence_loftee(gene_symbol='PCSK9', ht=ht)\n"
+        "result = ht\n"
+    )
+    docs = function_docs(code)
+    assert [d["name"] for d in docs] == [
+        "filter_by_gene_symbol",
+        "filter_to_high_confidence_loftee",
+    ]
+    assert docs[0]["import"] == (
+        "from gnomad_toolbox.filtering.variant import filter_by_gene_symbol"
+    )
+    assert docs[0]["signature"].startswith("filter_by_gene_symbol(gene: str")
+    assert ":param" in docs[0]["docstring"]
+    assert function_docs("import hail as hl\nresult = hl.literal(1)") == []
+    assert function_docs("result = (") == []
 
 
 def test_every_public_function_has_notes() -> None:

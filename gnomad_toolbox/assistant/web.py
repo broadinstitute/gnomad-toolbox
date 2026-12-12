@@ -27,7 +27,7 @@ from urllib.parse import parse_qs, urlparse
 
 from gnomad_toolbox.assistant.columns import describe_columns
 from gnomad_toolbox.assistant.examples import notebook_examples
-from gnomad_toolbox.assistant.functions import public_functions
+from gnomad_toolbox.assistant.functions import function_docs, public_functions
 from gnomad_toolbox.assistant.recipes import (
     DATA_TYPES,
     GENE_RE,
@@ -702,6 +702,20 @@ def _run(payload: Dict[str, Any]) -> Dict[str, Any]:
     return {**out, "browser_pages": browser_pages(code)}
 
 
+def _function_docs(payload: Dict[str, Any]) -> Dict[str, Any]:
+    """
+    Give the docs of the toolbox functions a piece of code calls, for "Run it yourself".
+
+    :param payload: Request JSON (``code``).
+    :return: ``functions``: see functions.function_docs.
+    :raises ValueError: If code is not a string.
+    """
+    code = payload.get("code")
+    if not isinstance(code, str):
+        raise ValueError("code must be a string")
+    return {"functions": function_docs(code)}
+
+
 def _progress(payload: Dict[str, Any]) -> Dict[str, Any]:
     """
     Report the progress of the run in Hail, for the page's progress bar.
@@ -741,6 +755,7 @@ ROUTES = {
     "/api/run": _run,
     "/api/columns": _table_columns,
     "/api/read_list": _read_list,
+    "/api/function_docs": _function_docs,
     "/api/progress": _progress,
     "/api/cancel": _cancel,
 }

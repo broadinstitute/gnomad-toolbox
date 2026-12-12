@@ -40,6 +40,10 @@ REGION_RE = re.compile(
     r"(?:chr)?([1-9]|1[0-9]|2[0-2]|X|Y|MT|M)[-:_ ]([\d,]+)[-_ ]([\d,]+)",
     re.IGNORECASE,
 )
+RSID_RE = re.compile(r"rs\d+", re.IGNORECASE)
+# The gnomAD browser page that lists an rsID's variants. Questions never read from
+# the browser; errors only point people to it.
+RSID_URL = "https://gnomad.broadinstitute.org/variant/{}?dataset=gnomad_r4"
 GENE_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,39}")
 # Column names a gene list's header line may have.
 GENE_HEADERS = {
@@ -146,6 +150,21 @@ def _constraint_version() -> str:
     return VARIANT_DATA[release_version("exomes")]["dataset_versions"]["constraint"]
 
 
+def _constraint_note(version: str, constraint: str) -> List[str]:
+    """
+    Explain the release version passed to a constraint function, when it differs.
+
+    :param version: Exome release passed as ``version``, e.g. "4.1.1".
+    :param constraint: Constraint version the toolbox pairs with it, e.g. "4.1.2".
+    :return: A comment line, or none if the versions match.
+    """
+    if version == constraint:
+        return []
+    return [
+        f"# version is the gnomAD release ({version}); its constraint table is v{constraint}."
+    ]
+
+
 def release_versions() -> Dict[str, str]:
     """
     Return the versions questions read: each data type's release and constraint.
@@ -182,6 +201,12 @@ def normalize_variant(variant: str) -> str:
     :raises ValueError: If the ID is not chrom-pos-ref-alt.
     """
     m = VARIANT_RE.fullmatch(variant.strip())
+    if not m and RSID_RE.fullmatch(variant.strip()):
+        rsid = variant.strip().lower()
+        raise ValueError(
+            f"{variant!r} is an rsID, not a variant ID like 1-55051215-G-GA (GRCh38); "
+            f"the gnomAD browser finds its variant IDs: {RSID_URL.format(rsid)}"
+        )
     if not m:
         raise ValueError(
             f"{variant!r} is not a variant ID like 1-55051215-G-GA (GRCh38)"
@@ -1396,6 +1421,7 @@ def gene_constraint(
         [
             *_imports(functions),
             "",
+            *_constraint_note(version, constraint),
             *_call("ht", "get_gene_constraint", [f'"{gene}"', f'version="{version}"']),
             *(PERSIST_FIGURE + ["figure = plot_gene_constraint(ht)"] if plot else []),
             *out.code,
@@ -1851,6 +1877,7 @@ def gene_list_constraint(
             "",
             *_list_lines("genes", genes),
             "",
+            *_constraint_note(version, constraint),
             *_call("ht", "get_gene_constraint", ["genes", f'version="{version}"']),
             *(PERSIST_FIGURE + ["figure = plot_gene_constraint(ht)"] if plot else []),
             *out.code,
@@ -1925,6 +1952,7 @@ def constraint_plofs(gene: str) -> Recipe:
     lines = [
         *_imports(["get_observed_plofs_for_gene_constraint"]),
         "",
+        *_constraint_note(version, constraint),
         *_call(
             "ht",
             "get_observed_plofs_for_gene_constraint",
@@ -2054,7 +2082,11 @@ def age_distribution(
             f"Variant: locus and alleles equal {variant_id}.",
             "Carriers are counted from high-quality (adj) genotypes.",
         ],
-        filters_not_applied=[NO_PASS],
+        filters_not_applied=[
+            "No PASS filter: carriers are counted even if the variant fails QC, and "
+            "this answer does not show its filters (Variant › Frequencies and "
+            "annotations does)."
+        ],
         caveats=[
             "Age is known for only some samples, so the carriers counted here are "
             "fewer than the allele count.",
@@ -2635,13 +2667,17 @@ CATEGORY_NAMES = {
 }
 
 
+SUPERSCRIPT = str.maketrans("-0123456789", "⁻⁰¹²³⁴⁵⁶⁷⁸⁹")
+
+
 def format_number(x: Optional[float]) -> str:
     """
     Format a number the way the web page shows it.
 
     Integers get thousands separators. Other numbers get 4 significant digits, or
-    3 decimals in scientific notation below 0.0001, and never lose digits before the
-    decimal point (at most one decimal from 1,000 up).
+    3 decimals in scientific notation below 0.0001 (7.087 × 10⁻⁷, as prose writes
+    it), and never lose digits before the decimal point (at most one decimal from
+    1,000 up).
 
     :param x: Number, or None.
     :return: Text; "missing" for None.
@@ -2652,7 +2688,7 @@ def format_number(x: Optional[float]) -> str:
         return f"{int(x):,}"
     if abs(x) < 1e-4:
         mantissa, exponent = f"{x:.3e}".split("e")
-        return f"{mantissa}e{int(exponent)}"
+        return f"{mantissa}\u00a0×\u00a010{str(int(exponent)).translate(SUPERSCRIPT)}"
     if abs(x) >= 1000:
         return f"{x:,.1f}"
     return f"{float(f'{x:.4g}'):g}"
@@ -2875,6 +2911,7 @@ def _summary_lookup_variant(recipe: Recipe, result: Any) -> Dict[str, Any]:
         "data": f"{_label(main)}, adj genotypes",
         "variant": variant_id,
         "af": af,
+        "afs": {dt: r.get("AF") for dt, r in found.items() if dt != main},
         "qc": qc,
         **_coverage(row),
     }
@@ -2912,17 +2949,27 @@ def _summary_lookup_variants(recipe: Recipe, result: Any) -> Dict[str, Any]:
             failing = sum(1 for r in rows if r.get("filters"))
         low = sum(1 for r in rows if _coverage(r).get("low_coverage"))
         n = table["n_rows"]
-        passing = n - failing
+        # QC is read from the rows returned: when the table was cut, the counts are
+        # of the rows shown.
+        shown = len(rows) if table.get("truncated") else n
+        passing = shown - failing
         parts.append(f"{format_number(n)} in {_label(dt)}")
         qc.append(
             {
                 "data_type": _label(dt),
                 "filters": (
-                    f"{format_number(n)} found · {format_number(passing)} PASS"
+                    f"{format_number(n)} found · "
+                    + (f"of the {format_number(shown)} shown, " if shown < n else "")
+                    + f"{format_number(passing)} PASS"
                     + (f" · {format_number(failing)} fail QC" if failing else "")
                     + (f" · {format_number(low)} low coverage" if low else "")
                 ),
-                "status": "",
+                "status": "absent" if not n else "mixed" if failing else "pass",
+                "n_found": n,
+                "n_shown": shown,
+                "n_pass": passing,
+                "n_fail": failing,
+                "n_low_coverage": low,
             }
         )
     missing = [v for v in listed if v not in found_any] if complete else []
@@ -3220,6 +3267,8 @@ def _summary_gene_constraint(recipe: Recipe, result: Any) -> Dict[str, Any]:
             ]
         ),
         "data": f"{data}, {row.get('transcript')} ({which})",
+        "loeuf": row.get("loeuf"),
+        "flagged": bool(row.get("constraint_flags")),
     }
 
 

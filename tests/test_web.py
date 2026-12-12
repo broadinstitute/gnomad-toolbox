@@ -153,6 +153,7 @@ def test_recipe_browser_pages(no_hail) -> None:
         ("/api/constraint_list", {}, "list of strings"),
         ("/api/read_list", {"text": 1, "kind": "gene"}, "must be strings"),
         ("/api/read_list", {"text": "PCSK9", "kind": "nope"}, "kind must be"),
+        ("/api/function_docs", {"code": None}, "code must be a string"),
     ],
 )
 def test_bad_input_is_400(no_hail, path, payload, message) -> None:
@@ -160,6 +161,20 @@ def test_bad_input_is_400(no_hail, path, payload, message) -> None:
     status, data = web.handle_api(path, payload)
     assert status == 400
     assert message in data["error"]
+
+
+def test_function_docs_for_the_code(no_hail) -> None:
+    """Run it yourself gets the docs of each toolbox function the code calls."""
+    code = (
+        "from gnomad_toolbox.filtering.variant import get_single_variant\n"
+        "result = get_single_variant('1-55051215-G-GA')\n"
+    )
+    status, data = web.handle_api("/api/function_docs", {"code": code})
+    assert status == 200
+    (f,) = data["functions"]
+    assert f["name"] == "get_single_variant"
+    assert f["import"] == code.split("\n")[0]
+    assert "Get a single variant" in f["docstring"]
 
 
 def test_columns_catalog_and_choices(no_hail) -> None:

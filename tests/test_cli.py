@@ -283,6 +283,28 @@ def test_run_rejects_disallowed_code(no_hail, tmp_path) -> None:
     path.write_text("import os\nresult = os.listdir('.')\n")
     out = invoke("run", str(path))
     assert out.exit_code == 1 and "rejected: import of 'os'" in out.output
+    assert "Line 1: import os" in out.output
+
+
+def test_run_says_where_it_failed(monkeypatch, tmp_path) -> None:
+    """A failed run prints the line that failed and the fix, or that it was lazy."""
+    path = tmp_path / "q.py"
+    path.write_text("x = 1\n    result = get_single_variant(x)\n")
+    failed = {
+        "ok": False,
+        "error": "NameError: name 'get_single_variant' is not defined",
+    }
+    hint = "get_single_variant is a toolbox function: import it first"
+    monkeypatch.setattr(
+        cli, "run_code", lambda *a, **k: {**failed, "line": 2, "hint": hint}
+    )
+    out = CliRunner(mix_stderr=False).invoke(cli.main, ["run", str(path)])
+    assert out.exit_code == 1
+    assert "Line 2: result = get_single_variant(x)\n" + hint in out.stderr
+    monkeypatch.setattr(cli, "run_code", lambda *a, **k: {**failed, "during": "result"})
+    out = CliRunner(mix_stderr=False).invoke(cli.main, ["run", str(path)])
+    assert "Line" not in out.stderr
+    assert "Hail raised this while computing `result`" in out.stderr
 
 
 def test_run_cluster_script(no_hail, tmp_path) -> None:

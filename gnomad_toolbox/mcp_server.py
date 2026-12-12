@@ -531,7 +531,7 @@ def run_toolbox_code(
         try:
             check_code(code)
         except CodeRejected as e:
-            return {"code": code, "ok": False, "error": f"rejected: {e}"}
+            return {"code": code, "ok": False, "error": f"rejected: {e}", **e.at}
         return {
             "code": code,
             "ok": True,

@@ -21,6 +21,7 @@ a cluster (:func:`at_scale`).
 import ast
 import base64
 import contextlib
+import difflib
 import hashlib
 import io
 import json
@@ -38,7 +39,11 @@ from matplotlib.figure import Figure
 
 from gnomad_toolbox.assistant.environment import SetupError
 from gnomad_toolbox.assistant.fields import RUNNING_AT_SCALE
-from gnomad_toolbox.assistant.functions import notes_for, toolbox_calls
+from gnomad_toolbox.assistant.functions import (
+    notes_for,
+    public_functions,
+    toolbox_calls,
+)
 from gnomad_toolbox.assistant.session import init_hail, session_alive, spark_context
 from gnomad_toolbox.load_data import cache_dir
 from gnomad_toolbox.plotting import figure_bytes
@@ -248,8 +253,138 @@ class _Runs:
 _RUNS = _Runs()
 
 
+CODE_FILE = "<toolbox code>"
+"""The file name the code runs under, to find its lines in a traceback."""
+
+
 class CodeRejected(ValueError):
     """Code that the runner refuses to execute."""
+
+    def __init__(self, message: str, at: Optional[Dict[str, int]] = None) -> None:
+        """
+        Refuse code, saying where in it when the reason is one place.
+
+        :param message: Why the code is refused.
+        :param at: Where (see :func:`_position`). Default is nowhere in particular.
+        :return: None.
+        """
+        super().__init__(message)
+        self.at = at or {}
+
+
+def _position(
+    lines: List[str],
+    line: int,
+    end_line: Optional[int],
+    col: Optional[int],
+    end_col: Optional[int],
+) -> Dict[str, int]:
+    """
+    Say where a part of the code is, from Python's UTF-8 byte offsets.
+
+    :param lines: The code's lines.
+    :param line: Line the part starts on, from 1.
+    :param end_line: Line it ends on.
+    :param col: Byte offset it starts at, on its line.
+    :param end_col: Byte offset it ends at, excluded.
+    :return: Dict with 'line', and 'col' and 'end_col' (characters from 0, end
+        excluded) when the part is on one line.
+    """
+    at = {"line": line}
+    if (
+        end_line == line
+        and col is not None
+        and end_col is not None
+        and end_col > col
+        and 0 < line <= len(lines)
+    ):
+        text = lines[line - 1].encode()
+        at["col"], at["end_col"] = (
+            len(text[:b].decode("utf-8", "ignore")) for b in (col, end_col)
+        )
+    return at
+
+
+def _syntax_at(e: SyntaxError) -> Dict[str, int]:
+    """
+    Say where a syntax error is: its line, and the characters Python points at.
+
+    :param e: The error, from parsing the code.
+    :return: See :func:`_position`; empty if Python gave no line.
+    """
+    if not e.lineno:
+        return {}
+    at = {"line": e.lineno}
+    if e.offset:
+        # SyntaxError offsets count characters from 1.
+        end = (
+            e.end_offset
+            if e.end_lineno == e.lineno and (e.end_offset or 0) > e.offset
+            else e.offset + 1
+        )
+        at.update(col=e.offset - 1, end_col=end - 1)
+    return at
+
+
+def _error_at(e: BaseException, lines: List[str]) -> Dict[str, int]:
+    """
+    Find the line of the code that raised an error, and the expression it was in.
+
+    :param e: Error raised while the code ran.
+    :param lines: The code's lines.
+    :return: See :func:`_position`; empty if no line of the code is in the traceback.
+    """
+    found = None
+    tb = e.__traceback__
+    while tb is not None:
+        if tb.tb_frame.f_code.co_filename == CODE_FILE:
+            found = tb
+        tb = tb.tb_next
+    if found is None:
+        return {}
+    # Python 3.11+ knows the columns of the expression that raised the error.
+    positions = getattr(found.tb_frame.f_code, "co_positions", lambda: iter(()))()
+    pos = next(
+        (p for i, p in enumerate(positions) if i == found.tb_lasti // 2),
+        (found.tb_lineno, None, None, None),
+    )
+    if pos[0] != found.tb_lineno:
+        return {"line": found.tb_lineno}
+    return _position(lines, *pos)
+
+
+def _name_hint(e: BaseException, namespace: Dict[str, Any]) -> Optional[str]:
+    """
+    Suggest a fix for a name the code used but did not define.
+
+    :param e: Error raised while the code ran.
+    :param namespace: The code's variables when it failed.
+    :return: The import to add, or the name it is close to; None for other errors,
+        or if no name is close.
+    """
+    name = getattr(e, "name", None) if isinstance(e, NameError) else None
+    if not name:
+        return None
+    functions = public_functions()
+    defined = [n for n in namespace if not n.startswith("__")]
+    match = (
+        name
+        if name in functions
+        else next(
+            iter(difflib.get_close_matches(name, defined + list(functions))), None
+        )
+    )
+    if match is None:
+        return None
+    if match in namespace:
+        return f"Did you mean `{match}`?"
+    line = f"from {functions[match].__module__} import {match}"
+    if match == name:
+        return f"{name} is a toolbox function: import it first, with `{line}`."
+    return (
+        f"Did you mean `{match}`? It is a toolbox function: import it first, with "
+        f"`{line}`."
+    )
 
 
 def _forbidden(name: str) -> bool:
@@ -295,18 +430,34 @@ def _library_name(name: str) -> bool:
     )
 
 
+def _node_at(node: ast.AST, lines: List[str]) -> Dict[str, int]:
+    """
+    Say where a node of the parsed code is.
+
+    :param node: Statement or expression.
+    :param lines: The code's lines.
+    :return: See :func:`_position`.
+    """
+    return _position(
+        lines, node.lineno, node.end_lineno, node.col_offset, node.end_col_offset
+    )
+
+
 def check_code(code: str) -> None:
     """
     Reject code that imports outside the toolbox stack, writes, or touches the session.
 
     :param code: Python code.
     :return: None.
-    :raises CodeRejected: With the reason.
+    :raises CodeRejected: With the reason, and where in the code when it is one
+        place.
     """
+    lines = code.split("\n")
     try:
         tree = ast.parse(code)
     except SyntaxError as e:
-        raise CodeRejected(f"syntax error: {e}") from e
+        where = f" on line {e.lineno}" if e.lineno else ""
+        raise CodeRejected(f"syntax error{where}: {e.msg}", _syntax_at(e)) from e
     fields = _field_names(tree)
     for node in ast.walk(tree):
         if isinstance(node, (ast.Import, ast.ImportFrom)):
@@ -317,7 +468,9 @@ def check_code(code: str) -> None:
             )
             for name in names:
                 if name.split(".")[0] not in ALLOWED_IMPORTS:
-                    raise CodeRejected(f"import of {name!r} is not allowed")
+                    raise CodeRejected(
+                        f"import of {name!r} is not allowed", _node_at(node, lines)
+                    )
             for alias in node.names:
                 full = (
                     alias.name
@@ -325,26 +478,31 @@ def check_code(code: str) -> None:
                     else f"{node.module}.{alias.name}"
                 )
                 if any(_forbidden(p) or p.startswith("_") for p in full.split(".")):
-                    raise CodeRejected(f"import of {full!r} is not allowed")
+                    raise CodeRejected(
+                        f"import of {full!r} is not allowed", _node_at(node, lines)
+                    )
         elif isinstance(node, ast.Name) and node.id in FORBIDDEN_NAMES:
-            raise CodeRejected(f"{node.id}() is not allowed")
+            raise CodeRejected(f"{node.id}() is not allowed", _node_at(node, lines))
         elif isinstance(node, ast.Attribute):
             attr = node.attr
             if _forbidden(attr):
                 raise CodeRejected(
                     f".{attr} is not allowed (no writes, exports, or session changes; "
-                    "the Hail session is already running)"
+                    "the Hail session is already running)",
+                    _node_at(node, lines),
                 )
             if attr.startswith("_") and (attr not in fields or _library_name(attr)):
                 raise CodeRejected(
                     f".{attr} is not allowed (private names are refused; a field "
                     "starting with _ must be created by this code, with a name the "
-                    "libraries do not use)"
+                    "libraries do not use)",
+                    _node_at(node, lines),
                 )
             if isinstance(node.ctx, (ast.Store, ast.Del)):
                 raise CodeRejected(
                     f"setting .{attr} is not allowed (code may not change modules or "
-                    "objects; use annotate or select for fields)"
+                    "objects; use annotate or select for fields)",
+                    _node_at(node, lines),
                 )
     if "result" not in {
         t.id
@@ -588,7 +746,12 @@ def run_code(
         'figure' (see :func:`figure_record`) if the code assigned one; 'cancelled'
         is true if :func:`cancel` stopped the run, and 'at_scale' (see
         :func:`at_scale`) is there if the run was stopped because a Spark job of it
-        would take longer than :func:`max_job_s` allows.
+        would take longer than :func:`max_job_s` allows. A failed run says where:
+        'line' of the code (from 1), with 'col' and 'end_col' of the part Python
+        points at (characters from 0, end excluded), or 'during' ("result" or
+        "figure") if the code ran and the error came when Hail computed ``result``
+        or the figure was drawn; and 'hint', a fix for a name the code did not
+        define.
     """
     if figure_format not in FIGURE_FORMATS:
         raise ValueError(
@@ -599,7 +762,7 @@ def run_code(
     try:
         check_code(code)
     except CodeRejected as e:
-        return {**out, "ok": False, "error": f"rejected: {e}"}
+        return {**out, "ok": False, "error": f"rejected: {e}", **e.at}
     out["toolbox_functions"] = notes_for(toolbox_calls(code))
 
     path = _cache_path(code, limit, figure_format)
@@ -617,6 +780,7 @@ def run_code(
         if not _RUNS.start(ticket):
             return {**out, "ok": False, "cancelled": True, "error": CANCELLED}
         start = time.time()
+        stage = "setup"
         try:
             max_s = max_job_s()
             if max_s:
@@ -630,8 +794,11 @@ def run_code(
             init_hail()
             _RUNS.set_step("Running the code")
             with record_reads(paths), capture_stdout(stdout):
-                exec(compile(code, "<toolbox code>", "exec"), namespace)  # noqa: S102
+                stage = "code"
+                exec(compile(code, CODE_FILE, "exec"), namespace)  # noqa: S102
+                stage = "result"
                 data = collect(namespace["result"], limit)
+                stage = "figure"
                 figure = figure_record(namespace.get("figure"), figure_format)
         except Exception as e:  # Any failure of the code is reported, not raised.
             failed = {
@@ -649,7 +816,18 @@ def run_code(
                     "error": too_long_error(long_job),
                     "at_scale": at_scale(code),
                 }
-            return {**failed, "error": _short_error(e)}
+            where = (
+                {"during": stage}
+                if stage in ("result", "figure")
+                else _error_at(e, code.split("\n"))
+            )
+            hint = _name_hint(e, namespace)
+            return {
+                **failed,
+                "error": _short_error(e),
+                **where,
+                **({"hint": hint} if hint else {}),
+            }
         finally:
             _RUNS.finish()
     record = {

@@ -288,6 +288,17 @@ def test_normalize_variant_rejects(bad) -> None:
         normalize_variant(bad)
 
 
+def test_an_rsid_points_to_the_browser() -> None:
+    """An rsID is named as one, with the browser page that finds its variant IDs."""
+    with pytest.raises(ValueError) as e:
+        normalize_variant(" RS527413419 ")
+    assert str(e.value) == (
+        "' RS527413419 ' is an rsID, not a variant ID like 1-55051215-G-GA (GRCh38); "
+        "the gnomAD browser finds its variant IDs: "
+        "https://gnomad.broadinstitute.org/variant/rs527413419?dataset=gnomad_r4"
+    )
+
+
 @pytest.mark.parametrize(
     "bad", ['PCSK9")\nimport os', "PCSK9 TP53", "", "x" * 41, "'", "PCSK9\nTP53"]
 )
@@ -916,7 +927,8 @@ def _table(*rows) -> dict:
         (456260, "456,260"),
         (0.0020142024284399247, "0.002014"),
         (0.0006317119393556538, "0.0006317"),
-        (7.087e-07, "7.087e-7"),
+        (7.087e-07, "7.087\u00a0×\u00a010⁻⁷"),
+        (-1.5e-12, "-1.500\u00a0×\u00a010⁻¹²"),
         (1343103.117366, "1,343,103.1"),
         (47.127855, "47.13"),
         (0.0, "0"),
@@ -954,6 +966,7 @@ def test_lookup_variant_summary() -> None:
     )
     assert [q["status"] for q in s["qc"]] == ["pass", "fail"]
     assert s["variant"] == "chr1-55051215-G-GA" and s["af"] == 0.0020142
+    assert s["afs"] == {"exomes": 0.0006317, "genomes": 0.004773}
 
 
 def test_lookup_variant_summary_low_coverage() -> None:
@@ -967,6 +980,7 @@ def test_lookup_variant_summary_low_coverage() -> None:
                            "AF": 0.004773, "homozygote_count": 9}),
     }
     s = summarize(recipe, result)
+    assert s["afs"] == {"genomes": 0.004773}
     assert s["text"].endswith("; low coverage in exomes (AN 21% of possible).")
     exomes, genomes = s["qc"]
     assert exomes["low_coverage"] and exomes["an_share"] == 0.2079
@@ -1023,6 +1037,7 @@ def test_gene_constraint_summary() -> None:
     assert s["value"] == "1.14" and "ENST00000302118 (MANE Select)" in s["text"]
     assert "pLI 0.00, missense Z 1.24" in s["text"]
     assert "Flagged (no_exp_lof)" in s["text"]
+    assert s["loeuf"] == 1.144135 and s["flagged"]
     assert summarize(gene_constraint("PCSK9"), _table())["value"] == "Not found"
 
 
@@ -1039,6 +1054,7 @@ def test_gene_constraint_summary_percentile(percentile, rank) -> None:
     assert s["detail"].startswith(
         f"{rank} percentile of genes (lower is more constrained) · pLoF observed 57"
     )
+    assert s["loeuf"] == 1.144135 and not s["flagged"]
 
 
 def test_grouped_summary() -> None:
@@ -1236,7 +1252,7 @@ def test_summary_of_an_unexpected_shape_is_none() -> None:
         (lambda: lookup_variants([]), "The list has no variants"),
         (
             lambda: lookup_variants(["1-55051215-G-GA", "rs1", "1-2-3"]),
-            "2 of 3 entries are not valid: 'rs1' is not a variant ID",
+            "2 of 3 entries are not valid: 'rs1' is an rsID, not a variant ID",
         ),
         (lambda: lookup_variants([f"rs{i}" for i in range(5)]), r"\(and 2 more\)"),
         (
@@ -1331,6 +1347,14 @@ def test_list_recipe_text() -> None:
     assert 'ht = get_gene_constraint(genes, version="4.1.1")' in constraint.code
 
 
+@pytest.mark.parametrize("name", ["constraint", "constraint_list", "constraint_plofs"])
+def test_constraint_code_explains_the_version(name) -> None:
+    """The release passed as version is said to pair with the constraint version."""
+    lines = RECIPES[name]().code.split("\n")
+    note = "# version is the gnomAD release (4.1.1); its constraint table is v4.1.2."
+    assert lines[lines.index(note) + 1].endswith('version="4.1.1")')
+
+
 @pytest.mark.parametrize(
     "text,kind,filename,items,skipped",
     [
@@ -1408,12 +1432,31 @@ def test_lookup_variants_summary() -> None:
     assert [q["filters"] for q in s["qc"]] == [
         "2 found · 1 PASS · 1 fail QC", "1 found · 0 PASS · 1 fail QC",
     ]
+    assert [q["status"] for q in s["qc"]] == ["mixed", "mixed"]
+    assert [(q["n_found"], q["n_pass"], q["n_fail"]) for q in s["qc"]] == [
+        (2, 1, 1), (1, 0, 1),
+    ]
     assert s["missing"] == {
         "label": "Listed variants not in any table read",
         "items": ["chr1-55051215-G-T"],
     }
-    cut = {**exomes, "truncated": True}
-    assert "missing" not in summarize(recipe, {"exomes": cut, "joint": joint})
+    cut = {**exomes, "truncated": True, "n_rows": 5}
+    s = summarize(recipe, {"exomes": cut, "joint": joint})
+    assert "missing" not in s
+    # QC is counted from the rows returned, and says so when the table was cut.
+    assert s["qc"][0]["filters"] == "5 found · of the 2 shown, 1 PASS · 1 fail QC"
+    assert (s["qc"][0]["n_shown"], s["qc"][0]["n_pass"]) == (2, 1)
+    passing = _table({"locus": "chr1:55051215", "alleles": ["G", "GA"], "filters": []})
+    none = _table()
+    s = summarize(recipe, {"exomes": passing, "joint": none})
+    assert [q["status"] for q in s["qc"]] == ["pass", "absent"]
+
+
+def test_age_distribution_filters() -> None:
+    """Carrier ages say they keep failing variants and do not show the filters."""
+    (note,) = age_distribution("1-55051215-G-GA").filters_not_applied
+    assert note.startswith("No PASS filter:")
+    assert "does not show its filters" in note
 
 
 def test_gene_list_summary() -> None:

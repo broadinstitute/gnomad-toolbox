@@ -956,6 +956,17 @@ def run_file(
             click.echo(f"Figure: wrote {out['figure']['path']}")
     else:
         click.echo(f"Error: {out['error']}", err=True)
+        if out.get("line"):
+            line = code.split("\n")[out["line"] - 1]
+            click.echo(f"Line {out['line']}: {line.strip()}", err=True)
+        if out.get("during") == "result":
+            click.echo(
+                "The code ran; Hail raised this while computing `result`, so the "
+                "mistake can be on any line that builds it.",
+                err=True,
+            )
+        if out.get("hint"):
+            click.echo(out["hint"], err=True)
         if out.get("at_scale"):
             click.echo("\n" + "\n".join(format_at_scale(out["at_scale"])), err=True)
     if not out["ok"]:
