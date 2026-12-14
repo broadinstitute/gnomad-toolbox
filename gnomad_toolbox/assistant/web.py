@@ -56,6 +56,7 @@ from gnomad_toolbox.assistant.runner import (
     cancel,
     clear_cache,
     progress,
+    redraw_figure,
     run_code,
 )
 
@@ -65,6 +66,8 @@ BROWSER_URL = "https://gnomad.broadinstitute.org"
 TOKEN_ENV = "GNOMAD_TOOLBOX_UI_TOKEN"
 LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1"}
 MAX_BODY = 1_000_000
+# The most rows of a table the page downloads; ui.html's DOWNLOAD_MAX matches it.
+MAX_DOWNLOAD_ROWS = 100_000
 # Control characters in a request line are logged escaped, so a client cannot send
 # terminal escape sequences to the terminal running the server.
 CONTROL_CHARS = str.maketrans(
@@ -737,6 +740,46 @@ def _run(payload: Dict[str, Any]) -> Dict[str, Any]:
     return {**out, "browser_pages": browser_pages(code)}
 
 
+def _rows(payload: Dict[str, Any]) -> Dict[str, Any]:
+    """
+    Run an answer's code again keeping every row of its tables, for a download.
+
+    :param payload: Request JSON: ``code`` (the code that gave the answer) and
+        ``rows`` (the most rows of any of its tables, from the answer's n_rows).
+    :return: Runner output (see runner.run_code), with every row of each table.
+    :raises ValueError: If code is missing, or rows is not a whole number from 1 to
+        MAX_DOWNLOAD_ROWS.
+    """
+    code = payload.get("code")
+    if not isinstance(code, str) or not code.strip():
+        raise ValueError("code must be the code that gave the answer")
+    rows = payload.get("rows")
+    if not isinstance(rows, int) or isinstance(rows, bool) or rows < 1:
+        raise ValueError("rows must be a whole number of rows")
+    if rows > MAX_DOWNLOAD_ROWS:
+        raise ValueError(
+            f"The table has {rows:,} rows; the page downloads at most "
+            f"{MAX_DOWNLOAD_ROWS:,}. Write it to a file in your own Hail session "
+            "instead, e.g. ht.export('rows.tsv.bgz')."
+        )
+    return run_code(code, limit=rows, use_cache=not _flag(payload, "no_cache"))
+
+
+def _figure(payload: Dict[str, Any]) -> Dict[str, Any]:
+    """
+    Draw an answer's figure in an image format, to save it.
+
+    :param payload: Request JSON: ``code`` (the code that drew the figure) and
+        ``format`` ("png", "svg", or "pdf").
+    :return: See runner.redraw_figure.
+    :raises ValueError: If code is missing or the format is not known.
+    """
+    code = payload.get("code")
+    if not isinstance(code, str) or not code.strip():
+        raise ValueError("code must be the code that drew the figure")
+    return redraw_figure(code, str(payload.get("format", "")))
+
+
 def _function_docs(payload: Dict[str, Any]) -> Dict[str, Any]:
     """
     Give the docs of the toolbox functions a piece of code calls, for "Run it yourself".
@@ -825,6 +868,8 @@ ROUTES = {
     "/api/columns": _table_columns,
     "/api/read_list": _read_list,
     "/api/function_docs": _function_docs,
+    "/api/figure": _figure,
+    "/api/rows": _rows,
     "/api/cache": _cache,
     "/api/clear_cache": _clear_cache,
     "/api/progress": _progress,

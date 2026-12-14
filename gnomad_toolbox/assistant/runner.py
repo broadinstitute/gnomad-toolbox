@@ -33,6 +33,7 @@ import sys
 import tempfile
 import threading
 import time
+from collections import OrderedDict
 from importlib import metadata
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -138,6 +139,10 @@ KEEP_TMP_S = 3600
 SHARED_TMP_DIRS = ("aggregate_intermediates",)
 # Image formats a figure can be returned in.
 FIGURE_FORMATS = ("png", "svg", "pdf")
+# Figures of the latest runs, by their code, so redraw_figure can render one in
+# another format without running the code again.
+MAX_KEPT_FIGURES = 16
+_KEPT_FIGURES: "OrderedDict[str, Figure]" = OrderedDict()
 # Tables with keyed rows of at most this many scalar fields are counted and read in
 # one pass. Wider rows (e.g. a whole release row, with VEP) are read in two: one pass
 # over every row would decode all their fields.
@@ -744,6 +749,64 @@ def figure_record(value: Any, figure_format: str) -> Optional[Dict[str, str]]:
     return {"format": figure_format, "data": base64.b64encode(data).decode("ascii")}
 
 
+def _keep_figure(code: str, value: Any) -> None:
+    """
+    Keep the figure a run drew, for redraw_figure.
+
+    The oldest beyond MAX_KEPT_FIGURES are dropped. Call with _RUN_LOCK held.
+
+    :param code: The run's code.
+    :param value: The code's ``figure``, if any.
+    """
+    if not isinstance(value, Figure):
+        return
+    _KEPT_FIGURES[code] = value
+    _KEPT_FIGURES.move_to_end(code)
+    while len(_KEPT_FIGURES) > MAX_KEPT_FIGURES:
+        _KEPT_FIGURES.popitem(last=False)
+
+
+def redraw_figure(code: str, figure_format: str) -> Dict[str, Any]:
+    """
+    Draw the figure of code that ran before in an image format, e.g. to save it.
+
+    A figure one of the latest runs in this process drew is rendered again at once.
+    Otherwise (e.g. the answer came from the cache) the code runs again with
+    ``figure_format``; that output is stored like any run's, so the next request is
+    quick.
+
+    :param code: Code that assigns ``figure``.
+    :param figure_format: "png", "svg", or "pdf".
+    :return: Dict with 'ok', and either 'figure' (see figure_record) and 'redrawn'
+        ("kept", or the run's cache state), or 'error'.
+    :raises ValueError: If the format is not one of FIGURE_FORMATS.
+    """
+    if figure_format not in FIGURE_FORMATS:
+        raise ValueError(
+            f"format must be one of {', '.join(FIGURE_FORMATS)}, not "
+            f"{figure_format!r}."
+        )
+    # Rendering sets matplotlib's global style, so it waits for any run.
+    with _RUN_LOCK:
+        kept = _KEPT_FIGURES.get(code)
+        if kept is not None:
+            try:
+                figure = figure_record(kept, figure_format)
+            except Exception as e:  # A failed render is reported, not raised.
+                return {"ok": False, "error": _short_error(e)}
+            return {"ok": True, "figure": figure, "redrawn": "kept"}
+    # The rows are not needed, so the run reads as few as it can.
+    run = run_code(code, limit=1, figure_format=figure_format)
+    if not run["ok"]:
+        return {"ok": False, "error": run["error"]}
+    if "figure" not in run:
+        return {
+            "ok": False,
+            "error": "The code does not assign a matplotlib Figure to `figure`.",
+        }
+    return {"ok": True, "figure": run["figure"], "redrawn": run["cache"]}
+
+
 def run_code(
     code: str, limit: int = 50, use_cache: bool = True, figure_format: str = "png"
 ) -> Dict[str, Any]:
@@ -819,6 +882,7 @@ def run_code(
                 data = collect(namespace["result"], limit)
                 stage = "figure"
                 figure = figure_record(namespace.get("figure"), figure_format)
+                _keep_figure(code, namespace.get("figure"))
         except Exception as e:  # Any failure of the code is reported, not raised.
             failed = {
                 **out,

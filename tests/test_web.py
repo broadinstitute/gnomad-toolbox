@@ -158,6 +158,13 @@ def test_recipe_browser_pages(no_hail) -> None:
             },
             "not a column of the exomes table",
         ),
+        ("/api/figure", {"format": "svg"}, "code must be the code that drew"),
+        ("/api/figure", {"code": "result = 1", "format": "jpg"}, "png, svg, pdf"),
+        ("/api/rows", {"rows": 10}, "code must be the code that gave"),
+        ("/api/rows", {"code": "result = 1", "rows": 0}, "whole number of rows"),
+        ("/api/rows", {"code": "result = 1", "rows": "10"}, "whole number of rows"),
+        ("/api/rows", {"code": "result = 1", "rows": True}, "whole number of rows"),
+        ("/api/rows", {"code": "result = 1", "rows": 100_001}, "at most 100,000"),
         ("/api/run", {"code": "  "}, "result"),
         ("/api/run", {"code": 1}, "result"),
         ("/api/variant_list", {"variants": [1, 2]}, "list of strings"),
@@ -644,3 +651,21 @@ def test_variant_columns(no_hail) -> None:
         assert data["query"]["columns"] == chosen
         assert "cadd_phred=ht.in_silico_predictors.cadd.phred" in data["code"]
         assert "joint_AC_nfe=joint_nfe.AC" in data["code"]
+
+
+def test_download_routes(monkeypatch) -> None:
+    """Every row of an answer's tables is read again; figures are redrawn."""
+    runs, redraws = [], []
+    monkeypatch.setattr(
+        web, "run_code", lambda code, **k: runs.append((code, k)) or {"ok": True}
+    )
+    monkeypatch.setattr(
+        web, "redraw_figure", lambda code, fmt: redraws.append((code, fmt)) or {}
+    )
+    status, _ = web.handle_api("/api/rows", {"code": "result = 1", "rows": 1234})
+    assert status == 200 and runs == [("result = 1", {"limit": 1234, "use_cache": True})]
+    status, _ = web.handle_api("/api/figure", {"code": "result = 1", "format": "pdf"})
+    assert status == 200 and redraws == [("result = 1", "pdf")]
+    page = Path(web.PAGE_PATH).read_text()
+    limit = re.search(r"const DOWNLOAD_MAX = (\d+);", page)
+    assert limit and int(limit.group(1)) == web.MAX_DOWNLOAD_ROWS

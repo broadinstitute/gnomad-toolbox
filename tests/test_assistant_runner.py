@@ -9,6 +9,7 @@ import os
 import re
 import threading
 import time
+from collections import OrderedDict
 from types import SimpleNamespace
 
 import hail as hl
@@ -643,6 +644,46 @@ def test_run_returns_the_figure(monkeypatch, tmp_path) -> None:
     assert runner.figure_record(None, "png") is None
     with pytest.raises(ValueError, match="figure_format must be one of png, svg, pdf"):
         run_code("result = 1", figure_format="jpg")
+
+
+def test_redraw_figure(monkeypatch, tmp_path) -> None:
+    """A recent run's figure is drawn again at once; otherwise its code runs again."""
+    monkeypatch.setenv("GNOMAD_TOOLBOX_CACHE_DIR", str(tmp_path))
+    monkeypatch.setattr(runner, "spark_context", lambda: _FakeSpark())
+    monkeypatch.setattr(runner, "init_hail", lambda: None)
+    monkeypatch.setattr(runner, "collect", lambda value, limit, label="": value)
+    monkeypatch.setattr(runner, "_KEPT_FIGURES", OrderedDict())
+    monkeypatch.setattr(runner, "MAX_KEPT_FIGURES", 2)
+    monkeypatch.setattr(plotting, "plot_gene_constraint", lambda ht: Figure())
+    runs = []
+    real = runner.run_code
+    monkeypatch.setattr(
+        runner, "run_code", lambda code, **k: runs.append(k) or real(code, **k)
+    )
+
+    def code(n):
+        return (
+            "from gnomad_toolbox.plotting import plot_gene_constraint\n"
+            f"figure = plot_gene_constraint(None)\nresult = {n}"
+        )
+
+    assert real(code(1))["ok"]
+    out = runner.redraw_figure(code(1), "pdf")
+    assert out["ok"] and out["redrawn"] == "kept" and not runs
+    assert base64.b64decode(out["figure"]["data"]).startswith(b"%PDF")
+    # Two later figures push the first out, so its code runs again, once.
+    real(code(2))
+    real(code(3))
+    out = runner.redraw_figure(code(1), "svg")
+    assert out["ok"] and out["redrawn"] == "miss" and out["figure"]["format"] == "svg"
+    assert runs == [{"limit": 1, "figure_format": "svg"}]
+    assert runner.redraw_figure(code(1), "png")["redrawn"] == "kept"
+    out = runner.redraw_figure("result = 1", "svg")
+    assert not out["ok"] and "does not assign" in out["error"]
+    out = runner.redraw_figure("figure = 1 / 0\nresult = 1", "svg")
+    assert not out["ok"] and "division by zero" in out["error"]
+    with pytest.raises(ValueError, match="format must be one of png, svg, pdf"):
+        runner.redraw_figure(code(1), "jpg")
 
 
 def test_cluster_script_runs_the_code_unchanged() -> None:

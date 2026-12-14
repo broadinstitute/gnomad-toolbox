@@ -340,6 +340,8 @@
   .plot figcaption { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-top: 6px; font-size: var(--t-s); color: var(--ink-2); }
   .plot .fullsize { font: inherit; color: var(--link); background: none; border: 0; padding: 0; cursor: pointer; text-decoration: underline; text-underline-offset: 0.18em; }
   .plot .fullsize[hidden], .plot .swipe { display: none; }
+  .plot .linkish:disabled { color: var(--ink-2); cursor: progress; }
+  .plot .figstatus.fail { color: var(--fail); }
   .ahead { font-size: var(--t-l); line-height: 1.3; margin: 0 0 16px; overflow-wrap: break-word; }
   .ahead .q { font-family: var(--mono); font-size: var(--t-l); }
   .ahead .qd { font-weight: 400; font-size: var(--t-m); color: var(--ink-2); font-family: var(--sans); }
@@ -530,7 +532,9 @@
   .count { font-size: var(--t-s); color: var(--ink-2); margin: 16px 0 0; }
   .tablehead { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px 16px; margin: 16px 0 0; }
   .tablehead .count { margin: 0; }
-  .tablebuttons { display: flex; flex-wrap: wrap; gap: 6px; }
+  .tablebuttons { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; margin-left: auto; }
+  .dlstatus { font-size: var(--t-xs); color: var(--ink-2); }
+  .dlstatus.fail { color: var(--fail); }
   .missing-list { margin: 12px 0 0; font-size: var(--t-s); }
   .missing-list summary { cursor: pointer; color: var(--link); }
   .missing-list p { margin: 6px 0 0; font: var(--t-xs)/1.6 var(--mono); overflow-wrap: anywhere; max-height: 160px; overflow: auto; }
@@ -790,11 +794,13 @@
     .runopts > summary, .colpick > summary { min-height: 44px; }
     .colrows label { min-height: 44px; align-content: center; padding-top: 8px; padding-bottom: 8px; }
     .chip { min-height: 44px; padding: 0 10px 0 12px; }
-    .histjump, .backline .linkish, .alsolinks .linkish, .exindex .linkish, td > a.gblink, .term { position: relative; }
+    .histjump, .backline .linkish, .alsolinks .linkish, .exindex .linkish, td > a.gblink, .term,
+    .figsave a, .figsave .linkish { position: relative; }
     .exindex ol { row-gap: 20px; }
     .exfind input[type=search] { width: 100%; }
     .fndoc > summary { padding: 12px 0; }
-    .histjump::after, .backline .linkish::after, .alsolinks .linkish::after, .exindex .linkish::after, .term::after {
+    .histjump::after, .backline .linkish::after, .alsolinks .linkish::after, .exindex .linkish::after, .term::after,
+    .figsave a::after, .figsave .linkish::after {
       content: ""; position: absolute; inset: -12px -4px;
     }
     td > a.gblink::after { content: ""; position: absolute; inset: -6px -8px; }
@@ -3564,20 +3570,67 @@ function tsvText(rows) {
   });
   return [head.join("\t"), ...lines].join("\n") + "\n";
 }
-// The rows shown, as a .tsv; the label says when that is not all of the table.
-function tsvButton(t, name) {
-  const part = t.rows.length < t.n_rows;
-  const button = el("button", { type: "button", class: "small",
-    title: `The ${t.rows.length.toLocaleString("en-US")} rows shown, as tab-separated text` },
-    part ? `Download ${t.rows.length.toLocaleString("en-US")} of ${t.n_rows.toLocaleString("en-US")} rows (.tsv)` :
-      "Download .tsv");
-  button.addEventListener("click", () =>
-    saveFile(tsvText(t.rows), `gnomad-${name}.tsv`, "text/tab-separated-values"));
-  return button;
+// Downloads hold every row. An answer keeps only the rows shown, so for a table cut
+// short the code runs again keeping all of them (POST /api/rows, stored like any run),
+// up to DOWNLOAD_MAX rows (web.MAX_DOWNLOAD_ROWS); past that, the rows shown.
+const DOWNLOAD_MAX = 100000;
+const fmtCount = n => n.toLocaleString("en-US");
+function pickPath(root, path) {
+  return (path || []).reduce((v, k) => (v && typeof v === "object" ? v[k] : undefined), root);
 }
-function tableHead(t, ctx) {
-  const name = [ctx.kind, ctx.name].filter(Boolean).join("-") || "table";
-  const buttons = [tsvButton(t, name)];
+function fileName(ctx, ext) {
+  return `gnomad-${[ctx.kind, ctx.name].filter(Boolean).join("-") || "answer"}.${ext}`;
+}
+// `node` is the part of the answer the table shows (at ctx.path), `build` turns it
+// into the file's text, and `total` is the rows it has in all when the answer holds
+// fewer (0 when it holds them all).
+function downloadButton(ctx, node, build, total = 0, shown = 0, ext = "tsv") {
+  const type = ext === "json" ? "application/json" : "text/tab-separated-values";
+  const fetchAll = total > 0 && total <= DOWNLOAD_MAX && Boolean(ctx.code);
+  const label = !total ? `Download .${ext}` : fetchAll ? `Download all ${fmtCount(total)} rows (.${ext})` :
+    `Download ${fmtCount(shown)} of ${fmtCount(total)} rows (.${ext})`;
+  const button = el("button", { type: "button", class: "small", title: !total
+    ? "Every row, as a file" : fetchAll ? `Reads all ${fmtCount(total)} rows again (the answer holds ${fmtCount(shown)}), then saves them`
+      : `Downloads stop at ${fmtCount(DOWNLOAD_MAX)} rows: for all ${fmtCount(total)}, write the table with ht.export in your own Hail session` },
+  label);
+  const status = el("span", { class: "dlstatus", "aria-live": "polite" });
+  button.addEventListener("click", async () => {
+    status.classList.remove("fail");
+    status.textContent = "";
+    if (!fetchAll) {
+      saveFile(build(node), fileName(ctx, ext), type);
+      return;
+    }
+    button.disabled = true;
+    button.textContent = `Reading all ${fmtCount(total)} rows`;
+    try {
+      const res = await fetch("/api/rows", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-Toolbox-Token": TOKEN },
+        body: JSON.stringify({ code: ctx.code, rows: total }),
+      });
+      const data = await res.json();
+      if (!res.ok || data.ok === false) throw new Error(data.error || `HTTP ${res.status}`);
+      saveFile(build(pickPath(data.result, ctx.path)), fileName(ctx, ext), type);
+    } catch (err) {
+      status.classList.add("fail");
+      status.textContent = `Could not read every row: ${err.message || err}`;
+    } finally {
+      button.disabled = false;
+      button.textContent = label;
+    }
+  });
+  return el("span", { class: "dl" }, button, status);
+}
+function tableDownload(t, ctx) {
+  return downloadButton(ctx, t, node => tsvText(node.rows), t.rows.length < t.n_rows ? t.n_rows : 0, t.rows.length);
+}
+// A head with only a download, for tables that are not rows of a Table.
+function downloadHead(button) {
+  return el("div", { class: "tablehead" }, el("div", { class: "tablebuttons" }, button));
+}
+function tableHead(t, ctx, download = tableDownload(t, ctx)) {
+  const buttons = [download];
   if (t.rows.length < t.n_rows && ctx.rerun) {
     const n = Math.min(t.n_rows, MAX_ROWS);
     const more = el("button", { type: "button", class: "small", title: "Run the question again with more rows shown" },
@@ -3722,6 +3775,19 @@ function genomeOrder(a, b) {
   const [cb, pb] = at(b);
   return ca - cb || pa - pb || a.alleles.join().localeCompare(b.alleles.join());
 }
+// A variant list's tables as one row per variant, each table's fields under its name.
+function mergedRows(parts) {
+  const byId = new Map();
+  for (const [dt, t] of parts) {
+    for (const r of t.rows) {
+      const id = displayId(r.locus, r.alleles);
+      if (!byId.has(id)) byId.set(id, { locus: r.locus, alleles: r.alleles });
+      const { locus, alleles, ...rest } = r;
+      byId.get(id)[dt] = rest;
+    }
+  }
+  return [...byId.values()].sort(genomeOrder);
+}
 function listByVariant(parts, ctx, named) {
   const byId = new Map();
   for (const [dt, t] of parts) {
@@ -3772,26 +3838,34 @@ function listByVariant(parts, ctx, named) {
     n_rows: truncated ? Math.max(...parts.map(([, t]) => t.n_rows)) : rows.length,
     truncated, noun: "variant",
   };
-  return el("div", {}, tableHead(merged, { ...ctx, name: "variants" }),
+  const keys = parts.map(([k]) => k);
+  const most = Math.max(...parts.map(([, t]) => (t.rows.length < t.n_rows ? t.n_rows : 0)));
+  const download = downloadButton({ ...ctx, name: "variants" }, Object.fromEntries(parts),
+    node => tsvText(mergedRows(keys.filter(k => isTable(node[k])).map(k => [k, node[k]]))), most,
+    Math.max(...parts.map(([, t]) => t.rows.length)));
+  return el("div", {}, tableHead(merged, { ...ctx, name: "variants" }, download),
     el("div", { class: "tablebox grouped", "data-label": "Variants by table" }, el("table", {}, head, body)),
     truncNote(merged),
     el("details", { class: "more" }, summaryEl(`All fields, table by table (${parts.length} tables)`),
-      parts.map(([k, v]) => el("div", {}, el("h3", {}, named(k)), tableView(v, { ...ctx, name: k })))));
+      parts.map(([k, v]) => el("div", {}, el("h3", {}, named(k)),
+        tableView(v, { ...ctx, name: k, path: [...(ctx.path || []), k] })))));
 }
-function binsView(bins) {
+function binsView(bins, ctx = {}) {
   const total = bins.reduce((n, b) => n + b.count, 0);
   const share = n => (total ? `${(100 * n / total).toFixed(1)}%` : "—");
-  return el("div", { class: "tablebox narrow" }, el("table", {},
+  const download = downloadButton(ctx, bins, node => tsvText(node.map(b => ({
+    bin: b.bin, label: b.label, variants: b.count, share: total ? b.count / total : null }))));
+  return el("div", {}, downloadHead(download), el("div", { class: "tablebox narrow" }, el("table", {},
     el("thead", {}, el("tr", {}, el("th", {}, "Bin (adj AC and AF)"), el("th", { class: "num" }, "Variants"),
       el("th", { class: "num" }, "Share"))),
     el("tbody", {}, bins.map(b => el("tr", {}, el("th", { scope: "row", title: b.bin }, b.label),
       el("td", { class: "num" }, b.count.toLocaleString("en-US")), el("td", { class: "num" }, share(b.count)))),
     el("tr", { class: "total" }, el("th", { scope: "row" }, "Total"),
-      el("td", { class: "num" }, total.toLocaleString("en-US")), el("td", { class: "num" }, "100%")))));
+      el("td", { class: "num" }, total.toLocaleString("en-US")), el("td", { class: "num" }, "100%"))))));
 }
 // Carrier ages by age bin: heterozygous and homozygous carriers in each table, from
 // the histograms' bin_edges, bin_freq, n_smaller and n_larger.
-function ageView(ans, named) {
+function ageView(ans, named, ctx = {}) {
   const parts = Object.entries(ans || {}).filter(([, v]) => isTable(v) && v.rows.length &&
     v.rows[0].age_distributions && v.rows[0].age_distributions.age_hist_het);
   if (!parts.length) return null;
@@ -3805,7 +3879,10 @@ function ageView(ans, named) {
   });
   const fmt = n => (n === null || n === undefined ? "—" : n.toLocaleString("en-US"));
   const sum = c => c.reduce((a, b) => a + (b || 0), 0);
-  return el("div", { class: "tablebox narrow" }, el("table", {},
+  const names = parts.flatMap(([k]) => [`${k}_het`, `${k}_hom`]);
+  const download = downloadButton(ctx, labels, node => tsvText(node.map((label, i) =>
+    ({ age: label, ...Object.fromEntries(names.map((n, j) => [n, cols[j][i]])) }))));
+  return el("div", {}, downloadHead(download), el("div", { class: "tablebox narrow" }, el("table", {},
     el("thead", {},
       el("tr", {}, el("th", { rowspan: 2 }, "Age (years)"),
         parts.map(([k]) => el("th", { colspan: 2, class: "grp" }, named(k)))),
@@ -3814,7 +3891,7 @@ function ageView(ans, named) {
     el("tbody", {}, labels.map((label, i) => el("tr", {}, el("th", { scope: "row" }, label),
       cols.map(c => el("td", { class: "num" }, fmt(c[i]))))),
     el("tr", { class: "total" }, el("th", { scope: "row" }, "Total"),
-      cols.map(c => el("td", { class: "num" }, fmt(sum(c))))))));
+      cols.map(c => el("td", { class: "num" }, fmt(sum(c)))))))));
 }
 function rowLabel(r, i) {
   if (typeof r.locus !== "string") return `Row ${i + 1}`;
@@ -3823,8 +3900,8 @@ function rowLabel(r, i) {
 function tableView(t, ctx = {}) {
   if (t.n_rows === 0) return emptyNote();
   if (t.rows.length === 1) {
-    return el("div", {}, verticalTable(["Value"], [t.rows[0]], "tablebox record", keyFieldsFor(ctx)),
-      truncNote(t));
+    return el("div", {}, downloadHead(tableDownload(t, ctx)),
+      verticalTable(["Value"], [t.rows[0]], "tablebox record", keyFieldsFor(ctx)), truncNote(t));
   }
   // A few rows with many fields (e.g. ht.head(5) of a release table) read better as columns.
   const many = keysOf(t.rows.map(r => flatten(r))).length > 24 && t.rows.length <= 10;
@@ -3833,11 +3910,11 @@ function tableView(t, ctx = {}) {
   return el("div", {}, tableHead(t, ctx), view, truncNote(t));
 }
 function answerView(ans, ctx = {}) {
-  if (ctx.summary && Array.isArray(ctx.summary.bins)) return binsView(ctx.summary.bins);
+  if (ctx.summary && Array.isArray(ctx.summary.bins)) return binsView(ctx.summary.bins, ctx);
   if (isTable(ans)) return tableView(ans, ctx);
   const named = k => (ctx.versions && ctx.versions[k] ? `${k} v${ctx.versions[k]}` : k);
   if (ctx.kind === "age") {
-    const ages = ageView(ans, named);
+    const ages = ageView(ans, named, ctx);
     if (ages) return ages;
   }
   if (ans && typeof ans === "object" && !Array.isArray(ans)) {
@@ -3849,23 +3926,33 @@ function answerView(ans, ctx = {}) {
         const at = parts.findIndex(([k, v]) => k === from && v.n_rows);
         if (at > 0) parts.unshift(...parts.splice(at, 1));
         const names = parts.map(([k, v]) => (v.n_rows === 0 ? `${named(k)} (not found)` : named(k)));
-        return verticalTable(names, parts.map(([, v]) => v.rows[0]), "tablebox record", keyFieldsFor(ctx),
-          at >= 0 ? 0 : -1);
+        // The file has a row per table that has the variant, named in data_type.
+        const most = Math.max(...parts.map(([, v]) => (v.rows.length < v.n_rows ? v.n_rows : 0)));
+        const download = downloadButton(ctx, ans, node => tsvText(parts.map(([k]) => [k, node[k]])
+          .filter(([, v]) => isTable(v) && v.rows.length)
+          .flatMap(([k, v]) => v.rows.map(r => ({ data_type: k, ...r })))), most, 1);
+        return el("div", {}, downloadHead(download), verticalTable(names, parts.map(([, v]) => v.rows[0]),
+          "tablebox record", keyFieldsFor(ctx), at >= 0 ? 0 : -1));
       }
       if (parts.length > 1 && parts.every(([k, v]) => ["exomes", "genomes", "joint"].includes(k) && v.rows.every(isVariantRow))) {
         return listByVariant(parts, ctx, named);
       }
-      return el("div", {}, parts.map(([k, v]) => el("div", {}, el("h3", {}, named(k)), tableView(v, { ...ctx, name: k }))));
+      return el("div", {}, parts.map(([k, v]) => el("div", {}, el("h3", {}, named(k)),
+        tableView(v, { ...ctx, name: k, path: [...(ctx.path || []), k] }))));
     }
     // A mix, e.g. a summary and the rows it summarizes.
     if (parts.some(([, v]) => isTable(v))) {
       return el("div", {}, parts.map(([k, v]) => el("div", {}, el("h3", {}, k),
-        answerView(v, { kind: ctx.kind, rerun: ctx.rerun }))));
+        answerView(v, { kind: ctx.kind, rerun: ctx.rerun, code: ctx.code, name: k, path: [...(ctx.path || []), k] }))));
     }
-    // Values by name, e.g. variant counts by frequency bin.
-    if (parts.length) return verticalTable(["Value"], [ans]);
+    // Values by name, e.g. totals over all the variants.
+    if (parts.length) {
+      return el("div", {}, downloadHead(downloadButton(ctx, ans, node => tsvText([node]))),
+        verticalTable(["Value"], [ans]));
+    }
   }
-  return el("pre", { class: "code" }, JSON.stringify(ans, null, 2));
+  return el("div", {}, downloadHead(downloadButton(ctx, ans, node => JSON.stringify(node, null, 2) + "\n", 0, 0, "json")),
+    el("pre", { class: "code" }, JSON.stringify(ans, null, 2)));
 }
 // Keep variant IDs such as chr1-55051215-G-GA on one line in running text.
 const VARIANT_ID = /((?:chr)?(?:[1-9]|1\d|2[0-2]|X|Y|M)[-:]\d+[-:][ACGTN]+[-:][ACGTN]+)/i;
@@ -4361,7 +4448,8 @@ function renderEntry(e, saved = false) {
     const result = "answer" in data ? data.answer : data.result;
     art.append(el("h3", {}, data.summary ? "Details" : "Answer"),
       answerView(result, { kind, versions: (data.source || {}).versions, summary: data.summary,
-        columns: (data.query || {}).columns, rerun: payload ? limit => rerunWith(e, limit) : null }));
+        columns: (data.query || {}).columns, code: data.code, path: [],
+        rerun: payload ? limit => rerunWith(e, limit) : null }));
     if (data.stdout && data.stdout.trim()) {
       art.append(el("h3", {}, "Printed output"),
         el("pre", { class: "code printed", "data-label": "Printed output" }, data.stdout.trimEnd()));
@@ -4409,6 +4497,62 @@ const FIGURE_ALT = {
   run: "The figure the code assigned to figure.",
 };
 const FIGURE_TYPES = { png: "image/png", svg: "image/svg+xml", pdf: "application/pdf" };
+function figureSrc(f) {
+  return `data:${FIGURE_TYPES[f.format] || "image/png"};base64,${f.data}`;
+}
+function base64Bytes(text) {
+  const bin = atob(text);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+// Save a figure as PNG, SVG, or PDF. The format shown saves at once; the server draws
+// another from the same code (POST /api/figure): at once for a figure it drew since it
+// started, otherwise by running the code again.
+function figureSave(kind, code, shown) {
+  const status = el("span", { class: "figstatus", "aria-live": "polite" });
+  const line = el("span", { class: "figsave" }, "Save the figure as ");
+  const formats = Object.keys(FIGURE_TYPES);
+  formats.forEach((fmt, i) => {
+    if (i) line.append(i === formats.length - 1 ? " or " : ", ");
+    const name = fmt.toUpperCase();
+    const file = `gnomad-${kind}.${fmt}`;
+    if (shown && shown.format === fmt) {
+      line.append(el("a", { href: figureSrc(shown), download: file }, name));
+      return;
+    }
+    const button = el("button", { type: "button", class: "linkish" }, name);
+    button.disabled = !code;
+    button.addEventListener("click", async () => {
+      button.disabled = true;
+      status.classList.remove("fail");
+      status.textContent = `Drawing the ${name}.`;
+      const slow = setTimeout(() => {
+        status.textContent = `Drawing the ${name}. If the server no longer holds this figure, the code runs again, ` +
+          "which can take a minute.";
+      }, 2000);
+      try {
+        const res = await fetch("/api/figure", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "X-Toolbox-Token": TOKEN },
+          body: JSON.stringify({ code, format: fmt }),
+        });
+        const data = await res.json();
+        if (!res.ok || data.ok === false) throw new Error(data.error || `HTTP ${res.status}`);
+        saveFile(base64Bytes(data.figure.data), file, FIGURE_TYPES[fmt]);
+        status.textContent = "";
+      } catch (err) {
+        status.classList.add("fail");
+        status.textContent = `Could not draw the ${name}: ${err.message || err}`;
+      } finally {
+        clearTimeout(slow);
+        button.disabled = false;
+      }
+    });
+    line.append(button);
+  });
+  return [line, status];
+}
 function figureView(kind, data, id) {
   const fig = data.figure;
   if (!fig) return null;
@@ -4416,8 +4560,7 @@ function figureView(kind, data, id) {
   // A tall figure is shown at most 80% of the window high, with a button for its full
   // height; on a phone it keeps a legible width and scrolls sideways.
   const draw = (f) => {
-    const src = `data:${FIGURE_TYPES[f.format] || "image/png"};base64,${f.data}`;
-    const img = el("img", { src, alt: FIGURE_ALT[kind] || FIGURE_ALT.run });
+    const img = el("img", { src: figureSrc(f), alt: FIGURE_ALT[kind] || FIGURE_ALT.run });
     const full = el("button", { type: "button", class: "fullsize", "aria-pressed": "false" }, "Full height");
     full.hidden = true;
     full.addEventListener("click", () => {
@@ -4431,8 +4574,7 @@ function figureView(kind, data, id) {
     img.addEventListener("load", capped);
     addEventListener("resize", capped);
     return [el("div", { class: "plotbox" }, img),
-      el("figcaption", {}, el("a", { href: src, download: `gnomad-${kind}.${f.format}` },
-        `Save the figure (${f.format.toUpperCase()})`), full,
+      el("figcaption", {}, ...figureSave(kind, data.code, f), full,
         el("span", { class: "swipe" }, "Scroll sideways to see all of it."))];
   };
   if (fig.data) {
@@ -4442,7 +4584,8 @@ function figureView(kind, data, id) {
   // A saved answer: its figure is in this browser's IndexedDB, unless it was not kept.
   box.append(el("p", { class: "hint" }, "Loading the saved figure."));
   loadFigure(id).then(f => box.replaceChildren(...(f && f.data ? draw(f) : [el("p", { class: "hint" },
-    "This browser did not keep the figure; run the question again to redraw it.")])));
+    "This browser did not keep the figure; run the question again to see it, or save it from here."),
+  el("figcaption", {}, ...figureSave(kind, data.code, null))])));
   return box;
 }
 
