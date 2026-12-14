@@ -118,6 +118,13 @@
   }
   .histhead { display: flex; justify-content: space-between; align-items: baseline; margin: 0 0 8px; }
   .histhead h2 { font-size: var(--t-m); margin: 0; color: var(--heading); }
+  /* The cache on the server, above History: what it holds, and Clear. */
+  .cachebox { padding-bottom: 16px; margin-bottom: 20px; border-bottom: 1px solid var(--rule); }
+  .cachebox .hint { margin: 0; }
+  .cachebox details.more { margin-top: 6px; }
+  .cachebox details.more .hint { margin-top: 6px; }
+  .cachedone { font-size: var(--t-s); color: var(--ink); margin: 0; }
+  .cachedone:not(:empty) { margin-top: 8px; }
   .histclear {
     font: inherit; font-size: var(--t-s); color: var(--link); background: transparent; border: 0;
     padding: 2px 0; cursor: pointer; text-decoration: underline; text-underline-offset: 3px;
@@ -169,7 +176,6 @@
   form[hidden] { display: none; }
   .row { display: flex; flex-wrap: wrap; gap: 10px 24px; align-items: center; margin: 12px 0; }
   .row:has(> .field) { align-items: flex-end; }
-  .row:has(> .nest) { align-items: flex-start; }
   .field { display: flex; flex-direction: column; gap: 4px; }
   .field > span, .hint, fieldset.field > legend { font-size: var(--t-s); color: var(--ink-2); }
   fieldset.field { border: 0; margin: 0; padding: 0; min-width: 0; }
@@ -177,7 +183,6 @@
   .checks { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 20px; min-height: 42px; }
   .hint { margin: 8px 0; max-width: 75ch; }
   .row > .hint { margin: 0; }
-  .nest { display: flex; flex-direction: column; gap: 6px; }
   .term {
     font: inherit; color: inherit; background: none; border: 0; padding: 0; margin: 0; cursor: help;
     text-decoration: underline dotted var(--field); text-decoration-thickness: 1px; text-underline-offset: 3px;
@@ -190,7 +195,6 @@
   .termdef[hidden] { display: none; }
   p + .termdef { margin: -2px 0 12px; }
   .termdef dfn { font-style: normal; font-weight: 600; }
-  .nest .sub { padding-left: 24px; }
   label:has(> input:disabled) { color: var(--ink-2); }
   label { color: var(--ink); }
   input[type=text], input[type=number], select, textarea {
@@ -200,7 +204,7 @@
   input[type=text] { width: 300px; max-width: 100%; font-family: var(--mono); font-size: var(--t-m); }
   input[type=number] { width: 130px; }
   select { min-height: 42px; }
-  input[type=checkbox] { accent-color: var(--ink); width: 16px; height: 16px; vertical-align: -2px; }
+  input[type=checkbox], input[type=radio] { accent-color: var(--ink); width: 16px; height: 16px; vertical-align: -2px; }
   textarea { width: 100%; min-height: 190px; font: var(--t-s)/1.5 var(--mono); }
   textarea.code {
     background: var(--code-bg); color: var(--code-text); border-color: var(--code-line);
@@ -297,7 +301,10 @@
   .colrows input { margin: 2px 0 0; grid-row: span 2; }
   .cid { font: var(--t-xs)/1.45 var(--mono); overflow-wrap: anywhere; }
   .ctype { color: var(--ink-2); margin-left: 6px; }
+  .ctables { font: var(--t-xs)/1.45 var(--sans); color: var(--ink-2); margin-left: 6px; white-space: nowrap; }
   .cdesc { grid-column: 2; font-size: var(--t-xs); line-height: 1.4; color: var(--ink-2); }
+  .structs { list-style: none; margin: 0; padding: 0; }
+  .structs li + li { margin-top: 4px; }
   /* Group and aggregate: the grouping columns, then the aggregations, one per line. */
   .grouping { border: 0; margin: 12px 0 0; padding: 0 0 14px; min-width: 0; border-bottom: 1px solid var(--rule); }
   .grouping > legend { padding: 0; font-size: var(--t-s); font-weight: 600; color: var(--heading); }
@@ -771,11 +778,10 @@
     .histbuttons, .codebuttons, .exbuttons, .tablebuttons, .colchosen { gap: 8px; }
     .histclear { min-height: 44px; padding: 10px 0 10px 12px; }
     .rm { width: 44px; height: 44px; }
-    .row > label:not(.field), .nest label, .checks label, .histfilter, .optbody label {
+    .row > label:not(.field), .checks label, .histfilter, .optbody label {
       min-height: 44px; display: inline-flex; align-items: center; gap: 8px;
     }
     .checks { row-gap: 8px; }
-    .nest { gap: 8px; }
     input[type=text], input[type=number], input[type=search], select { min-height: 44px; }
     details.more > summary, .missing-list summary, .colcat > summary { padding-top: 12px; padding-bottom: 12px; }
     details.more, .missing-list { margin-top: 4px; }
@@ -897,6 +903,10 @@
         <label><input type="checkbox" name="transcripts"> <span>per-transcript <button type="button" class="term" data-term="vep">VEP</button> and <button type="button" class="term" data-term="loftee">LOFTEE</button></span></label>
         <label><input type="checkbox" name="plot"> figure of the AF by genetic ancestry group</label>
       </div>
+      <details class="colpick" data-tables-from="data_types">
+        <summary><svg class="icon" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 4.5 6 8l3.5-3.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Columns</span> <span class="colstatus">no extra columns</span></summary>
+        <div class="colbody"></div>
+      </details>
       <div class="buttons">
         <button class="primary" type="submit" value="run">Look up</button>
         <button class="secondary" type="submit" value="code">Show code only</button>
@@ -910,6 +920,9 @@
         <label class="field"><span>Table</span>
           <select name="data_type"><option value="exomes">exomes v4.1.1</option>
             <option value="genomes">genomes v4.1.1</option></select></label>
+        <label class="field"><span><button type="button" class="term" data-term="vep">VEP</button> version</span>
+          <select name="vep_version"><option value="105">VEP 105, GENCODE v39</option>
+            <option value="115">VEP 115, GENCODE v49</option></select></label>
         <label class="field"><span>Max allele frequency (<button type="button" class="term" data-term="adj">adj</button>)</span>
           <input type="number" autocomplete="off" name="max_af" step="any" min="0" max="1" placeholder="e.g. 0.001" value="0.001"></label>
       </div>
@@ -921,11 +934,14 @@
         <label><input type="checkbox" name="other"> other</label>
         <span class="hint consall" aria-live="polite"></span>
       </div>
+      <div class="row" role="radiogroup" aria-label="Transcripts for consequences and LOFTEE">
+        <span class="hint" aria-hidden="true">Transcripts for consequences and LOFTEE:</span>
+        <label><input type="radio" name="transcript_set" value="all" checked> all of the gene's</label>
+        <label><input type="radio" name="transcript_set" value="mane_select"> <span><button type="button" class="term" data-term="mane">MANE Select</button> only</span></label>
+        <label><input type="radio" name="transcript_set" value="canonical"> <span><button type="button" class="term" data-term="canonical">canonical</button> only</span></label>
+      </div>
       <div class="row">
-        <div class="nest">
-          <label><input type="checkbox" name="lof_hc" checked> <span><button type="button" class="term" data-term="loftee">LOFTEE</button> high-confidence pLoF in this gene</span></label>
-          <label class="sub"><input type="checkbox" name="mane_select_only"> <span>only high-confidence in the <button type="button" class="term" data-term="mane">MANE Select</button> transcript</span></label>
-        </div>
+        <label><input type="checkbox" name="lof_hc" checked> <span><button type="button" class="term" data-term="loftee">LOFTEE</button> high-confidence pLoF in this gene</span></label>
         <label><input type="checkbox" name="include_failing"> <span>include variants that fail <button type="button" class="term" data-term="qc">QC</button></span></label>
       </div>
       <div class="row" role="group" aria-label="Also show">
@@ -949,6 +965,9 @@
         <label class="field"><span>Table</span>
           <select name="data_type"><option value="exomes">exomes v4.1.1</option>
             <option value="genomes">genomes v4.1.1</option></select></label>
+        <label class="field"><span><button type="button" class="term" data-term="vep">VEP</button> version</span>
+          <select name="vep_version"><option value="105">VEP 105, GENCODE v39</option>
+            <option value="115">VEP 115, GENCODE v49</option></select></label>
         <label class="field"><span>Max allele frequency (<button type="button" class="term" data-term="adj">adj</button>)</span>
           <input type="number" autocomplete="off" name="max_af" step="any" min="0" max="1" placeholder="e.g. 0.001"></label>
       </div>
@@ -959,6 +978,12 @@
         <label><input type="checkbox" name="synonymous"> synonymous</label>
         <label><input type="checkbox" name="other"> other</label>
         <span class="hint consall" aria-live="polite"></span>
+      </div>
+      <div class="row" role="radiogroup" aria-label="Transcripts for consequences">
+        <span class="hint" aria-hidden="true">Transcripts for consequences:</span>
+        <label><input type="radio" name="transcript_set" value="all" checked> all</label>
+        <label><input type="radio" name="transcript_set" value="mane_select"> <span><button type="button" class="term" data-term="mane">MANE Select</button> only</span></label>
+        <label><input type="radio" name="transcript_set" value="canonical"> <span><button type="button" class="term" data-term="canonical">canonical</button> only</span></label>
       </div>
       <div class="row">
         <label><input type="checkbox" name="include_failing"> <span>include variants that fail <button type="button" class="term" data-term="qc">QC</button></span></label>
@@ -1006,6 +1031,10 @@ X-31241164-C-T</textarea></label>
       <p class="hint">One row per variant found, in each table; the answer names the
         variants not found. Variants spread across the genome take about 15 s per 100
         for each table.</p>
+      <details class="colpick" data-tables-from="data_types">
+        <summary><svg class="icon" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 4.5 6 8l3.5-3.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Columns</span> <span class="colstatus">no extra columns</span></summary>
+        <div class="colbody"></div>
+      </details>
       <div class="buttons">
         <button class="primary" type="submit" value="run">Look up variants</button>
         <button class="secondary" type="submit" value="code">Show code only</button>
@@ -1028,6 +1057,9 @@ APOB</textarea></label>
         <label class="field"><span>Table</span>
           <select name="data_type"><option value="exomes">exomes v4.1.1</option>
             <option value="genomes">genomes v4.1.1</option></select></label>
+        <label class="field"><span><button type="button" class="term" data-term="vep">VEP</button> version</span>
+          <select name="vep_version"><option value="105">VEP 105, GENCODE v39</option>
+            <option value="115">VEP 115, GENCODE v49</option></select></label>
         <label class="field"><span>Max allele frequency (<button type="button" class="term" data-term="adj">adj</button>)</span>
           <input type="number" autocomplete="off" name="max_af" step="any" min="0" max="1" placeholder="e.g. 0.001" value="0.001"></label>
       </div>
@@ -1039,11 +1071,14 @@ APOB</textarea></label>
         <label><input type="checkbox" name="other"> other</label>
         <span class="hint consall" aria-live="polite"></span>
       </div>
+      <div class="row" role="radiogroup" aria-label="Transcripts for consequences and LOFTEE">
+        <span class="hint" aria-hidden="true">Transcripts for consequences and LOFTEE:</span>
+        <label><input type="radio" name="transcript_set" value="all" checked> all of each gene's</label>
+        <label><input type="radio" name="transcript_set" value="mane_select"> <span><button type="button" class="term" data-term="mane">MANE Select</button> only</span></label>
+        <label><input type="radio" name="transcript_set" value="canonical"> <span><button type="button" class="term" data-term="canonical">canonical</button> only</span></label>
+      </div>
       <div class="row">
-        <div class="nest">
-          <label><input type="checkbox" name="lof_hc" checked> <span><button type="button" class="term" data-term="loftee">LOFTEE</button> high-confidence pLoF in a listed gene</span></label>
-          <label class="sub"><input type="checkbox" name="mane_select_only"> <span>only high-confidence in the gene's <button type="button" class="term" data-term="mane">MANE Select</button> transcript</span></label>
-        </div>
+        <label><input type="checkbox" name="lof_hc" checked> <span><button type="button" class="term" data-term="loftee">LOFTEE</button> high-confidence pLoF in a listed gene</span></label>
         <label><input type="checkbox" name="include_failing"> <span>include variants that fail <button type="button" class="term" data-term="qc">QC</button></span></label>
       </div>
       <div class="row" role="group" aria-label="Also show">
@@ -1078,6 +1113,9 @@ APOB</textarea></label>
         <label class="field"><span>Table</span>
           <select name="data_type"><option value="exomes">exomes v4.1.1</option>
             <option value="genomes">genomes v4.1.1</option></select></label>
+        <label class="field"><span><button type="button" class="term" data-term="vep">VEP</button> version</span>
+          <select name="vep_version"><option value="105">VEP 105, GENCODE v39</option>
+            <option value="115">VEP 115, GENCODE v49</option></select></label>
         <label class="field"><span>Max allele frequency (<button type="button" class="term" data-term="adj">adj</button>)</span>
           <input type="number" autocomplete="off" name="max_af" step="any" min="0" max="1" placeholder="e.g. 0.001"></label>
       </div>
@@ -1088,6 +1126,12 @@ APOB</textarea></label>
         <label><input type="checkbox" name="synonymous"> synonymous</label>
         <label><input type="checkbox" name="other"> other</label>
         <span class="hint consall" aria-live="polite"></span>
+      </div>
+      <div class="row" role="radiogroup" aria-label="Transcripts for consequences">
+        <span class="hint" aria-hidden="true">Transcripts for consequences:</span>
+        <label><input type="radio" name="transcript_set" value="all" checked> all</label>
+        <label><input type="radio" name="transcript_set" value="mane_select"> <span><button type="button" class="term" data-term="mane">MANE Select</button> only</span></label>
+        <label><input type="radio" name="transcript_set" value="canonical"> <span><button type="button" class="term" data-term="canonical">canonical</button> only</span></label>
       </div>
       <div class="row">
         <label><input type="checkbox" name="include_failing"> <span>include variants that fail <button type="button" class="term" data-term="qc">QC</button></span></label>
@@ -1349,7 +1393,19 @@ result = ht.select(AF=ht.freq[ht.freq_index_dict["adj"]].AF, filters=ht.filters)
 
   <div id="result"></div>
 </main>
-<aside id="history" aria-label="History">
+<aside id="history" aria-label="Cache and History">
+  <section class="cachebox" aria-labelledby="cache-title">
+    <div class="histhead">
+      <h2 id="cache-title">Cache</h2>
+      <button type="button" id="cache-clear" class="histclear" aria-label="Clear the cache" disabled>Clear</button>
+    </div>
+    <p class="hint" id="cache-size">Measuring the cache on this computer.</p>
+    <details class="more">
+      <summary><svg class="icon" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 4.5 6 8l3.5-3.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>What Clear deletes</summary>
+      <p class="hint" id="cache-note"></p>
+    </details>
+    <p class="cachedone" id="cache-done" role="status" aria-live="polite"></p>
+  </section>
   <div class="histhead">
     <h2>History</h2>
     <button type="button" id="clear" class="histclear">Clear</button>
@@ -1434,6 +1490,60 @@ function optsState() {
 }
 let current = "variant";
 let busy = false;
+// Bytes on disk, as Finder and du count them (1 MB = 1,000,000 bytes).
+function formatBytes(n) {
+  if (!n) return "0 MB";
+  if (n < 1e6) return `${Math.max(1, Math.round(n / 1e3))} KB`;
+  if (n < 1e9) return `${(n / 1e6).toFixed(n < 1e7 ? 1 : 0)} MB`;
+  return `${(n / 1e9).toFixed(1)} GB`;
+}
+function plural(n, one, many = `${one}s`) {
+  return `${n.toLocaleString("en-US")} ${n === 1 ? one : many}`;
+}
+// The cache on the server, in the side bar: saved answers and Hail's temporary files,
+// which its Clear deletes, and what it keeps. Clearing History leaves it alone.
+function showCache(c) {
+  const all = c.answers.bytes + c.hail_tmp.bytes + c.kept.bytes;
+  document.getElementById("cache-size").textContent = `${formatBytes(all)} on this computer, with ` +
+    (c.answers.files ? `${plural(c.answers.files, "saved answer")}: a question asked again is answered ` +
+      `from ${c.answers.files === 1 ? "it" : "them"} at once.`
+      : "no saved answers: each answer is saved, so a question asked again is answered at once.");
+  document.getElementById("cache-note").textContent = `The saved answers (${formatBytes(c.answers.bytes)}) ` +
+    `and Hail's temporary files (${formatBytes(c.hail_tmp.bytes)}). It keeps copies of reference ` +
+    `tables and Hail's log (${formatBytes(c.kept.bytes)}), all in ${c.dir}. ` +
+    `Clearing History leaves the cache as it is.`;
+  document.getElementById("cache-clear").disabled = !(c.answers.files || c.hail_tmp.files);
+}
+async function measureCache() {
+  try {
+    const res = await post("/api/cache", {});
+    if (res.ok) showCache(await res.json());
+  } catch (err) { /* The server is gone; the last numbers stay. */ }
+}
+measureCache();
+document.getElementById("cache-clear").addEventListener("click", async () => {
+  const button = document.getElementById("cache-clear");
+  const done = document.getElementById("cache-done");
+  button.disabled = true;
+  done.textContent = "Clearing the cache";
+  try {
+    const res = await post("/api/clear_cache", {});
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+    showCache(data.usage);
+    if (!data.ok) {
+      done.textContent = data.error;
+      return;
+    }
+    const kept = data.kept_tmp.files ? ` Kept ${formatBytes(data.kept_tmp.bytes)} of Hail's files from the last hour, which a run may still be using.` : "";
+    const gone = [data.answers.files ? plural(data.answers.files, "saved answer") : "",
+      data.hail_tmp.bytes ? `${formatBytes(data.hail_tmp.bytes)} of Hail's temporary files` : ""].filter(Boolean);
+    done.textContent = `${gone.length ? `Cleared ${gone.join(" and ")}.` : "Nothing to clear."}${kept}`;
+  } catch (err) {
+    done.textContent = `Could not clear the cache: ${err.message || err}.`;
+    measureCache();
+  }
+});
 // Names from the menus, e.g. "Variants › In a region".
 const KIND_NAMES = Object.fromEntries([...document.querySelectorAll("[data-tab]")].map(item => {
   const menu = item.closest(".menu");
@@ -1449,6 +1559,8 @@ const STARTERS = {
   age: [["1-55039870-G-A", { variant: "1-55039870-G-A" }]],
   constraint: [["LDLR", { gene: "LDLR" }]],
   constraint_plofs: [["LDLR", { gene: "LDLR" }]],
+  pext: [["1-55039870-G-A (PCSK9) with the tissue figure", { variant: "1-55039870-G-A", tissues: true, plot: true }],
+    ["19-11106578-T-A (LDLR)", { variant: "19-11106578-T-A", tissues: true, plot: false }]],
   pext_region: [["LDLR", { where: "LDLR" }]],
   coverage: [["LDLR", { where: "LDLR" }]],
   allele_number: [["LDLR", { where: "LDLR" }]],
@@ -1502,6 +1614,7 @@ function subjectOf(e) {
 }
 function takes(kind, subject) {
   const field = INPUT_FIELDS[kind];
+  if (kind === "pext" && subject && subject.type === "variant" && !isSnv(subject.value)) return false;
   return Boolean(field && subject && FIELD_TAKES[field].includes(subject.type));
 }
 // A tool with nothing asked in it on this page yet. If the last question about a
@@ -1662,7 +1775,8 @@ document.addEventListener("keydown", (event) => {
 // The request for a form: checkboxes are true/false (or lists, with data-list),
 // number boxes numbers (empty = null), data-numbers boxes lists of numbers, list
 // boxes their text (the server reads it as it reads an uploaded file), and
-// "include variants that fail QC" is sent as pass_only.
+// "include variants that fail QC" is sent as pass_only, and the Transcripts choice as
+// mane_select_only and canonical_only.
 function payloadFor(form, codeOnly) {
   const common = {
     limit: Number(document.getElementById("limit").value) || 50,
@@ -1676,6 +1790,8 @@ function payloadFor(form, codeOnly) {
     if ("list" in input.dataset) {
       p[name] = p[name] || [];
       if (input.checked) p[name].push(input.value);
+    } else if (input.type === "radio") {
+      if (input.checked) p[name] = input.value;
     } else if (input.type === "checkbox") {
       p[name] = input.checked && !input.disabled;
     } else if ("numbers" in input.dataset) {
@@ -1689,6 +1805,11 @@ function payloadFor(form, codeOnly) {
   if ("include_failing" in p) {
     p.pass_only = !p.include_failing;
     delete p.include_failing;
+  }
+  if ("transcript_set" in p) {
+    p.mane_select_only = p.transcript_set === "mane_select";
+    p.canonical_only = p.transcript_set === "canonical";
+    delete p.transcript_set;
   }
   return { ...p, ...pickerPayload(form.dataset.kind) };
 }
@@ -1777,12 +1898,17 @@ function fillForm(kind, p) {
       countList(box);
     }
     for (const input of form.querySelectorAll("input[name], select[name]")) {
-      const v = input.name === "include_failing" ? p.pass_only === false : p[input.name];
+      const v = input.name === "include_failing" ? p.pass_only === false
+        : input.name === "transcript_set" ? (p.mane_select_only ? "mane_select" : p.canonical_only ? "canonical" : "all")
+        : p[input.name];
       if ("list" in input.dataset) input.checked = Array.isArray(v) && v.includes(input.value);
+      else if (input.type === "radio") input.checked = input.value === v;
       else if (input.type === "checkbox") input.checked = Boolean(v);
       else if (Array.isArray(v)) input.value = v.join(", ");
       else if (v !== null && v !== undefined) input.value = String(v);
-      else if (input.tagName !== "SELECT") input.value = "";
+      // A question saved before a choice existed gets its default.
+      else if (input.tagName === "SELECT") input.selectedIndex = 0;
+      else input.value = "";
     }
   }
   if (p.limit) document.getElementById("limit").value = p.limit;
@@ -1795,7 +1921,8 @@ function fillForm(kind, p) {
 // Column picker: the columns of the table a form reads (POST /api/columns, from the
 // table's schema), to choose those the answer shows, or to group the variants by and
 // aggregate. Nothing chosen means the recipe's default columns, so the request leaves
-// them out.
+// them out. A variant lookup's picker adds columns to its usual fields, from the
+// tables it reads (its catalog key is e.g. "variant:exomes,joint").
 const catalogs = {};
 const pickers = {};
 function loadCatalog(table) {
@@ -1803,7 +1930,7 @@ function loadCatalog(table) {
     catalogs[table] = fetch("/api/columns", {
       method: "POST",
       headers: { "Content-Type": "application/json", "X-Toolbox-Token": TOKEN },
-      body: JSON.stringify({ table }),
+      body: JSON.stringify(table.startsWith("variant:") ? { tables: table.slice(8).split(",") } : { table }),
     }).then(async (res) => {
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
@@ -1826,7 +1953,21 @@ function crossIcon() {
   return svg;
 }
 function pickerTable(state) {
+  const from = state.box.dataset.tablesFrom;
+  if (from) {
+    const tables = [...state.form.querySelectorAll(`input[name="${from}"]:checked`)].map(i => i.value);
+    return tables.length ? `variant:${tables.join(",")}` : "";
+  }
   return state.box.dataset.table || state.form.elements[state.box.dataset.tableFrom].value;
+}
+// The tables of a catalog key in words: "exomes", "genomes or joint".
+function tableNames(key, join = "and") {
+  const t = key.startsWith("variant:") ? key.slice(8).split(",") : [key];
+  if (t.length < 2) return t[0];
+  return `${t.slice(0, -1).join(", ")}${t.length > 2 ? "," : ""} ${join} ${t[t.length - 1]}`;
+}
+function addsColumns(state) {
+  return Boolean(state.box.dataset.tablesFrom);
 }
 // Chosen columns: the defaults first, in their order, then the rest in table order.
 function orderColumns(catalog, ids) {
@@ -1842,7 +1983,7 @@ function setChosen(state, ids) {
   const defaults = state.catalog.defaults;
   const same = ordered.length === defaults.length && defaults.every(i => ordered.includes(i));
   state.chosen = same ? null : ordered;
-  state.note = ordered.length ? "" : "Choose at least one column.";
+  state.note = ordered.length || addsColumns(state) ? "" : "Choose at least one column.";
 }
 // Grouping and aggregation: the columns to group the variants by, and what to compute
 // for each group (or over all the variants when they are not grouped). Each column
@@ -1894,8 +2035,11 @@ function pickerStatus(state) {
   const aggs = `${n} aggregation${n === 1 ? "" : "s"}`;
   if (by.length) status.textContent = `grouped by ${by.join(", ")}${n ? ` · ${aggs}` : ""}`;
   else if (n) status.textContent = `${aggs} over all variants`;
-  else if (!state.chosen) status.textContent = "default columns";
-  else status.textContent = `${state.chosen.length} column${state.chosen.length === 1 ? "" : "s"}`;
+  else if (!state.chosen) status.textContent = addsColumns(state) ? "no extra columns" : "default columns";
+  else {
+    const extra = addsColumns(state) ? "extra " : "";
+    status.textContent = `${state.chosen.length} ${extra}column${state.chosen.length === 1 ? "" : "s"}`;
+  }
 }
 // What a grouped or aggregated answer holds, for the note above the column list.
 function groupNote(state) {
@@ -1916,8 +2060,16 @@ function pickerChanged(state) {
 async function syncPicker(state) {
   const table = pickerTable(state);
   const body = state.box.querySelector(".colbody");
-  if (!state.catalog || state.catalog.table !== table) {
-    if (state.box.open) body.replaceChildren(el("p", { class: "hint" }, `Reading the columns of the ${table} table.`));
+  if (!table) {
+    state.key = "";
+    body.replaceChildren(el("p", { class: "hint" }, "Tick a table to list the columns it can add."));
+    return;
+  }
+  if (!state.catalog || state.key !== table) {
+    const many = table.includes(",");
+    if (state.box.open) {
+      body.replaceChildren(el("p", { class: "hint" }, `Reading the columns of the ${tableNames(table)} table${many ? "s" : ""}.`));
+    }
     let catalog;
     try {
       catalog = await loadCatalog(table);
@@ -1927,23 +2079,25 @@ async function syncPicker(state) {
     }
     if (pickerTable(state) !== table) return;
     state.catalog = catalog;
+    state.key = table;
+    const where = tableNames(table, "or");
     const ids = new Set(catalog.columns.map(c => c.id));
     const notes = [];
     if (state.chosen) {
       const dropped = state.chosen.filter(i => !ids.has(i));
-      if (dropped.length) notes.push(`Not in ${table}, so left out: ${dropped.join(", ")}.`);
+      if (dropped.length) notes.push(`Not in ${where}, so left out: ${dropped.join(", ")}.`);
       setChosen(state, state.chosen.filter(i => ids.has(i)));
     }
     const groupable = id => !id || id === state.box.dataset.groupList ||
       catalog.columns.some(c => c.id === id && c.groupable);
     const ungrouped = state.groupBy.filter(id => !groupable(id));
-    if (ungrouped.length) notes.push(`Not in ${table}, so the variants are not grouped by ${ungrouped.join(", ")}.`);
+    if (ungrouped.length) notes.push(`Not in ${where}, so the variants are not grouped by ${ungrouped.join(", ")}.`);
     state.groupBy = state.groupBy.filter(groupable);
     const values = catalogValues(catalog);
     const known = a => !a.value || (values.has(a.value) && values.get(a.value).aggregations.includes(a.op));
     const dropped = state.aggregates.filter(a => !known(a));
     if (dropped.length) {
-      notes.push(`Not in ${table}, so not aggregated: ${dropped.map(a => `${a.op} of ${a.value}`).join(", ")}.`);
+      notes.push(`Not in ${where}, so not aggregated: ${dropped.map(a => `${a.op} of ${a.value}`).join(", ")}.`);
     }
     state.aggregates = state.aggregates.filter(known);
     state.note = notes.join(" ");
@@ -2105,8 +2259,17 @@ function buildPicker(state) {
   const body = state.box.querySelector(".colbody");
   const note = el("p", { class: "hint colnote", "aria-live": "polite" }, state.note);
   const chips = el("div", { class: "colchosen", "aria-label": "Columns shown" });
-  const fields = el("fieldset", { class: "colfields" },
-    el("legend", { class: "sr-only" }, `Columns of the ${catalog.table} v${catalog.version} table`));
+  const legend = catalog.tables
+    ? `Columns of the ${catalog.tables.map(t => `${t} v${catalog.versions[t]}`).join(", ")} table${catalog.tables.length > 1 ? "s" : ""}`
+    : `Columns of the ${catalog.table} v${catalog.version} table`;
+  const fields = el("fieldset", { class: "colfields" }, el("legend", { class: "sr-only" }, legend));
+  // A column of exomes or genomes that the other one lacks says so. The joint table's
+  // columns are its own (under its headings), so they need no tag.
+  const sites = (catalog.tables || []).filter(t => t !== "joint");
+  const inTables = c => {
+    const own = (c.tables || []).filter(t => t !== "joint");
+    return own.length && own.length < sites.length ? `${own.join(" and ")} only` : "";
+  };
   const list = el("div", { class: "collist" });
   fields.append(list);
   const boxes = new Map();
@@ -2118,11 +2281,13 @@ function buildPicker(state) {
       const input = el("input", { type: "checkbox", value: c.id, id: `col-${kind}-${c.id}` });
       boxes.set(c.id, input);
       const names = c.names.join(", ");
+      const where = inTables(c);
       const label = el("label", { title: `In the answer: ${names}` }, input,
-        el("span", { class: "cid" }, c.id, el("span", { class: "ctype" }, c.type)),
+        el("span", { class: "cid" }, c.id, el("span", { class: "ctype" }, c.type),
+          where ? el("span", { class: "ctables" }, where) : null),
         c.description ? el("span", { class: "cdesc" }, c.description) : null);
       const li = el("li", {}, label);
-      li.dataset.text = `${c.id} ${names} ${c.description}`.toLowerCase();
+      li.dataset.text = `${c.id} ${names} ${c.description} ${where}`.toLowerCase();
       return li;
     });
     const cat = el("details", { class: "colcat" }, summaryEl(name, count), el("ul", { class: "colrows" }, rows));
@@ -2184,28 +2349,32 @@ function buildPicker(state) {
   search.addEventListener("keydown", (event) => {
     if (event.key === "Enter") event.preventDefault();
   });
-  const reset = smallButton("Default columns", () => {
+  const adds = addsColumns(state);
+  const reset = adds ? null : smallButton("Default columns", () => {
     state.chosen = null;
     state.note = "";
     refresh();
     pickerChanged(state);
   });
   const clear = smallButton("Clear", () => {
-    state.chosen = [];
-    state.note = "Choose at least one column.";
+    state.chosen = adds ? null : [];
+    state.note = adds ? "" : "Choose at least one column.";
     refresh();
     pickerChanged(state);
   });
   const grouping = catalog.columns.some(c => c.groupable) ? groupingView(state, refresh) : null;
+  const about = adds ? el("p", { class: "hint" }, "The usual fields are always shown. Columns chosen here " +
+    "come after them, in each table that has them; the joint table's are under its own headings, and " +
+    "per-transcript VEP fields come once.") : null;
   const bar = el("div", { class: "colbar" },
     el("label", { class: "field" }, el("span", {}, "Find a column"), search), reset, clear);
-  body.replaceChildren(...[grouping, bar, note, chips, fields].filter(Boolean));
+  body.replaceChildren(...[grouping, about, bar, note, chips, fields].filter(Boolean));
   refresh();
 }
 function fillPicker(kind, p) {
   const state = pickers[kind];
   if (!state) return;
-  state.chosen = Array.isArray(p.columns) ? [...p.columns] : null;
+  state.chosen = Array.isArray(p.columns) && (p.columns.length || !addsColumns(state)) ? [...p.columns] : null;
   // Questions saved before grouping took several columns have one ID.
   state.groupBy = [].concat(p.group_by || []);
   state.aggregates = (Array.isArray(p.aggregates) ? p.aggregates : []).map(spec => {
@@ -2219,11 +2388,18 @@ function fillPicker(kind, p) {
 }
 for (const box of document.querySelectorAll(".colpick")) {
   const form = box.closest("form");
-  const state = { form, box, catalog: null, chosen: null, groupBy: [], aggregates: [], note: "" };
+  const state = { form, box, catalog: null, key: "", chosen: null, groupBy: [], aggregates: [], note: "" };
   pickers[form.dataset.kind] = state;
   box.addEventListener("toggle", () => {
     if (box.open) syncPicker(state);
   });
+  if (box.dataset.tablesFrom) {
+    for (const input of form.querySelectorAll(`input[name="${box.dataset.tablesFrom}"]`)) {
+      input.addEventListener("change", () => {
+        if (state.catalog || box.open) syncPicker(state);
+      });
+    }
+  }
   if (box.dataset.tableFrom) {
     form.elements[box.dataset.tableFrom].addEventListener("change", () => {
       if (state.catalog || box.open) syncPicker(state);
@@ -2296,11 +2472,21 @@ function showInputError(form, message, input = fieldFor(form, message)) {
     form.querySelector(".buttons").before(box);
   }
 }
+// pext scores SNVs only; its form says so before asking.
+function isSnv(v) {
+  const m = VARIANT_RE.exec(String(v).trim());
+  return Boolean(m) && m[3].length === 1 && m[4].length === 1;
+}
+const FORM_CHECKS = {
+  pext: { variant: v => isSnv(v) ? "" : `pext scores single-nucleotide variants only, and ${v} is an indel. ` +
+    "Try 1-55039870-G-A, a stop-gain in PCSK9." },
+};
 function checkForm(form) {
   clearInputErrors(form);
   for (const input of form.querySelectorAll("input[type=text][name]")) {
-    const check = FIELD_CHECKS[input.name];
-    const problem = check && input.value.trim() ? check(input.value.trim()) : "";
+    const v = input.value.trim();
+    const checks = [FIELD_CHECKS[input.name], (FORM_CHECKS[form.dataset.kind] || {})[input.name]];
+    const problem = v ? checks.reduce((found, check) => found || (check ? check(v) : ""), "") : "";
     if (problem) {
       showInputError(form, problem, input);
       return false;
@@ -2317,11 +2503,14 @@ const TERMS = {
     "variants, and transcript ablations."],
   loftee: ["LOFTEE", "A VEP plugin that grades each pLoF call: HC is high confidence; LC marks calls that " +
     "are likely wrong, such as a stop near the end of the gene."],
-  mane: ["MANE Select", "One transcript per gene that Ensembl and NCBI RefSeq agree on (MANE v0.95 in VEP 105)."],
+  mane: ["MANE Select", "One transcript per gene that Ensembl and NCBI RefSeq agree on (MANE v0.95 in " +
+    "VEP 105, v1.4 in VEP 115). Only the Ensembl copy counts here."],
+  canonical: ["Canonical", "Ensembl's one representative transcript per gene (in recent releases, the " +
+    "MANE Select transcript where the gene has one). Only Ensembl transcripts count here."],
   qc: ["QC", "gnomAD's variant quality filters (AC0, AS_VQSR, InbreedingCoeff). A variant that fails none " +
     "passes: its filters are empty (PASS)."],
   vep: ["VEP", "Ensembl's Variant Effect Predictor: each variant's consequence for every transcript it " +
-    "overlaps (VEP 105, GENCODE v39, in these tables)."],
+    "overlaps. These tables have VEP 105 (GENCODE v39), the toolbox's default, and VEP 115 (GENCODE v49)."],
 };
 const termDefs = new WeakMap();
 let termCount = 0;
@@ -2365,12 +2554,20 @@ document.addEventListener("keydown", (event) => {
   event.stopPropagation();
   closeTerms(termHost(term));
 });
-// With no consequence ticked, every consequence is kept: say so where the boxes are.
+// With no consequence ticked, every consequence is kept (in the chosen transcripts):
+// say so where the boxes are.
+const TRANSCRIPT_NAMES = { mane_select: "MANE Select", canonical: "canonical" };
 for (const note of document.querySelectorAll(".consall")) {
   const form = note.closest("form");
   const boxes = ["plof", "missense", "synonymous", "other"].map(n => form.elements[n]);
-  const show = () => (note.textContent = boxes.some(b => b.checked) ? "" : "None ticked: all consequences");
-  for (const box of boxes) box.addEventListener("change", show);
+  const radios = [...form.querySelectorAll("input[name=transcript_set]")];
+  const show = () => {
+    const set = radios.find(r => r.checked);
+    const only = set && TRANSCRIPT_NAMES[set.value];
+    note.textContent = boxes.some(b => b.checked) ? ""
+      : `None ticked: all consequences${only ? ` in a ${only} transcript` : ""}`;
+  };
+  for (const input of [...boxes, ...radios]) input.addEventListener("change", show);
   form.addEventListener("filled", show);
   show();
 }
@@ -2409,15 +2606,6 @@ for (const b of document.querySelectorAll("form button.primary")) {
     box.dispatchEvent(new Event("input", { bubbles: true }));
   });
   box.addEventListener("blur", () => (release = false));
-}
-// MANE Select only narrows the LOFTEE filter, so it is off while that is off.
-for (const form of document.querySelectorAll("form")) {
-  const { lof_hc: hc, mane_select_only: mane } = form.elements;
-  if (!hc || !mane) continue;
-  const sync = () => (mane.disabled = !hc.checked);
-  hc.addEventListener("change", sync);
-  form.addEventListener("filled", sync);
-  sync();
 }
 for (const form of document.querySelectorAll("form")) {
   form.addEventListener("submit", async (event) => {
@@ -2704,6 +2892,7 @@ async function ask(kind, payload, codeOnly) {
     if (!codeOnly) {
       pending = null;
       refreshHistory();
+      measureCache();
     }
   }
 }
@@ -2880,16 +3069,20 @@ function describe(e) {
   const consequences = cats.length ? cats.join(", ") : "all consequences";
   const af = p.max_af !== null && p.max_af !== undefined ? `AF <= ${p.max_af}` : null;
   const failing = p.pass_only === false ? "incl. failing QC" : null;
+  const only = p.mane_select_only ? "MANE Select" : p.canonical_only ? "canonical" : null;
+  const vep = String(p.vep_version) === "115" ? "VEP 115" : null;
   const shape = shapeOf(p);
+  const n = Array.isArray(p.columns) ? p.columns.length : 0;
+  const added = n ? `+${n} column${n === 1 ? "" : "s"}` : null;
   switch (e.kind) {
     case "variant":
       return { title: variantId(p.variant) || p.variant, detail: detail((p.data_types || []).join(", "),
-        p.ancestry && "by ancestry", p.transcripts && "transcripts") };
+        p.ancestry && "by ancestry", p.transcripts && "transcripts", added) };
     case "gene":
-      return { title: p.gene, detail: detail(p.data_type, consequences,
-        p.lof_hc && (p.mane_select_only ? "LOFTEE HC (MANE)" : "LOFTEE HC"), af, failing, shape) };
+      return { title: p.gene, detail: detail(p.data_type, vep, consequences, only,
+        p.lof_hc && "LOFTEE HC", af, failing, shape) };
     case "region":
-      return { title: p.region, detail: detail(p.data_type, consequences, af, failing, shape) };
+      return { title: p.region, detail: detail(p.data_type, vep, consequences, only, af, failing, shape) };
     case "freq_bins":
       return { title: p.where, detail: detail(p.data_type, `edges ${(p.af_cutoffs || []).join(", ")}`, failing) };
     case "age":
@@ -2907,12 +3100,13 @@ function describe(e) {
       return { title: p.gene, detail: "" };
     case "variant_list":
       return { title: listTitle(e, "variants"), detail: detail((p.data_types || []).join(", "),
-        p.ancestry && "by ancestry", p.transcripts && "transcripts") };
+        p.ancestry && "by ancestry", p.transcripts && "transcripts", added) };
     case "gene_list":
-      return { title: listTitle(e, "genes"), detail: detail(p.data_type, consequences,
-        p.lof_hc && (p.mane_select_only ? "LOFTEE HC (MANE)" : "LOFTEE HC"), af, failing, shape) };
+      return { title: listTitle(e, "genes"), detail: detail(p.data_type, vep, consequences, only,
+        p.lof_hc && "LOFTEE HC", af, failing, shape) };
     case "region_list":
-      return { title: listTitle(e, "regions"), detail: detail(p.data_type, consequences, af, failing, shape) };
+      return { title: listTitle(e, "regions"), detail: detail(p.data_type, vep, consequences, only, af,
+        failing, shape) };
     case "constraint_list":
       return { title: listTitle(e, "genes"), detail: detail(shape) };
   }
@@ -3213,6 +3407,7 @@ function cell(v, link, key = "", marks = false) {
         v.flatMap((a, i) => [i === 0 ? null : i === 1 ? ">" : ",", ...baseSpans(a, 12)]));
     }
     const scalar = v.every(x => x === null || typeof x !== "object");
+    if (v.length && !scalar && v.every(isFlatStruct)) return structsCell(v);
     return textCell(v.length === 0 ? "none" : scalar ? v.join(", ") : JSON.stringify(v));
   }
   if (link) return el("td", { class: "nowrap" }, browserLink(link, String(v)));
@@ -3301,6 +3496,26 @@ function shownRows(flat) {
   });
 }
 // Long values (e.g. a frequency array) are folded so one cell cannot fill the screen.
+// An array of flat structs (e.g. VEP fields per transcript): one struct per line, or
+// a list of values when each struct has one field.
+function isFlatStruct(x) {
+  return Boolean(x) && typeof x === "object" && !Array.isArray(x) && Object.values(x).every(y =>
+    y === null || typeof y !== "object" || (Array.isArray(y) && y.every(z => z === null || typeof z !== "object")));
+}
+function structText(y) {
+  if (y === null || y === undefined) return "—";
+  if (Array.isArray(y)) return y.join(", ");
+  return typeof y === "number" ? formatNumber(y) : String(y);
+}
+function structsCell(v) {
+  const keys = keysOf(v);
+  if (keys.length === 1) return textCell(v.map(x => structText(x[keys[0]])).join(", "));
+  const lines = v.map(x => keys.map(k => `${k} ${structText(x[k])}`).join(" · "));
+  const list = el("ol", { class: "structs" }, lines.map(t => el("li", {}, t)));
+  if (lines.join("").length <= 160) return el("td", {}, list);
+  return el("td", {}, el("details", { class: "long" },
+    summaryEl(`${v.length} entries: ${lines[0].slice(0, 40)}...`), list));
+}
 function textCell(text) {
   if (text.length <= 160) return el("td", {}, text);
   return el("td", {}, el("details", { class: "long" },
@@ -3406,8 +3621,32 @@ const KEY_FIELDS = {
   pext: ["gene_symbol", "most_severe_consequence", "lof", "lof_flags", "exp_prop_mean"],
 };
 KEY_FIELDS.variant_list = KEY_FIELDS.variant;
+// The fields a variant lookup always gives; the columns chosen in its picker are the
+// others (and transcript_consequences when a per-transcript field was chosen).
+const VARIANT_USUAL = new Set([...KEY_FIELDS.variant, "variant", "locus", "alleles", "region_flags",
+  "cmh_p_value", "stat_union_p_value", "transcript_consequences"]);
+function chosenFields(keys, columns) {
+  if (!Array.isArray(columns) || !columns.length) return [];
+  const tc = columns.some(id => id.startsWith("vep.transcript_consequences."));
+  return keys.filter(k => !VARIANT_USUAL.has(k) || (tc && k === "transcript_consequences"));
+}
+// The fields shown before "All fields": the kind's, then any columns chosen.
+function keyFieldsFor(ctx) {
+  const own = KEY_FIELDS[ctx.kind];
+  if (!own || !(ctx.columns || []).length) return own;
+  return keys => [...own, ...chosenFields(keys, ctx.columns)];
+}
+// A group's frequencies, as chosen columns name them: AC_nfe, joint_AF_XX.
+const STAT_WORDS = { AC: "allele count", AN: "allele number", AF: "allele frequency", homozygote_count: "homozygotes" };
+function fieldLabel(k) {
+  if (FIELD_LABELS[k]) return FIELD_LABELS[k];
+  const m = /^(?:(joint|exomes|genomes)_)?(AC|AN|AF|homozygote_count)_(\w+)$/.exec(k);
+  if (!m) return null;
+  const what = m[1] ? `${TABLE_WORDS[m[1]]} ${STAT_WORDS[m[2]]}` : STAT_WORDS[m[2]].replace(/^\w/, c => c.toUpperCase());
+  return `${what}, ${m[3].replace(/_/g, " ")}`;
+}
 function fieldHead(k) {
-  const label = FIELD_LABELS[k];
+  const label = fieldLabel(k);
   return el("th", { scope: "row" }, label || k, label ? el("code", {}, k) : null);
 }
 function verticalTable(columns, rowsByColumn, cls = "tablebox record", keyFields = null, source = -1, marks = null) {
@@ -3424,7 +3663,7 @@ function verticalTable(columns, rowsByColumn, cls = "tablebox record", keyFields
         if (i === source) td.classList.add("src");
         return td;
       }))))));
-  const first = (keyFields || []).filter(k => keys.includes(k));
+  const first = (typeof keyFields === "function" ? keyFields(keys) : keyFields || []).filter(k => keys.includes(k));
   const view = !first.length || first.length === keys.length ? table(keys) : el("div", {}, table(first),
     el("details", { class: "more" }, summaryEl(`All fields (${keys.length})`), table(keys)));
   if (columns.length < 2 || !cls.includes("record")) return view;
@@ -3460,7 +3699,7 @@ function wideTable(t, label = "Table") {
   const failing = anyFailing(flat);
   return el("div", { class: "tablebox", "data-label": label }, el("table", {},
     el("thead", {}, el("tr", {}, keys.map(k => el("th", { class: k === "variant" ? "vcol" : numeric(k) ? "num" : "", title: k },
-      FIELD_LABELS[k] || k)))),
+      fieldLabel(k) || k)))),
     el("tbody", {}, flat.map(r => el("tr", {}, keys.map(k => {
       const td = cell(r[k], linkFor(k, r[k], r), k, failing);
       if (k === "variant") td.classList.add("vcol");
@@ -3497,15 +3736,21 @@ function listByVariant(parts, ctx, named) {
   }
   const rows = [...byId.values()].sort(genomeOrder);
   const failing = anyFailing(rows.flatMap(r => Object.values(r.shown)));
-  const fields = LIST_FIELDS.map(([f, label]) => [f, label, parts.map(([dt]) => dt)
+  // The usual fields, then the columns chosen, each with one column per table that has it.
+  const allKeys = [...new Set(rows.flatMap(r => Object.values(r.shown).flatMap(s => Object.keys(s))))];
+  const chosen = chosenFields(allKeys, ctx.columns).map(f => [f, fieldLabel(f) || f]);
+  const fields = [...LIST_FIELDS, ...chosen].map(([f, label]) => [f, label, parts.map(([dt]) => dt)
     .filter(dt => rows.some(r => r.shown[dt] && f in r.shown[dt]))]).filter(([, , dts]) => dts.length);
+  const numeric = f => rows.every(r => Object.values(r.shown).every(s => s[f] === null || s[f] === undefined ||
+    typeof s[f] === "number"));
   const shared = SHARED_FIELDS.filter(f => rows.some(r => Object.values(r.shown).some(s => f in s)));
   const head = el("thead", {},
     el("tr", {}, el("th", { rowspan: 2, class: "vcol" }, "Variant"),
       fields.map(([f, label, dts]) => el("th", { colspan: dts.length, class: "grp gstart", title: f }, label)),
       shared.map(f => el("th", { rowspan: 2, class: "gstart", title: f }, FIELD_LABELS[f] || f))),
     el("tr", {}, fields.flatMap(([f, , dts]) => dts.map((dt, i) =>
-      el("th", { class: [i === 0 ? "gstart" : "", f === "filters" ? "" : "num"].join(" ").trim(), title: named(dt) }, dt)))));
+      el("th", { class: [i === 0 ? "gstart" : "", f !== "filters" && numeric(f) ? "num" : ""].join(" ").trim(),
+        title: named(dt) }, dt)))));
   const body = el("tbody", {}, rows.map(r => el("tr", {},
     (() => { const td = variantCell(r); td.classList.add("vcol"); return td; })(),
     fields.flatMap(([f, , dts]) => dts.map((dt, i) => {
@@ -3578,7 +3823,7 @@ function rowLabel(r, i) {
 function tableView(t, ctx = {}) {
   if (t.n_rows === 0) return emptyNote();
   if (t.rows.length === 1) {
-    return el("div", {}, verticalTable(["Value"], [t.rows[0]], "tablebox record", KEY_FIELDS[ctx.kind]),
+    return el("div", {}, verticalTable(["Value"], [t.rows[0]], "tablebox record", keyFieldsFor(ctx)),
       truncNote(t));
   }
   // A few rows with many fields (e.g. ht.head(5) of a release table) read better as columns.
@@ -3604,7 +3849,7 @@ function answerView(ans, ctx = {}) {
         const at = parts.findIndex(([k, v]) => k === from && v.n_rows);
         if (at > 0) parts.unshift(...parts.splice(at, 1));
         const names = parts.map(([k, v]) => (v.n_rows === 0 ? `${named(k)} (not found)` : named(k)));
-        return verticalTable(names, parts.map(([, v]) => v.rows[0]), "tablebox record", KEY_FIELDS[ctx.kind],
+        return verticalTable(names, parts.map(([, v]) => v.rows[0]), "tablebox record", keyFieldsFor(ctx),
           at >= 0 ? 0 : -1);
       }
       if (parts.length > 1 && parts.every(([k, v]) => ["exomes", "genomes", "joint"].includes(k) && v.rows.every(isVariantRow))) {
@@ -4116,7 +4361,7 @@ function renderEntry(e, saved = false) {
     const result = "answer" in data ? data.answer : data.result;
     art.append(el("h3", {}, data.summary ? "Details" : "Answer"),
       answerView(result, { kind, versions: (data.source || {}).versions, summary: data.summary,
-        rerun: payload ? limit => rerunWith(e, limit) : null }));
+        columns: (data.query || {}).columns, rerun: payload ? limit => rerunWith(e, limit) : null }));
     if (data.stdout && data.stdout.trim()) {
       art.append(el("h3", {}, "Printed output"),
         el("pre", { class: "code printed", "data-label": "Printed output" }, data.stdout.trimEnd()));
