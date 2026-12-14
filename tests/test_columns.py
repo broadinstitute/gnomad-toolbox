@@ -18,6 +18,8 @@ from gnomad_toolbox.assistant.columns import (
     MAX_COLUMNS,
     MAX_GROUP_BY,
     TABLES,
+    VARIANT_SHOWN,
+    VARIANT_TABLES,
     _arg_names,
     _by_id,
     aggregate_words,
@@ -26,8 +28,10 @@ from gnomad_toolbox.assistant.columns import (
     check_aggregates,
     check_columns,
     check_group_by,
+    check_variant_columns,
     column_words,
     describe_columns,
+    describe_variant_columns,
     group_lines,
     group_names,
     hail_path,
@@ -38,6 +42,7 @@ from gnomad_toolbox.assistant.columns import (
     table_values,
     totals_lines,
     type_name,
+    variant_column_tables,
 )
 from gnomad_toolbox.assistant.recipes import release_version
 from tests.test_assistant_runner import constraint_stand_in
@@ -501,3 +506,73 @@ def test_group_and_totals_lines() -> None:
     assert group_names("exomes", ["filters", "regions"]) == ["filters", "regions"]
     with pytest.raises(ValueError, match="both be named 'a'"):
         _arg_names(["a=ht.a", "b=ht.b", "a=ht.c"])
+
+
+@pytest.mark.parametrize("table", VARIANT_TABLES)
+def test_variant_shown_columns_exist(table) -> None:
+    """The fields a variant lookup always shows are columns of its table."""
+    assert set(VARIANT_SHOWN[table]) <= set(_by_id(table))
+
+
+def test_describe_variant_columns() -> None:
+    """A variant lookup can add the columns it does not show, from the tables it reads."""
+    out = describe_variant_columns(["joint", "genomes", "exomes"])
+    assert out["table"] == "variant"
+    assert out["tables"] == ["exomes", "genomes", "joint"]
+    assert out["versions"] == {
+        t: table_schemas()[t]["version"] for t in ("exomes", "genomes", "joint")
+    }
+    assert out["defaults"] == [] and out["aggregations"] == {}
+    by_id = {c["id"]: c for c in out["columns"]}
+    assert len(by_id) == len(out["columns"])
+    assert by_id["in_silico_predictors.cadd.phred"]["tables"] == ["exomes", "genomes"]
+    assert by_id["freq[ami_adj]"]["tables"] == ["genomes"]
+    assert by_id["joint.freq[nfe_adj]"]["tables"] == ["joint"]
+    assert by_id["vep.transcript_consequences.impact"]["names"] == [
+        "transcript_consequences"
+    ]
+    assert not any(i.startswith("region_flags.") for i in by_id)
+    for table in VARIANT_TABLES:
+        assert not set(VARIANT_SHOWN[table]) & set(by_id)
+    assert not any(c["groupable"] or c["aggregate"] for c in out["columns"])
+    assert {c["category"] for c in out["columns"]} == set(out["categories"])
+    found = describe_variant_columns(["genomes"], search="cadd phred")
+    assert [c["id"] for c in found["columns"]] == ["in_silico_predictors.cadd.phred"]
+    assert found["versions"] == {"genomes": table_schemas()["genomes"]["version"]}
+
+
+def test_check_variant_columns() -> None:
+    """No columns is allowed; repeats are dropped; each column names its tables."""
+    assert check_variant_columns(["exomes"], []) == []
+    tables = ["exomes", "genomes", "joint"]
+    ids = [" freq[nfe_adj]", "joint.freq[nfe_adj]", "freq[nfe_adj]"]
+    assert check_variant_columns(tables, ids) == ["freq[nfe_adj]", "joint.freq[nfe_adj]"]
+    assert variant_column_tables(tables, ["freq[nfe_adj]", "joint.freq[nfe_adj]"]) == {
+        "freq[nfe_adj]": ("exomes", "genomes"),
+        "joint.freq[nfe_adj]": ("joint",),
+    }
+
+
+@pytest.mark.parametrize(
+    "tables,ids,error",
+    [
+        (["exomes"], ["filters"], "'filters' is shown already"),
+        (["exomes"], ["region_flags.lcr"], "is shown already"),
+        (["joint"], ["joint.grpmax.AF"], "is shown already"),
+        (["exomes"], ["joint.freq[adj]"], "not a column of the exomes table;"),
+        (["exomes", "genomes"], ["nope"], "of the exomes or genomes tables;"),
+        (["exomes"], "filters", "list of column IDs"),
+        ([], ["filters"], "Choose at least one of exomes, genomes, joint"),
+        (
+            ["exomes"],
+            [c["id"] for c in describe_variant_columns(["exomes"])["columns"]][
+                : MAX_COLUMNS + 1
+            ],
+            "at most",
+        ),
+    ],
+)
+def test_check_variant_columns_rejects(tables, ids, error) -> None:
+    """Columns always shown, or in none of the tables read, are refused."""
+    with pytest.raises(ValueError, match=error):
+        check_variant_columns(tables, ids)

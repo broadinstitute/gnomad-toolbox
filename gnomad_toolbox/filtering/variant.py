@@ -13,6 +13,7 @@ from gnomad_toolbox.load_data import (
     _closed_range,
     _get_dataset,
     _require_fields,
+    get_compatible_dataset_versions,
     get_gencode_features,
 )
 
@@ -137,21 +138,32 @@ def _filter_to_ranges(
 
 
 def _gene_ranges(
-    ht: hl.Table, genes: List[str], exon_padding_bp: int
+    ht: hl.Table,
+    genes: List[str],
+    exon_padding_bp: int,
+    use_latest: bool = False,
+    version: Optional[str] = None,
 ) -> Dict[Tuple[str, str], List[Tuple[int, int]]]:
     """
     Work out where the variants of genes lie, from GENCODE rows read once.
 
-    The GENCODE version is the default one for the table's reference genome.
+    The GENCODE version is the default one for the table's reference genome, or
+    with `use_latest` the latest one paired with the gnomAD version.
 
     :param ht: Table the genes' variants are taken from.
     :param genes: Gencode gene symbols.
     :param exon_padding_bp: Number of base pairs to pad the features.
+    :param use_latest: Whether to use the latest GENCODE version (v49 for v4.1.1).
+    :param version: gnomAD version of the table, for use_latest. Default is the
+        session version.
     :return: Merged, sorted closed position ranges for each gene and contig.
     """
-    build = get_reference_genome(ht.locus).name
-    version = RESOURCES_BY_BUILD[build].reference_data.gencode.default_version
-    return _gene_regions(get_gencode_features(genes, version=version), exon_padding_bp)
+    if use_latest:
+        gencode = get_compatible_dataset_versions("gencode", version, use_latest=True)
+    else:
+        build = get_reference_genome(ht.locus).name
+        gencode = RESOURCES_BY_BUILD[build].reference_data.gencode.default_version
+    return _gene_regions(get_gencode_features(genes, version=gencode), exon_padding_bp)
 
 
 def _by_contig(
@@ -304,7 +316,9 @@ def filter_by_regions(regions: List[str], **kwargs) -> hl.Table:
     )
 
 
-def filter_by_gene_symbol(gene: str, exon_padding_bp: int = 75, **kwargs) -> hl.Table:
+def filter_by_gene_symbol(
+    gene: str, exon_padding_bp: int = 75, use_latest: bool = False, **kwargs
+) -> hl.Table:
     """
     Filter variants by gene symbol.
 
@@ -320,6 +334,9 @@ def filter_by_gene_symbol(gene: str, exon_padding_bp: int = 75, **kwargs) -> hl.
 
     :param gene: Gencode gene symbol.
     :param exon_padding_bp: Number of base pairs to pad the intervals. Default is 75bp.
+    :param use_latest: If True, find the gene in GENCODE v49 (paired with VEP 115)
+        instead of v39 (paired with VEP 105). Only supported from gnomAD v4.1.1.
+        Default is False.
     :param kwargs: Arguments to pass to `_get_dataset`.
     :return: Table with variants in the specified gene.
     """
@@ -328,7 +345,9 @@ def filter_by_gene_symbol(gene: str, exon_padding_bp: int = 75, **kwargs) -> hl.
 
     # The gnomAD browser will display variants in CDS regions if present, otherwise UTR,
     # and finally exons, padded but kept within the gene's interval.
-    regions = _gene_ranges(ht, [gene], exon_padding_bp)
+    regions = _gene_ranges(
+        ht, [gene], exon_padding_bp, use_latest, kwargs.get("version")
+    )
     if not regions:
         raise ValueError(f"No intervals match the gene symbol {gene}")
 
@@ -424,7 +443,7 @@ def _gene_regions(
 
 
 def filter_by_gene_symbols(
-    genes: List[str], exon_padding_bp: int = 75, **kwargs
+    genes: List[str], exon_padding_bp: int = 75, use_latest: bool = False, **kwargs
 ) -> hl.Table:
     """
     Filter variants to several genes, as filter_by_gene_symbol does for one.
@@ -439,6 +458,9 @@ def filter_by_gene_symbols(
 
     :param genes: Gencode gene symbols.
     :param exon_padding_bp: Number of base pairs to pad the features. Default is 75bp.
+    :param use_latest: If True, find the genes in GENCODE v49 (paired with VEP 115)
+        instead of v39 (paired with VEP 105). Only supported from gnomAD v4.1.1.
+        Default is False.
     :param kwargs: Arguments to pass to `_get_dataset`.
     :return: Table with the variants in the genes and a `gene_symbols` field.
     """
@@ -449,7 +471,9 @@ def filter_by_gene_symbols(
     ht = _get_dataset(dataset="variant", **kwargs)
     build = get_reference_genome(ht.locus).name
 
-    regions = _gene_ranges(ht, genes, exon_padding_bp)
+    regions = _gene_ranges(
+        ht, genes, exon_padding_bp, use_latest, kwargs.get("version")
+    )
     if not regions:
         raise ValueError(f"No intervals match the gene symbols {', '.join(genes)}")
 

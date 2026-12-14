@@ -181,6 +181,46 @@ def save_figure(out: Dict[str, Any], plot_path: Optional[str]) -> None:
             f.write(base64.b64decode(figure["data"]))
 
 
+def transcript_options(loftee: bool) -> Callable[[Callable], Callable]:
+    """
+    Options choosing the transcripts that give consequences, and the VEP version.
+
+    :param loftee: Whether the command has --lof-hc, which the options also apply to.
+    :return: Decorator adding --mane-select-only, --canonical-only, and --vep.
+    """
+    calls = " (and LOFTEE calls)" if loftee else ""
+    options = [
+        click.option(
+            "--mane-select-only",
+            is_flag=True,
+            help=(
+                f"Only MANE Select transcripts give consequences{calls}; with no "
+                "consequence chosen, keep variants with any consequence in one."
+            ),
+        ),
+        click.option(
+            "--canonical-only",
+            is_flag=True,
+            help=f"Only canonical transcripts give consequences{calls}.",
+        ),
+        click.option(
+            "--vep",
+            "vep_version",
+            default="105",
+            show_default=True,
+            type=click.Choice(["105", "115"]),
+            help="VEP 105 (GENCODE v39) or VEP 115 (GENCODE v49).",
+        ),
+    ]
+
+    def decorate(f: Callable) -> Callable:
+        for option in reversed(options):
+            f = option(f)
+        return f
+
+    return decorate
+
+
 def file_option(what: str) -> Callable[[Callable], Callable]:
     """
     Option reading a list of variants, genes, or regions from a file.
@@ -422,6 +462,15 @@ def main() -> None:
 @click.option(
     "--transcripts", is_flag=True, help="Add per-transcript VEP and LOFTEE calls."
 )
+@click.option(
+    "--column",
+    "columns",
+    multiple=True,
+    help=(
+        "Column to add, by ID (list them with `gnomad-toolbox columns exomes`, "
+        "genomes, or joint); each table shows those it has. Repeat for several."
+    ),
+)
 @plot_option
 @code_only_option
 @json_option
@@ -433,6 +482,7 @@ def variant(
     data_types: tuple,
     ancestry: bool,
     transcripts: bool,
+    columns: tuple,
     plot_path: Optional[str],
     code_only: bool,
     as_json: bool,
@@ -453,6 +503,7 @@ def variant(
         data_types=data_types or DATA_TYPES,
         ancestry=ancestry,
         transcripts=transcripts,
+        columns=list(columns) or None,
         plot=plot_path is not None,
     )
     emit(recipe, code_only, as_json, limit, no_cache, plot_path)
@@ -466,9 +517,7 @@ def variant(
 @click.option("--synonymous", is_flag=True, help="Keep synonymous variants.")
 @click.option("--other", is_flag=True, help="Keep all other consequences.")
 @click.option("--lof-hc", is_flag=True, help="Keep LOFTEE HC pLoF in the gene only.")
-@click.option(
-    "--mane-select-only", is_flag=True, help="With --lof-hc: HC in MANE Select."
-)
+@transcript_options(loftee=True)
 @click.option("--max-af", type=float, default=None, help="Keep adj AF <= this.")
 @click.option(
     "--include-failing", is_flag=True, help="Keep variants that fail QC filters."
@@ -499,6 +548,8 @@ def gene(
     other: bool,
     lof_hc: bool,
     mane_select_only: bool,
+    canonical_only: bool,
+    vep_version: str,
     max_af: Optional[float],
     include_failing: bool,
     data_type: str,
@@ -528,9 +579,11 @@ def gene(
         other=other,
         lof_hc=lof_hc,
         mane_select_only=mane_select_only,
+        canonical_only=canonical_only,
         max_af=max_af,
         pass_only=not include_failing,
         data_type=data_type,
+        vep_version=vep_version,
         columns=list(columns) or None,
         group_by=list(group_by) or None,
         aggregates=list(aggregates) or None,
@@ -582,6 +635,7 @@ def constraint(
 @click.option("--missense", is_flag=True, help="Keep missense/inframe indel variants.")
 @click.option("--synonymous", is_flag=True, help="Keep synonymous variants.")
 @click.option("--other", is_flag=True, help="Keep all other consequences.")
+@transcript_options(loftee=False)
 @click.option("--max-af", type=float, default=None, help="Keep adj AF <= this.")
 @click.option(
     "--include-failing", is_flag=True, help="Keep variants that fail QC filters."
@@ -610,6 +664,9 @@ def region(
     missense: bool,
     synonymous: bool,
     other: bool,
+    mane_select_only: bool,
+    canonical_only: bool,
+    vep_version: str,
     max_af: Optional[float],
     include_failing: bool,
     data_type: str,
@@ -637,9 +694,12 @@ def region(
         missense=missense,
         synonymous=synonymous,
         other=other,
+        mane_select_only=mane_select_only,
+        canonical_only=canonical_only,
         max_af=max_af,
         pass_only=not include_failing,
         data_type=data_type,
+        vep_version=vep_version,
         columns=list(columns) or None,
         group_by=list(group_by) or None,
         aggregates=list(aggregates) or None,

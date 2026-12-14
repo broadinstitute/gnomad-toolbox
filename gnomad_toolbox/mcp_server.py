@@ -135,8 +135,10 @@ Pitfalls (check before writing code or answering; the gnomad-data skill has more
 - filter_by_consequence_category uses a variant's most severe consequence in any
   gene; pass `gene_symbol=` to use only that gene's transcripts, as the browser gene
   page does. filter_to_high_confidence_loftee keeps HC in any transcript of the
-  gene; pass `mane_select_only=True` or `canonical_only=True` to require that
-  transcript.
+  gene. Pass either function `mane_select_only=True` or `canonical_only=True` to
+  count only that transcript, and `use_latest=True` to read VEP 115 (`vep115`,
+  GENCODE v49) instead of VEP 105 (`vep`, GENCODE v39); give filter_by_gene_symbol
+  the same `use_latest`.
 - No row is not AF = 0: check AN, the `outside_*_region` and `not_called_in_*`
   region flags, the build (GRCh38), and the variant ID.
 """
@@ -223,6 +225,7 @@ def lookup_variant(
     data_types: Optional[List[DataType]] = None,
     ancestry: bool = False,
     transcripts: bool = False,
+    columns: Optional[List[str]] = None,
     plot: bool = False,
     code_only: bool = False,
 ) -> Dict[str, Any]:
@@ -246,6 +249,11 @@ def lookup_variant(
         group (afr, ami, amr, asj, eas, fin, mid, nfe, remaining, sas).
     :param transcripts: Also return VEP 105 consequences per transcript with LOFTEE
         (lof, lof_filter, lof_flags), MANE Select, canonical, and HGVS.
+    :param columns: More columns to return after those above, by ID from
+        list_table_columns of each table read, e.g.
+        ["in_silico_predictors.cadd.phred", "freq[nfe_adj]",
+        "vep.transcript_consequences.impact", "joint.freq[nfe_adj]"]; each table
+        shows those it has, and per-transcript fields come once.
     :param plot: Also draw a figure, returned as a PNG image: for one variant, its
         adj AF in each genetic ancestry group (plot_frequencies_by_group); for a
         list of up to 40, each variant's adj AF (plot_variant_frequencies). One
@@ -266,6 +274,7 @@ def lookup_variant(
             ancestry=ancestry,
             transcripts=transcripts,
             plot=plot,
+            columns=columns,
         ),
         code_only,
         50,
@@ -278,6 +287,8 @@ def gene_variants(
     categories: Optional[List[Category]] = None,
     lof_hc: bool = False,
     mane_select_only: bool = False,
+    canonical_only: bool = False,
+    vep_version: Literal["105", "115"] = "105",
     max_af: Optional[float] = None,
     pass_only: bool = True,
     data_type: Literal["exomes", "genomes"] = "exomes",
@@ -309,7 +320,12 @@ def gene_variants(
         Omit for all consequences.
     :param lof_hc: Keep only variants LOFTEE calls high-confidence pLoF in an Ensembl
         transcript of the gene.
-    :param mane_select_only: With lof_hc, require HC in the MANE Select transcript.
+    :param mane_select_only: Only the gene's Ensembl MANE Select transcript gives
+        the consequence categories and the LOFTEE call. With no categories and no
+        lof_hc, keeps the variants with any consequence in it.
+    :param canonical_only: The same with the Ensembl canonical transcript.
+    :param vep_version: "105" (VEP 105, GENCODE v39: the toolbox's default) or
+        "115" (VEP 115, GENCODE v49) for the gene model, consequences, and LOFTEE.
     :param max_af: Keep variants with adj AF <= max_af in the chosen data type (e.g.
         0.001); variants with AN = 0 are dropped.
     :param pass_only: Keep only variants that pass QC in the chosen data type
@@ -352,6 +368,8 @@ def gene_variants(
             other="other" in chosen,
             lof_hc=lof_hc,
             mane_select_only=mane_select_only,
+            canonical_only=canonical_only,
+            vep_version=vep_version,
             max_af=max_af,
             pass_only=pass_only,
             data_type=data_type,
@@ -369,6 +387,9 @@ def gene_variants(
 def region_variants(
     region: Union[str, List[str]],
     categories: Optional[List[Category]] = None,
+    mane_select_only: bool = False,
+    canonical_only: bool = False,
+    vep_version: Literal["105", "115"] = "105",
     max_af: Optional[float] = None,
     pass_only: bool = True,
     data_type: Literal["exomes", "genomes"] = "exomes",
@@ -401,6 +422,12 @@ def region_variants(
     :param categories: Keep variants with a transcript consequence in any of "plof",
         "missense" (missense, inframe indels, start/stop lost), "synonymous", "other".
         Omit for all consequences.
+    :param mane_select_only: Only Ensembl MANE Select transcripts give the
+        consequence categories. With no categories, keeps the variants with any
+        consequence in one.
+    :param canonical_only: The same with Ensembl canonical transcripts.
+    :param vep_version: "105" (VEP 105, GENCODE v39: the toolbox's default) or
+        "115" (VEP 115, GENCODE v49) for the consequences.
     :param max_af: Keep variants with adj AF <= max_af in the chosen data type (e.g.
         0.001); variants with AN = 0 are dropped.
     :param pass_only: Keep only variants that pass QC in the chosen data type
@@ -438,6 +465,9 @@ def region_variants(
             missense="missense" in chosen,
             synonymous="synonymous" in chosen,
             other="other" in chosen,
+            mane_select_only=mane_select_only,
+            canonical_only=canonical_only,
+            vep_version=vep_version,
             max_af=max_af,
             pass_only=pass_only,
             data_type=data_type,
@@ -581,15 +611,15 @@ def list_table_columns(
     ancestry group (e.g. "freq[afr_adj]", "faf[adj]"), grpmax/fafmax, filters, VEP
     fields and per-transcript fields (e.g. "vep.transcript_consequences.hgvsp"), in
     silico predictors, region flags, site metrics, histograms, and constraint
-    metrics. Each has an ID (pass it to gene_variants, region_variants, or
-    gene_constraint), the field name(s) in the answer, its type, a description,
+    metrics. Each has an ID (pass it to gene_variants, region_variants,
+    lookup_variant, or gene_constraint), the field name(s) in the answer, its type, a description,
     whether it can group variants, and the values it gives aggregates (with the
     aggregations each takes; for a frequency entry, one per field, e.g.
     "freq[adj].AF"). The key (locus and alleles; gene and transcript) is always
     shown. No data is read.
 
-    :param table: "exomes", "genomes" (gene_variants, region_variants), "joint" (for
-        reference), or "constraint" (gene_constraint).
+    :param table: "exomes", "genomes" (gene_variants, region_variants,
+        lookup_variant), "joint" (lookup_variant), or "constraint" (gene_constraint).
     :param search: Keep columns whose ID, names, or description contain every word,
         e.g. "cadd", "spliceai", "nfe freq", "loeuf".
     :param groupable_only: Keep only the columns group_by accepts.

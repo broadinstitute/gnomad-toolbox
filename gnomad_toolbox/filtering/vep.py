@@ -1,13 +1,12 @@
 """Functions to filter gnomAD sites HT by VEP annotations."""
 
-from typing import Dict, List, Optional, Tuple, Union
+from typing import Callable, Dict, List, Optional, Sequence, Tuple, Union
 
 import hail as hl
 from gnomad.utils.reference_genome import get_reference_genome
 from gnomad.utils.vep import (
     LOF_CSQ_SET,
     filter_vep_transcript_csqs,
-    filter_vep_transcript_csqs_expr,
     get_most_severe_consequence_expr,
 )
 
@@ -36,8 +35,105 @@ MISSENSE_CSQS = [
 SYNONYMOUS_CSQS = ["synonymous_variant"]
 
 
+def _vep_root(
+    ht: hl.Table, function: str, use_latest: bool = False, also: Sequence[str] = ()
+) -> str:
+    """
+    Name the VEP annotations a function reads, checking the table has them.
+
+    :param ht: Variant Table.
+    :param function: Name of the function, for the message.
+    :param use_latest: Whether to read VEP 115 (vep115) instead of VEP 105 (vep).
+    :param also: Other row fields the function reads, checked at the same time.
+    :return: "vep115" or "vep".
+    :raises ValueError: If the table lacks a field.
+    """
+    root = "vep115" if use_latest else "vep"
+    if use_latest and root not in ht.row and "joint" not in ht.row:
+        raise ValueError(
+            f"{function}: use_latest=True reads VEP 115 (the vep115 field), which "
+            "only the gnomAD v4.1.1 exomes and genomes tables have."
+        )
+    _require_fields(ht, function, [root, *also])
+    return root
+
+
+def _gencode_version(
+    ht: hl.Table, use_latest: bool = False, version: Optional[str] = None
+) -> str:
+    """
+    Name the GENCODE version of a table's VEP annotations.
+
+    :param ht: Variant Table.
+    :param use_latest: Whether the VEP annotations are VEP 115 (GENCODE v49) rather
+        than the default (VEP 105, GENCODE v39, on GRCh38).
+    :param version: gnomAD version of the table, for use_latest. Default is the
+        session version.
+    :return: e.g. "v39".
+    """
+    if use_latest:
+        return get_compatible_dataset_versions("gencode", version, use_latest=True)
+    rg = get_reference_genome(ht.locus)
+    return RESOURCES_BY_BUILD[rg.name].reference_data.gencode.default_version
+
+
+def _in_genes(
+    names: Sequence[str],
+) -> Callable[[hl.StructExpression], hl.BooleanExpression]:
+    """
+    Test whether a transcript consequence is in one of some genes.
+
+    :param names: Gene symbols, as VEP names them.
+    :return: Function of a transcript consequence, true when its gene_symbol is one
+        of the names.
+    """
+    genes = hl.literal(set(names), dtype=hl.tset(hl.tstr))
+    return lambda c: genes.contains(c.gene_symbol)
+
+
+def _most_severe_consequence(
+    vep: hl.StructExpression,
+    in_gene: Optional[Callable[[hl.StructExpression], hl.BooleanExpression]] = None,
+    mane_select_only: bool = False,
+    canonical_only: bool = False,
+) -> hl.StringExpression:
+    """
+    Get each variant's most severe consequence over some of its transcripts.
+
+    :param vep: VEP annotations of the rows (ht.vep or ht.vep115).
+    :param in_gene: Optional test of a transcript's gene: only transcripts it keeps
+        count.
+    :param mane_select_only: Whether only Ensembl MANE Select transcripts count.
+    :param canonical_only: Whether only Ensembl canonical transcripts count.
+    :return: The consequence term, missing when no transcript counts. With no
+        options it is vep.most_severe_consequence: any transcript of any gene, or a
+        regulatory or intergenic consequence.
+    """
+    if in_gene is None and not mane_select_only and not canonical_only:
+        return vep.most_severe_consequence
+
+    def counts(c: hl.StructExpression) -> hl.BooleanExpression:
+        keep = hl.bool(True) if in_gene is None else in_gene(c)
+        if mane_select_only or canonical_only:
+            keep &= c.transcript_id.startswith("ENST")
+        if mane_select_only:
+            keep &= hl.is_defined(c.mane_select)
+        if canonical_only:
+            keep &= c.canonical == 1
+        return keep
+
+    return get_most_severe_consequence_expr(
+        vep.transcript_consequences.filter(counts).flatmap(
+            lambda c: c.consequence_terms
+        )
+    )
+
+
 def _gene_names_and_ranges(
-    ht: hl.Table, genes: List[str], padding_bp: int = 0
+    ht: hl.Table,
+    genes: List[str],
+    padding_bp: int = 0,
+    gencode_version: Optional[str] = None,
 ) -> Tuple[List[str], Dict[str, List[Tuple[int, int]]]]:
     """
     Look up genes in the GENCODE version of a table's VEP annotations.
@@ -45,11 +141,13 @@ def _gene_names_and_ranges(
     :param ht: Table keyed by locus, annotated with VEP.
     :param genes: Gene symbols, in any case.
     :param padding_bp: Number of base pairs to add on each side of the genes.
+    :param gencode_version: GENCODE version, e.g. "v49" for VEP 115. Default is the
+        version of the default VEP annotations (v39 on GRCh38).
     :return: The genes' GENCODE symbols (as VEP names them, e.g. "C1orf112"), and
         their padded closed position ranges by contig.
     """
     rg = get_reference_genome(ht.locus)
-    version = RESOURCES_BY_BUILD[rg.name].reference_data.gencode.default_version
+    version = gencode_version or _gencode_version(ht)
     features = [
         f for f in get_gencode_features(genes, version=version) if f.feature == "gene"
     ]
@@ -69,6 +167,9 @@ def filter_by_consequence_category(
     other: bool = False,
     pass_filters: bool = True,
     gene_symbol: Optional[Union[str, List[str]]] = None,
+    mane_select_only: bool = False,
+    canonical_only: bool = False,
+    use_latest: bool = False,
     **kwargs,
 ) -> hl.Table:
     """
@@ -109,6 +210,10 @@ def filter_by_consequence_category(
     gene(s), as on the gnomAD browser's gene pages, and only variants up to 5 kb from
     the gene(s) are read (VEP's distance for upstream and downstream consequences).
 
+    With `mane_select_only` or `canonical_only`, only the Ensembl MANE Select or
+    canonical transcripts count (those of the gene(s), with `gene_symbol`), so a
+    variant with no consequence in them is in no category.
+
     :param plof: Whether to include pLoF variants.
     :param missense: Whether to include missense variants.
     :param synonymous: Whether to include synonymous variants.
@@ -116,6 +221,13 @@ def filter_by_consequence_category(
     :param pass_filters: Boolean if the variants pass the filters.
     :param gene_symbol: Optional gene symbol (any case), or list of them, whose
         transcripts give each variant's category. Default is None (all transcripts).
+    :param mane_select_only: Whether only Ensembl MANE Select transcripts give the
+        category. Default is False.
+    :param canonical_only: Whether only Ensembl canonical transcripts give the
+        category. Default is False.
+    :param use_latest: If True, read VEP 115 (`vep115`) and find the gene(s) in
+        GENCODE v49, instead of VEP 105 (`vep`) and GENCODE v39. Only the v4.1.1
+        exomes and genomes tables have VEP 115. Default is False.
     :param kwargs: Arguments to pass to `_get_dataset`.
     :return: Table with variants with the specified consequences.
     """
@@ -126,7 +238,7 @@ def filter_by_consequence_category(
 
     # Load the Hail Table if not provided
     ht = _get_dataset(dataset="variant", **kwargs)
-    _require_fields(ht, "filter_by_consequence_category", ["vep", "filters"])
+    root = _vep_root(ht, "filter_by_consequence_category", use_latest, ["filters"])
 
     lof_csqs = PLOF_CSQS
     missense_csqs = MISSENSE_CSQS
@@ -140,39 +252,30 @@ def filter_by_consequence_category(
     )
 
     filter_expr = None
-
+    in_gene = None
     if gene_symbol is not None:
         genes = [gene_symbol] if isinstance(gene_symbol, str) else list(gene_symbol)
-        names, ranges = _gene_names_and_ranges(ht, genes, VEP_DISTANCE_BP)
-        ht = _filter_to_ranges(ht, ranges)
-        in_genes = hl.literal(set(names), dtype=hl.tset(hl.tstr))
-        most_severe = get_most_severe_consequence_expr(
-            ht.vep.transcript_consequences.filter(
-                lambda c: in_genes.contains(c.gene_symbol)
-            ).flatmap(lambda c: c.consequence_terms)
+        names, ranges = _gene_names_and_ranges(
+            ht,
+            genes,
+            VEP_DISTANCE_BP,
+            _gencode_version(ht, use_latest, kwargs.get("version")),
         )
-        if csqs:
-            filter_expr = hl.literal(set(csqs)).contains(most_severe)
-        if other:
-            other_expr = hl.is_defined(most_severe) & ~hl.literal(
-                set(other_csqs)
-            ).contains(most_severe)
-            filter_expr = (
-                other_expr if filter_expr is None else (filter_expr | other_expr)
-            )
-        # A variant with no consequence in the genes is in no category.
-        filter_expr = hl.coalesce(filter_expr, False)
-    else:
-        if csqs:
-            filter_expr = filter_vep_transcript_csqs_expr(ht.vep, csqs=csqs)
+        ht = _filter_to_ranges(ht, ranges)
+        in_gene = _in_genes(names)
 
-        if other:
-            other_expr = filter_vep_transcript_csqs_expr(
-                ht.vep, csqs=other_csqs, keep_csqs=False
-            )
-            filter_expr = (
-                other_expr if filter_expr is None else (filter_expr | other_expr)
-            )
+    most_severe = _most_severe_consequence(
+        ht[root], in_gene, mane_select_only, canonical_only
+    )
+    if csqs:
+        filter_expr = hl.literal(set(csqs)).contains(most_severe)
+    if other:
+        other_expr = hl.is_defined(most_severe) & ~hl.literal(set(other_csqs)).contains(
+            most_severe
+        )
+        filter_expr = other_expr if filter_expr is None else (filter_expr | other_expr)
+    # A variant with no consequence in the transcripts that count is in no category.
+    filter_expr = hl.coalesce(filter_expr, False)
 
     if pass_filters:
         pass_expr = hl.len(ht.filters) == 0
@@ -235,14 +338,15 @@ def filter_to_high_confidence_loftee(
     :param canonical_only: Whether to include only canonical transcripts. Default is
         False.
     :param version: Optional version of the dataset to use.
-    :param use_latest: If True, use the latest GENCODE version when multiple versions
-        are available (e.g., v49 instead of v39 for gnomAD v4.1.1). Only supported for
-        versions starting at v4.1.1. Default is False.
+    :param use_latest: If True, read VEP 115 (`vep115`) and find the gene(s) in
+        GENCODE v49, instead of VEP 105 (`vep`) and GENCODE v39. Only the v4.1.1
+        exomes and genomes tables have VEP 115. Default is False.
     :param kwargs: Additional arguments to pass to `_get_dataset`.
     :return: Table with high-confidence LOFTEE variants.
     """
     # Load the Hail Table if not provided.
     ht = _get_dataset(dataset="variant", version=version, **kwargs)
+    root = _vep_root(ht, "filter_to_high_confidence_loftee", use_latest)
     if isinstance(gene_symbol, str):
         gene_symbol = [gene_symbol]
     genes = [g.upper() for g in gene_symbol] if gene_symbol else None
@@ -262,6 +366,7 @@ def filter_to_high_confidence_loftee(
 
     return filter_vep_transcript_csqs(
         ht,
+        vep_root=root,
         synonymous=False,
         canonical=canonical_only,
         mane_select=mane_select_only,

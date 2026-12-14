@@ -317,6 +317,32 @@ def test_tools_take_lists() -> None:
         mcp_server.gene_constraint(["PCSK9", "PCSK9; import os"], code_only=True)
 
 
+def test_transcripts_and_vep_version() -> None:
+    """The variant list tools pass the transcripts and VEP version to the toolbox."""
+    out = mcp_server.gene_variants(
+        "PCSK9",
+        categories=["plof"],
+        lof_hc=True,
+        mane_select_only=True,
+        vep_version="115",
+        code_only=True,
+    )
+    assert 'filter_by_gene_symbol(\n    "PCSK9", use_latest=True' in out["code"]
+    assert (
+        'gene_symbol="PCSK9", mane_select_only=True, use_latest=True, '
+        'version="4.1.1", ht=ht'
+    ) in out["code"]
+    assert out["query"]["vep_version"] == "115"
+    out = mcp_server.region_variants(
+        ["1-100-200", "2-100-200"], canonical_only=True, code_only=True
+    )
+    assert "other=True,\n    canonical_only=True," in out["code"]
+    with pytest.raises(ToolError, match="not both"):
+        mcp_server.region_variants(
+            "1-100-200", mane_select_only=True, canonical_only=True, code_only=True
+        )
+
+
 def test_region_variants() -> None:
     """A region's variants, with filters, columns, groups, and aggregations."""
     out = mcp_server.region_variants(
@@ -365,3 +391,20 @@ def test_region_variants_rejects(kwargs, error) -> None:
     """Invalid regions and options become tool errors."""
     with pytest.raises(ToolError, match=error):
         mcp_server.region_variants(**kwargs, code_only=True)
+
+
+def test_lookup_variant_columns() -> None:
+    """lookup_variant adds the chosen columns in each table that has them."""
+    chosen = ["in_silico_predictors.cadd.phred", "joint.freq[nfe_adj]"]
+    for variant in ("1-55051215-G-GA", ["1-55051215-G-GA", "X-31241164-C-T"]):
+        out = mcp_server.lookup_variant(variant, columns=chosen, code_only=True)
+        assert "cadd_phred=ht.in_silico_predictors.cadd.phred" in out["code"]
+        assert "joint_AC_nfe=joint_nfe.AC" in out["code"]
+    out = mcp_server.list_table_columns("joint", search="joint nfe freq")
+    assert "joint.freq[nfe_adj]" in [c["id"] for c in out["columns"]]
+    with pytest.raises(ToolError, match="shown already"):
+        mcp_server.lookup_variant("1-55051215-G-GA", columns=["filters"], code_only=True)
+    with pytest.raises(ToolError, match="not a column of the genomes table"):
+        mcp_server.lookup_variant(
+            "1-55051215-G-GA", ["genomes"], columns=chosen, code_only=True
+        )

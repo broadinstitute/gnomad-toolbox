@@ -16,14 +16,18 @@ from gnomad_toolbox.analysis.general import _freq_bin_sort_key
 from gnomad_toolbox.assistant.columns import (
     DEFAULT_COLUMNS,
     aggregate_words,
+    arg_lines,
     check_aggregates,
     check_columns,
     check_group_by,
+    check_variant_columns,
     column_words,
     group_lines,
     group_names,
+    select_args,
     select_lines,
     totals_lines,
+    variant_column_tables,
 )
 from gnomad_toolbox.assistant.fields import load_release_globals
 from gnomad_toolbox.assistant.functions import public_functions
@@ -411,6 +415,95 @@ class _Part:
     functions: List[str] = field(default_factory=list)
 
 
+VEP_VERSIONS = ("105", "115")
+CATEGORIES = ("plof", "missense", "synonymous", "other")
+
+
+@dataclass(frozen=True)
+class _Vep:
+    """Which VEP annotations, and which of their transcripts, give consequences."""
+
+    mane_select_only: bool = False
+    canonical_only: bool = False
+    use_latest: bool = False
+
+    @property
+    def root(self) -> str:
+        """Field of the VEP annotations: "vep115" (VEP 115) or "vep" (VEP 105)."""
+        return "vep115" if self.use_latest else "vep"
+
+    @property
+    def transcript(self) -> str:
+        """Transcripts that count: "MANE Select", "canonical", or "" (all)."""
+        if self.mane_select_only:
+            return "MANE Select"
+        return "canonical" if self.canonical_only else ""
+
+    @property
+    def gencode(self) -> str:
+        """GENCODE version of the annotations."""
+        return "v49" if self.use_latest else "v39"
+
+    def args(self) -> List[str]:
+        """
+        Render the options as arguments of the toolbox functions that take them.
+
+        :return: Argument source strings, e.g. ["mane_select_only=True"].
+        """
+        return (
+            (["mane_select_only=True"] if self.mane_select_only else [])
+            + (["canonical_only=True"] if self.canonical_only else [])
+            + (["use_latest=True"] if self.use_latest else [])
+        )
+
+    def query(self) -> Dict[str, Any]:
+        """
+        Name the options in a recipe's query.
+
+        :return: mane_select_only, canonical_only, and vep_version.
+        """
+        return {
+            "mane_select_only": self.mane_select_only,
+            "canonical_only": self.canonical_only,
+            "vep_version": "115" if self.use_latest else "105",
+        }
+
+
+def _check_vep(
+    mane_select_only: bool, canonical_only: bool, vep_version: Union[str, int]
+) -> _Vep:
+    """
+    Validate the transcript and VEP version options of a variant list.
+
+    :param mane_select_only: Whether only Ensembl MANE Select transcripts count.
+    :param canonical_only: Whether only Ensembl canonical transcripts count.
+    :param vep_version: "105" or "115" (an int, or "VEP 115", also works).
+    :return: The options.
+    :raises ValueError: If both transcript options are on, or the version is unknown.
+    """
+    if mane_select_only and canonical_only:
+        raise ValueError("Choose mane_select_only or canonical_only, not both")
+    version = str(vep_version).strip().lower()
+    if version.startswith("vep"):
+        version = version[3:].strip()
+    if version not in VEP_VERSIONS:
+        raise ValueError(
+            "vep_version must be '105' (VEP 105, GENCODE v39) or '115' (VEP 115, "
+            "GENCODE v49)"
+        )
+    return _Vep(bool(mane_select_only), bool(canonical_only), version == "115")
+
+
+def _possessive(name: str) -> str:
+    """
+    Make the possessive of a gene or of words naming genes.
+
+    :param name: e.g. "PCSK9" or "the listed genes".
+    :return: e.g. "PCSK9's" or "the listed genes'".
+    """
+    return f"{name}'" if name.endswith("genes") else f"{name}'s"
+
+
 def _imports(functions: Sequence[str], hail: bool = False) -> List[str]:
     """
     Render the imports of toolbox functions, sorted as isort sorts them.
@@ -433,7 +526,13 @@ def _imports(functions: Sequence[str], hail: bool = False) -> List[str]:
     return lines
 
 
-def _locate(where: str, table_args: Sequence[str], rows: str, reads: str) -> _Part:
+def _locate(
+    where: str,
+    table_args: Sequence[str],
+    rows: str,
+    reads: str,
+    use_latest: bool = False,
+) -> _Part:
     """
     Render the call that keeps the rows of a gene or a region.
 
@@ -443,19 +542,28 @@ def _locate(where: str, table_args: Sequence[str], rows: str, reads: str) -> _Pa
     :param rows: What the rows are, e.g. "variants" or "bases".
     :param reads: What the call reads, e.g. "reads the gnomAD v4.1.1 exomes sites
         table and ", or "".
+    :param use_latest: Whether to find a gene in GENCODE v49 (VEP 115's) rather than
+        v39.
     :return: Part.
     """
     kind, value = gene_or_region(where)
     if kind == "gene":
+        latest = ["use_latest=True"] if use_latest else []
+        gencode = "GENCODE v49" if use_latest else "GENCODE"
         return _Part(
-            code=_call("ht", "filter_by_gene_symbol", [f'"{value}"', *table_args]),
+            code=_call(
+                "ht", "filter_by_gene_symbol", [f'"{value}"', *latest, *table_args]
+            ),
             steps=[
-                f"filter_by_gene_symbol({value!r}) {reads}keeps {rows} in {value}'s "
-                "GENCODE interval that lie in or within 75 bp of its coding exons "
-                "(else UTR, else exons), as the browser gene page does."
+                f"filter_by_gene_symbol({value!r}"
+                + (", use_latest=True" if use_latest else "")
+                + f") {reads}keeps {rows} in {value}'s {gencode} interval that lie "
+                "in or within 75 bp of its coding exons (else UTR, else exons), as "
+                "the browser gene page does."
             ],
             applied=[
-                f"Gene: in or within 75 bp of {value}'s CDS (else UTR, else exons)."
+                f"Gene: in or within 75 bp of {value}'s CDS (else UTR, else exons)"
+                + (", in GENCODE v49." if use_latest else ".")
             ],
             functions=["filter_by_gene_symbol"],
         )
@@ -478,12 +586,50 @@ def _locate(where: str, table_args: Sequence[str], rows: str, reads: str) -> _Pa
     )
 
 
+def _transcripts_words(
+    gene_arg: Optional[str], gene_text: str, vep: _Vep
+) -> Tuple[str, str]:
+    """
+    Name the transcripts whose consequences count, at length and briefly.
+
+    :param gene_arg: See _consequence_filter.
+    :param gene_text: See _consequence_filter.
+    :param vep: Transcript and VEP version options.
+    :return: e.g. ("in PCSK9's MANE Select transcript (Ensembl; VEP 115)", "in
+        PCSK9's MANE Select transcript, VEP 115").
+    """
+    latest = "; VEP 115" if vep.use_latest else ""
+    brief = ", VEP 115" if vep.use_latest else ""
+    if gene_arg:
+        whose = _possessive(gene_text)
+        if not vep.transcript:
+            return (
+                f"in {whose} transcripts (Ensembl or RefSeq{latest}), as on the "
+                "browser's gene page,",
+                f"in {whose} transcripts{brief}",
+            )
+        kind = f"{vep.transcript} transcript" + ("s" if gene_arg == "genes" else "")
+        return f"in {whose} {kind} (Ensembl{latest})", f"in {whose} {kind}{brief}"
+    if not vep.transcript:
+        return (
+            "in any transcript of any gene (Ensembl or RefSeq; "
+            f"{vep.root}.most_severe_consequence)",
+            f"in any transcript{brief}",
+        )
+    return (
+        f"in any {vep.transcript} transcript (Ensembl{latest})",
+        f"in any {vep.transcript} transcript{brief}",
+    )
+
+
 def _consequence_filter(
     chosen: Sequence[str],
     pass_only: bool,
     data_type: str,
     gene_arg: Optional[str] = None,
     gene_text: str = "",
+    vep: Optional[_Vep] = None,
+    any_consequence: bool = False,
 ) -> _Part:
     """
     Render the consequence category and PASS filters of a variant list.
@@ -494,37 +640,44 @@ def _consequence_filter(
     :param gene_arg: Code for the gene(s) whose transcripts give the category, e.g.
         '"PCSK9"' or "genes"; None for any transcript of any gene.
     :param gene_text: The gene(s) in words, e.g. "PCSK9" or "the listed genes".
+    :param vep: Transcript and VEP version options. Default is VEP 105, all
+        transcripts.
+    :param any_consequence: With no category chosen, keep variants with any
+        consequence in the transcripts that count (all four categories), e.g. any
+        consequence in a MANE Select transcript.
     :return: Part.
     """
+    vep = vep or _Vep()
     part = _Part()
-    if chosen:
-        args = ", ".join(f"{c}=True" for c in chosen)
+    categories = list(CATEGORIES) if any_consequence and not chosen else chosen
+    if categories:
         gene = [f"gene_symbol={gene_arg}"] if gene_arg else []
-        part.code = _call(
-            "ht",
-            "filter_by_consequence_category",
-            [f"{c}=True" for c in chosen]
+        args = (
+            [f"{c}=True" for c in categories]
             + gene
-            + [f"pass_filters={pass_only}", "ht=ht"],
+            + vep.args()
+            + [f"pass_filters={pass_only}"]
         )
-        where = (
-            f"in {gene_text}'s transcripts (Ensembl or RefSeq), as on the browser's "
-            "gene page,"
-            if gene_arg
-            else "in any transcript of any gene (Ensembl or RefSeq; "
-            "vep.most_severe_consequence)"
-        )
-        part.steps.append(
-            f"filter_by_consequence_category({args}"
-            + (f", gene_symbol={gene_arg}" if gene_arg else "")
-            + f", pass_filters={pass_only}) keeps variants whose most severe "
-            f"consequence {where} is in the chosen categories"
-            + (", and only variants that pass QC." if pass_only else ".")
-        )
-        part.applied.append(
-            f"Consequence category: {', '.join(chosen)} (most severe consequence "
-            + (f"in {gene_text}'s transcripts)." if gene_arg else "in any transcript).")
-        )
+        part.code = _call("ht", "filter_by_consequence_category", args + ["ht=ht"])
+        where, brief = _transcripts_words(gene_arg, gene_text, vep)
+        passing = ", and only variants that pass QC." if pass_only else "."
+        if chosen:
+            part.steps.append(
+                f"filter_by_consequence_category({', '.join(args)}) keeps variants "
+                f"whose most severe consequence {where} is in the chosen categories"
+                + passing
+            )
+            part.applied.append(
+                f"Consequence category: {', '.join(chosen)} (most severe consequence "
+                f"{brief})."
+            )
+        else:
+            part.steps.append(
+                f"filter_by_consequence_category({', '.join(args)}) keeps variants "
+                f"with a consequence {where}: the four categories together are "
+                "every consequence" + passing
+            )
+            part.applied.append(f"Transcripts: a consequence {brief}.")
         part.functions.append("filter_by_consequence_category")
     elif pass_only:
         part.code = ["ht = ht.filter(hl.len(ht.filters) == 0)"]
@@ -561,7 +714,7 @@ def _max_af_filter(max_af: Optional[float], data_type: str) -> _Part:
 
 VARIANT_ROWS_STEP = (
     "The result has one row per variant with its adj AC, AN, AF, homozygote count, "
-    "filters, and most severe consequence; n_rows is the count."
+    "filters, and most severe consequence{vep}; n_rows is the count."
 )
 TABLE_KEYS = {
     "exomes": "locus and alleles",
@@ -658,6 +811,7 @@ def _output(
     aggregates: Optional[Union[str, Sequence[str]]] = None,
     loftee_trimmed: bool = False,
     listed: Optional[str] = None,
+    vep: Optional[_Vep] = None,
 ) -> Tuple[_Part, List[str], Dict[str, Any]]:
     """
     Render the result: chosen columns of each row, or counts and aggregations.
@@ -672,11 +826,15 @@ def _output(
         group_by, each "NAME:COLUMN", e.g. "sum:freq[adj].AF" (see
         columns.check_aggregates).
     :param loftee_trimmed: Whether filter_to_high_confidence_loftee trimmed
-        vep.transcript_consequences to the gene's HC transcripts.
+        the transcript_consequences of vep's VEP annotations to the gene's HC
+        transcripts.
     :param listed: For lists, the column naming the listed genes or regions each
         variant is in ("gene_symbols" from filter_by_gene_symbols, or "regions" from
         filter_by_regions). Rows keep it, and group_by may name it (counts per
         listed gene or region).
+    :param vep: Transcript and VEP version options of the filters. With VEP 115, the
+        default columns show VEP 115's most severe consequence. Default is VEP 105,
+        all transcripts.
     :return: Part (code and steps), caveats, and the normalized columns, group_by,
         and aggregates, for the recipe's query.
     :raises ValueError: If columns are given with group_by or aggregates, or any of
@@ -689,11 +847,33 @@ def _output(
                 "aggregated answer has one row per group"
             )
         return _grouped(table, group_by, aggregates, listed)
+    vep = vep or _Vep()
     extra = [f"{listed}=ht.{listed}"] if listed else []
     shape: Dict[str, Any] = {"columns": None, "group_by": None, "aggregates": None}
+    caveats = []
+    if vep.transcript and (
+        columns is None or any(i.endswith(".most_severe_consequence") for i in columns)
+    ):
+        caveats.append(
+            "most_severe_consequence is the most severe in any transcript of any "
+            f"gene, so it can be more severe than the consequence in the "
+            f"{vep.transcript} transcript that the filters used."
+        )
     if columns is None:
-        code, _ = select_lines(table, DEFAULT_COLUMNS[table], extra)
-        return _Part(code=code, steps=[default_step] if default_step else []), [], shape
+        if vep.use_latest:
+            # Named most_severe_consequence, as VEP 105's is in the default columns.
+            ids = [
+                i for i in DEFAULT_COLUMNS[table] if i != "vep.most_severe_consequence"
+            ]
+            after = ["most_severe_consequence=ht.vep115.most_severe_consequence"]
+        else:
+            ids, after = DEFAULT_COLUMNS[table], []
+        code, _ = select_lines(table, ids, extra, after)
+        return (
+            _Part(code=code, steps=[default_step] if default_step else []),
+            caveats,
+            shape,
+        )
     ids = check_columns(table, columns)
     shape["columns"] = ids
     code, _ = select_lines(table, ids, extra)
@@ -707,26 +887,32 @@ def _output(
         )
         + f"): {column_words(table, ids)}."
     )
-    caveats = []
-    if any(i.startswith("vep.transcript_consequences.") for i in ids):
-        caveats.append(
-            "transcript_consequences keeps only the Ensembl transcripts of the gene "
-            "where LOFTEE calls the variant HC (filter_to_high_confidence_loftee "
-            "trims it)."
-            if loftee_trimmed
-            else "transcript_consequences lists every VEP 105 transcript of the "
-            "variant (Ensembl and RefSeq, in any gene)."
-        )
-    if any(i.startswith("vep115.transcript_consequences.") for i in ids):
-        caveats.append(
-            "vep115_transcript_consequences lists every VEP 115 transcript of the "
-            "variant (Ensembl and RefSeq, in any gene)."
-        )
+    for root, name, label in (
+        ("vep", "transcript_consequences", "VEP 105"),
+        ("vep115", "vep115_transcript_consequences", "VEP 115"),
+    ):
+        if not any(i.startswith(f"{root}.transcript_consequences.") for i in ids):
+            continue
+        if loftee_trimmed and root == vep.root:
+            caveats.append(
+                f"{name} keeps only the Ensembl transcripts of the gene where LOFTEE "
+                "calls the variant HC"
+                + (f" and that are {vep.transcript}" if vep.transcript else "")
+                + " (filter_to_high_confidence_loftee trims it)."
+            )
+        else:
+            caveats.append(
+                f"{name} lists every {label} transcript of the variant (Ensembl and "
+                "RefSeq, in any gene)."
+            )
     return _Part(code=code, steps=[step]), caveats, shape
 
 
 def _variants_plot(
-    title: str, gene: Optional[str] = None, region: Optional[str] = None
+    title: str,
+    gene: Optional[str] = None,
+    region: Optional[str] = None,
+    vep: Optional[_Vep] = None,
 ) -> _Part:
     """
     Render the figure of a gene's or a region's kept variants.
@@ -734,24 +920,34 @@ def _variants_plot(
     :param title: Title of the figure (no quotes or backslashes).
     :param gene: Gene symbol, already validated.
     :param region: Region "chr1:start-end", already normalized.
+    :param vep: Transcript and VEP version options, as the filters had them.
     :return: Part.
     """
+    vep = vep or _Vep()
+    options = "".join(f", {a}" for a in vep.args())
+    _, brief = _transcripts_words('"gene"' if gene else None, gene or "", vep)
     if gene:
         where = f'gene="{gene}"'
         step = (
-            f"plot_variants(ht, gene={gene!r}) reads each kept variant's position, "
-            f"adj AF, and consequence category (the most severe in {gene}'s "
-            f"transcripts) and draws them along {gene}'s exons, introns shortened, "
+            f"plot_variants(ht, gene={gene!r}{options}) reads each kept variant's "
+            f"position, adj AF, and consequence category (the most severe {brief}) "
+            f"and draws them along {gene}'s exons"
+            + (" (GENCODE v49)" if vep.use_latest else "")
+            + ", introns shortened, "
         )
     else:
         where = f'region="{region}"'
         step = (
-            f"plot_variants(ht, region={region!r}) reads each kept variant's "
-            "position, adj AF, and consequence category (the most severe in any "
-            "transcript) and draws them across the region, to scale, "
+            f"plot_variants(ht, region={region!r}{options}) reads each kept "
+            "variant's position, adj AF, and consequence category (the most severe "
+            f"{brief}) and draws them across the region, to scale, "
         )
     return _Part(
-        code=_call("figure", "plot_variants", ["ht", where, f'title="{title}"']),
+        code=_call(
+            "figure",
+            "plot_variants",
+            ["ht", where, *vep.args(), f'title="{title}"'],
+        ),
         steps=[
             step + "AF on a log scale (the figure). Variants with AF 0 are counted "
             "in a note, not drawn."
@@ -760,35 +956,43 @@ def _variants_plot(
     )
 
 
-def _counts_plot(listed: str, title: str) -> _Part:
+def _counts_plot(listed: str, title: str, vep: Optional[_Vep] = None) -> _Part:
     """
     Render the figure of the kept variants of each listed gene or region.
 
     :param listed: "gene_symbols" (with a `genes` list) or "regions" (with a
         `regions` list).
     :param title: Title of the figure (no quotes or backslashes).
+    :param vep: Transcript and VEP version options, as the filters had them.
     :return: Part.
     """
+    vep = vep or _Vep()
     items, noun = (
         ("genes", "gene") if listed == "gene_symbols" else ("regions", "region")
     )
-    category = (
-        "the most severe in that gene's transcripts"
-        if listed == "gene_symbols"
-        else "the most severe in any transcript"
+    _, brief = _transcripts_words(
+        '"gene"' if listed == "gene_symbols" else None, "that gene", vep
     )
+    category = f"the most severe {brief}"
+    options = "".join(f", {a}" for a in vep.args())
     return _Part(
         code=_call(
             "figure",
             "plot_variant_counts",
-            ["ht", f'by="{listed}"', f"groups={items}", f'title="{title}"'],
+            [
+                "ht",
+                f'by="{listed}"',
+                f"groups={items}",
+                *vep.args(),
+                f'title="{title}"',
+            ],
         ),
         steps=[
-            f"plot_variant_counts(ht, by={listed!r}, groups={items}) counts the kept "
-            f"variants of each listed {noun} by consequence category ({category}) "
-            "in one pass and draws them as bars, longest first, a listed "
-            f"{noun} without variants as 0 (the figure). A variant in two listed "
-            f"{noun}s counts in both bars."
+            f"plot_variant_counts(ht, by={listed!r}, groups={items}{options}) counts "
+            f"the kept variants of each listed {noun} by consequence category "
+            f"({category}) in one pass and draws them as bars, longest first, a "
+            f"listed {noun} without variants as 0 (the figure). A variant in two "
+            f"listed {noun}s counts in both bars."
         ],
         functions=["plot_variant_counts"],
     )
@@ -879,6 +1083,7 @@ def _variant_block(
     transcripts: bool,
     many: bool = False,
     persist: bool = False,
+    columns: Sequence[str] = (),
 ) -> Dict[str, List[str]]:
     """
     Render the code and steps for one data type of the variant lookup.
@@ -889,10 +1094,22 @@ def _variant_block(
     :param many: Whether to read a list of variants (get_variants) instead of one.
     :param persist: Whether to keep the rows in memory (for a figure as well as the
         answer).
+    :param columns: IDs of more columns of this table to show after the usual ones
+        (see columns.check_variant_columns).
     :return: Dict with 'code' lines and 'steps'.
     """
     version = release_version(data_type)
     label = {"exomes": "Exomes", "genomes": "Genomes", "joint": "Joint exome + genome"}
+    # Per-transcript fields share one argument: the usual ones, then those chosen.
+    usual = TRANSCRIPT_FIELDS if transcripts and data_type != "joint" else ()
+    entries, extra = select_args(
+        data_type,
+        list(
+            dict.fromkeys(
+                [f"vep.transcript_consequences.{f}" for f in usual] + list(columns)
+            )
+        ),
+    )
     if data_type == "joint":
         freq, index, grpmax, fafmax = (
             "ht.joint.freq",
@@ -918,6 +1135,7 @@ def _variant_block(
         *(PERSIST_FIGURE if persist else []),
         f'adj = {freq}[{index}["adj"]]',
         f'xy = {freq}[{index}["XY_adj"]]',
+        *entries,
         f"{data_type} = ht.select(",
         "    AC=adj.AC,",
         "    AN=adj.AN,",
@@ -953,15 +1171,7 @@ def _variant_block(
             "    most_severe_consequence=ht.vep.most_severe_consequence,",
             "    rsid=ht.rsid,",
         ]
-        if transcripts:
-            code += [
-                "    transcript_consequences=ht.vep.transcript_consequences.map(",
-                "        lambda tc: tc.select(",
-                *[f'            "{f}",' for f in TRANSCRIPT_FIELDS],
-                "        )",
-                "    ),",
-            ]
-    code += [")"]
+    code += [*arg_lines(extra), ")"]
 
     where = (
         f"gnomAD v{version} {data_type} sites table"
@@ -1050,12 +1260,78 @@ def _variant_block(
     return {"code": code, "steps": steps}
 
 
+def _per_transcript(column: str) -> bool:
+    """Whether a column ID is a field of each VEP transcript consequence."""
+    return column.startswith(
+        ("vep.transcript_consequences.", "vep115.transcript_consequences.")
+    )
+
+
+def _variant_columns(
+    data_types: Sequence[str], columns: Optional[Sequence[str]]
+) -> Tuple[Dict[str, List[str]], List[str], List[str]]:
+    """
+    Share the columns chosen for a variant lookup among the tables it reads.
+
+    Per-transcript VEP fields are shown once, from the first of exomes and genomes
+    read (their VEP annotations are the same), as the transcripts option is.
+
+    :param data_types: Tables read, in order.
+    :param columns: Column IDs, or None for none.
+    :return: Each table's columns, the steps that name them, and the caveats.
+    """
+    ids = check_variant_columns(data_types, columns) if columns else []
+    if not ids:
+        return {dt: [] for dt in data_types}, [], []
+    found = variant_column_tables(data_types, ids)
+    vep_from = next((d for d in data_types if d != "joint"), None)
+    own = {
+        dt: [
+            i
+            for i in ids
+            if dt in found[i] and (dt == vep_from or not _per_transcript(i))
+        ]
+        for dt in data_types
+    }
+    words: Dict[str, List[str]] = {}
+    for dt in data_types:
+        if own[dt]:
+            words.setdefault(column_words(dt, own[dt]), []).append(dt)
+    steps = [
+        "ht.select also keeps the chosen columns, after the usual ones, in each "
+        "table that has them: "
+        + "; and ".join(f"from {_and(dts)}, {w}" for w, dts in words.items())
+        + "."
+    ]
+    caveats = []
+    # Per-transcript fields are left to the caveat below.
+    partial: Dict[Tuple[str, ...], List[str]] = {}
+    for i in ids:
+        if len(found[i]) < len(data_types) and not _per_transcript(i):
+            partial.setdefault(found[i], []).append(i)
+    if partial:
+        caveats.append(
+            "Each table shows only the chosen columns it has: "
+            + "; ".join(
+                f"{', '.join(i)} only in {_and(list(t))}" for t, i in partial.items()
+            )
+            + "."
+        )
+    if any(_per_transcript(i) for i in ids) and vep_from:
+        caveats.append(
+            f"Per-transcript VEP fields are shown once, from {vep_from}: exomes and "
+            "genomes have the same VEP annotations."
+        )
+    return own, steps, caveats
+
+
 def lookup_variant(
     variant: str,
     data_types: Sequence[str] = DATA_TYPES,
     ancestry: bool = False,
     transcripts: bool = False,
     plot: bool = False,
+    columns: Optional[Sequence[str]] = None,
 ) -> Recipe:
     """
     Build the toolbox code for a single-variant lookup.
@@ -1066,6 +1342,10 @@ def lookup_variant(
     :param transcripts: Whether to add per-transcript VEP and LOFTEE annotations.
     :param plot: Whether to add a figure of the AF in each genetic ancestry group
         (plot_frequencies_by_group).
+    :param columns: More columns to show, by ID (see
+        columns.describe_variant_columns), e.g. ["in_silico_predictors.cadd.phred",
+        "freq[nfe_adj]"], in each table that has them; per-transcript VEP fields
+        once. Default is none.
     :return: Recipe.
     """
     variant_id = normalize_variant(variant)
@@ -1077,6 +1357,7 @@ def lookup_variant(
         functions.append("get_ancestry_callstats")
     if plot:
         functions += ["get_frequencies_by_group", "plot_frequencies_by_group"]
+    own, column_steps, column_caveats = _variant_columns(data_types, columns)
     lines = _imports(functions, hail=True) + ["", f'variant = "{variant_id}"', ""]
     # VEP is the same in exomes and genomes, so transcripts are shown once.
     vep_from = next((d for d in data_types if d != "joint"), None)
@@ -1084,7 +1365,11 @@ def lookup_variant(
     outputs = []
     for dt in data_types:
         block = _variant_block(
-            dt, ancestry, transcripts and dt == vep_from, persist=plot
+            dt,
+            ancestry,
+            transcripts and dt == vep_from,
+            persist=plot,
+            columns=own[dt],
         )
         lines += block["code"]
         if plot:
@@ -1118,9 +1403,10 @@ def lookup_variant(
             "ancestry": ancestry,
             "transcripts": transcripts,
             "plot": plot,
+            "columns": check_variant_columns(data_types, columns) if columns else None,
         },
         code="\n".join(lines) + "\n",
-        steps=steps,
+        steps=steps + column_steps,
         filters_applied=[f"Variant: locus and alleles equal {variant_id}.", ADJ],
         filters_not_applied=[
             NO_PASS,
@@ -1133,6 +1419,7 @@ def lookup_variant(
             "observed, not called there, a different build (v4 is GRCh38), or an "
             "unnormalized ID. Check AN for coverage.",
             "Use faf95_grpmax, not AF, for ACMG BA1/BS1-style frequency filtering.",
+            *column_caveats,
         ],
     )
 
@@ -1142,7 +1429,7 @@ def _loftee_part(
     shown: str,
     transcript: str,
     genes: str,
-    mane_select_only: bool,
+    vep: _Vep,
     version: str,
 ) -> _Part:
     """
@@ -1152,32 +1439,58 @@ def _loftee_part(
     :param shown: The argument in the step text, e.g. "'PCSK9'" or "genes".
     :param transcript: Which transcripts, e.g. "an Ensembl PCSK9 transcript".
     :param genes: The gene(s) in the filter text, e.g. "the gene".
-    :param mane_select_only: Require HC in the MANE Select transcript.
+    :param vep: Transcript and VEP version options: require HC in the MANE Select
+        or canonical transcript, and read VEP 115.
     :param version: Release version.
     :return: Part.
     """
-    extra = ", mane_select_only=True" if mane_select_only else ""
+    extra = "".join(f", {a}" for a in vep.args())
+    notes = ([vep.transcript] if vep.transcript else []) + (
+        ["VEP 115"] if vep.use_latest else []
+    )
     return _Part(
         code=_call(
             "ht",
             "filter_to_high_confidence_loftee",
-            [f"gene_symbol={gene_arg}"]
-            + (["mane_select_only=True"] if mane_select_only else [])
-            + [f'version="{version}"', "ht=ht"],
+            [f"gene_symbol={gene_arg}", *vep.args(), f'version="{version}"', "ht=ht"],
         ),
         steps=[
             f"filter_to_high_confidence_loftee(gene_symbol={shown}{extra}) keeps "
             f"variants that LOFTEE calls high-confidence pLoF in {transcript}"
-            + (" that is MANE Select" if mane_select_only else "")
-            + ", and trims vep.transcript_consequences to those transcripts."
+            + (f" that is {vep.transcript}" if vep.transcript else "")
+            + (" (VEP 115)" if vep.use_latest else "")
+            + f", and trims {vep.root}.transcript_consequences to those transcripts."
         ],
         applied=[
             f"LOFTEE: HC in an Ensembl transcript of {genes}"
-            + (" (MANE Select)." if mane_select_only else ".")
+            + (f" ({', '.join(notes)})." if notes else ".")
         ],
         not_applied=["LOFTEE flags (e.g. SINGLE_EXON) do not exclude variants."],
         functions=["filter_to_high_confidence_loftee"],
     )
+
+
+def _vep_caveats(vep: _Vep) -> List[str]:
+    """
+    Explain what the transcript and VEP version options change.
+
+    :param vep: Transcript and VEP version options.
+    :return: Caveats.
+    """
+    caveats = []
+    if vep.transcript:
+        caveats.append(
+            f"Only Ensembl {vep.transcript} transcripts give consequences: a variant "
+            f"whose only consequences are in other transcripts (or a gene without a "
+            f"{vep.transcript} transcript) is left out."
+        )
+    if vep.use_latest:
+        caveats.append(
+            "VEP 115 (GENCODE v49) is newer than the toolbox's default, VEP 105 "
+            "(GENCODE v39): transcripts, MANE Select versions, gene models, and "
+            "LOFTEE calls can differ between them."
+        )
+    return caveats
 
 
 def gene_variants(
@@ -1188,9 +1501,11 @@ def gene_variants(
     other: bool = False,
     lof_hc: bool = False,
     mane_select_only: bool = False,
+    canonical_only: bool = False,
     max_af: Optional[float] = None,
     pass_only: bool = True,
     data_type: str = "exomes",
+    vep_version: Union[str, int] = "105",
     columns: Optional[Sequence[str]] = None,
     group_by: Optional[Union[str, Sequence[str]]] = None,
     aggregates: Optional[Sequence[str]] = None,
@@ -1205,10 +1520,15 @@ def gene_variants(
     :param synonymous: Keep synonymous variants.
     :param other: Keep all other consequences.
     :param lof_hc: Keep only LOFTEE high-confidence pLoF variants in the gene.
-    :param mane_select_only: With lof_hc, require HC in the MANE Select transcript.
+    :param mane_select_only: Only Ensembl MANE Select transcripts give the
+        consequence category and the LOFTEE calls; with no category and no lof_hc, keep the variants
+        with any consequence in one.
+    :param canonical_only: The same, with Ensembl canonical transcripts.
     :param max_af: Keep variants with adj AF <= max_af.
     :param pass_only: Keep only variants that pass QC. Default is True.
     :param data_type: "exomes" or "genomes" (the joint table has no VEP).
+    :param vep_version: "105" (VEP 105, GENCODE v39: the toolbox's default) or
+        "115" (VEP 115, GENCODE v49), for the consequences, LOFTEE, and the gene model.
     :param columns: Columns to show, by ID (see columns.describe_columns), e.g.
         ["freq[adj]", "in_silico_predictors.cadd.phred"]. Default: adj AC, AN, AF,
         homozygote count, filters, and most severe consequence.
@@ -1223,8 +1543,7 @@ def gene_variants(
     """
     gene = check_gene(gene)
     data_type = _check_data_type(data_type, ("exomes", "genomes"))
-    if mane_select_only and not lof_hc:
-        raise ValueError("mane_select_only applies to lof_hc")
+    vep = _check_vep(mane_select_only, canonical_only, vep_version)
     max_af = _check_max_af(max_af)
     version = release_version(data_type)
     categories = {
@@ -1239,6 +1558,7 @@ def gene_variants(
         [f'data_type="{data_type}"', f'version="{version}"'],
         "variants",
         f"reads the gnomAD v{version} {data_type} sites table and ",
+        vep.use_latest,
     )
     loftee = (
         _loftee_part(
@@ -1246,7 +1566,7 @@ def gene_variants(
             repr(gene),
             f"an Ensembl {gene} transcript",
             "the gene",
-            mane_select_only,
+            vep,
             version,
         )
         if lof_hc
@@ -1255,11 +1575,19 @@ def gene_variants(
     body = _join(
         [
             locate,
-            _consequence_filter(chosen, pass_only, data_type, f'"{gene}"', gene),
+            _consequence_filter(
+                chosen,
+                pass_only,
+                data_type,
+                f'"{gene}"',
+                gene,
+                vep,
+                any_consequence=bool(vep.transcript) and not lof_hc,
+            ),
             loftee,
             _max_af_filter(max_af, data_type),
             (
-                _variants_plot(f"{gene} ({data_type} v{version})", gene=gene)
+                _variants_plot(f"{gene} ({data_type} v{version})", gene=gene, vep=vep)
                 if plot
                 else _Part()
             ),
@@ -1268,10 +1596,11 @@ def gene_variants(
     out, out_caveats, shape = _output(
         data_type,
         columns,
-        VARIANT_ROWS_STEP,
+        VARIANT_ROWS_STEP.format(vep=" (VEP 115)" if vep.use_latest else ""),
         group_by,
         aggregates,
         loftee_trimmed=lof_hc,
+        vep=vep,
     )
     lines = _imports(body.functions, hail=True) + ["", *body.code, *out.code]
     return Recipe(
@@ -1280,7 +1609,7 @@ def gene_variants(
             "gene": gene,
             "categories": chosen,
             "lof_hc": lof_hc,
-            "mane_select_only": mane_select_only,
+            **vep.query(),
             "max_af": max_af,
             "pass_only": pass_only,
             "data_type": data_type,
@@ -1297,6 +1626,7 @@ def gene_variants(
             "UTR and intronic variants of coding genes are outside the gene list.",
             "These counts are not the constraint observed counts (rare PASS exome "
             "SNVs only; see gene_constraint).",
+            *_vep_caveats(vep),
             *out_caveats,
         ],
     )
@@ -1308,9 +1638,12 @@ def region_variants(
     missense: bool = False,
     synonymous: bool = False,
     other: bool = False,
+    mane_select_only: bool = False,
+    canonical_only: bool = False,
     max_af: Optional[float] = None,
     pass_only: bool = True,
     data_type: str = "exomes",
+    vep_version: Union[str, int] = "105",
     columns: Optional[Sequence[str]] = None,
     group_by: Optional[Union[str, Sequence[str]]] = None,
     aggregates: Optional[Sequence[str]] = None,
@@ -1324,9 +1657,15 @@ def region_variants(
     :param missense: Keep missense / inframe indel variants.
     :param synonymous: Keep synonymous variants.
     :param other: Keep all other consequences.
+    :param mane_select_only: Only Ensembl MANE Select transcripts give the
+        consequence category; with no category, keep the variants
+        with any consequence in one.
+    :param canonical_only: The same, with Ensembl canonical transcripts.
     :param max_af: Keep variants with adj AF <= max_af.
     :param pass_only: Keep only variants that pass QC. Default is True.
     :param data_type: "exomes" or "genomes" (the joint table has no VEP).
+    :param vep_version: "105" (VEP 105, GENCODE v39: the toolbox's default) or
+        "115" (VEP 115, GENCODE v49), for the consequences.
     :param columns: Columns to show, by ID (see columns.describe_columns), e.g.
         ["freq[adj]", "in_silico_predictors.cadd.phred"]. Default: adj AC, AN, AF,
         homozygote count, filters, and most severe consequence.
@@ -1342,6 +1681,7 @@ def region_variants(
     contig, start, end = normalize_region(region)
     region = f"{contig}:{start}-{end}"
     data_type = _check_data_type(data_type, ("exomes", "genomes"))
+    vep = _check_vep(mane_select_only, canonical_only, vep_version)
     max_af = _check_max_af(max_af)
     version = release_version(data_type)
     categories = {
@@ -1359,17 +1699,30 @@ def region_variants(
                 "variants",
                 f"reads the gnomAD v{version} {data_type} sites table and ",
             ),
-            _consequence_filter(chosen, pass_only, data_type),
+            _consequence_filter(
+                chosen,
+                pass_only,
+                data_type,
+                vep=vep,
+                any_consequence=bool(vep.transcript),
+            ),
             _max_af_filter(max_af, data_type),
             (
-                _variants_plot(f"{region} ({data_type} v{version})", region=region)
+                _variants_plot(
+                    f"{region} ({data_type} v{version})", region=region, vep=vep
+                )
                 if plot
                 else _Part()
             ),
         ]
     )
     out, out_caveats, shape = _output(
-        data_type, columns, VARIANT_ROWS_STEP, group_by, aggregates
+        data_type,
+        columns,
+        VARIANT_ROWS_STEP.format(vep=" (VEP 115)" if vep.use_latest else ""),
+        group_by,
+        aggregates,
+        vep=vep,
     )
     lines = _imports(body.functions, hail=True) + ["", *body.code, *out.code]
     return Recipe(
@@ -1377,6 +1730,7 @@ def region_variants(
         query={
             "region": region,
             "categories": chosen,
+            **vep.query(),
             "max_af": max_af,
             "pass_only": pass_only,
             "data_type": data_type,
@@ -1392,6 +1746,7 @@ def region_variants(
             "variant can PASS in one data type and fail in the other.",
             "Exome calls are sparse outside the capture targets; check AN (or the "
             "Coverage questions) before reading a missing variant as absent.",
+            *_vep_caveats(vep),
             *out_caveats,
         ],
     )
@@ -1476,6 +1831,7 @@ def lookup_variants(
     ancestry: bool = False,
     transcripts: bool = False,
     plot: bool = False,
+    columns: Optional[Sequence[str]] = None,
 ) -> Recipe:
     """
     Build the toolbox code that looks up a list of variants.
@@ -1486,6 +1842,7 @@ def lookup_variants(
     :param transcripts: Whether to add per-transcript VEP and LOFTEE annotations.
     :param plot: Whether to add a figure of each variant's AF, one marker per data
         type (plot_variant_frequencies); up to 40 variants.
+    :param columns: More columns to show, by ID (see lookup_variant).
     :return: Recipe.
     """
     ids = _check_list(variants, normalize_variant, "variants", MAX_VARIANTS)
@@ -1502,6 +1859,7 @@ def lookup_variants(
         functions.append("get_ancestry_callstats")
     if plot:
         functions.append("plot_variant_frequencies")
+    own, column_steps, column_caveats = _variant_columns(data_types, columns)
     lines = _imports(functions, hail=True) + [
         "",
         *_list_lines("variants", ids),
@@ -1512,7 +1870,12 @@ def lookup_variants(
     outputs = []
     for dt in data_types:
         block = _variant_block(
-            dt, ancestry, transcripts and dt == vep_from, many=True, persist=plot
+            dt,
+            ancestry,
+            transcripts and dt == vep_from,
+            many=True,
+            persist=plot,
+            columns=own[dt],
         )
         lines += block["code"] + [""]
         # A step that is the same for each table is said once.
@@ -1541,9 +1904,10 @@ def lookup_variants(
             "ancestry": ancestry,
             "transcripts": transcripts,
             "plot": plot,
+            "columns": check_variant_columns(data_types, columns) if columns else None,
         },
         code="\n".join(lines) + "\n",
-        steps=steps,
+        steps=steps + column_steps,
         filters_applied=[
             f"Variants: locus and alleles equal one of the {len(ids):,} listed.",
             ADJ,
@@ -1560,6 +1924,7 @@ def lookup_variants(
             "observed, not called there, a different build (v4 is GRCh38), or an "
             "unnormalized ID. Check AN for coverage.",
             "Use faf95_grpmax, not AF, for ACMG BA1/BS1-style frequency filtering.",
+            *column_caveats,
         ],
     )
 
@@ -1588,9 +1953,11 @@ def gene_list_variants(
     other: bool = False,
     lof_hc: bool = False,
     mane_select_only: bool = False,
+    canonical_only: bool = False,
     max_af: Optional[float] = None,
     pass_only: bool = True,
     data_type: str = "exomes",
+    vep_version: Union[str, int] = "105",
     columns: Optional[Sequence[str]] = None,
     group_by: Optional[Union[str, Sequence[str]]] = None,
     aggregates: Optional[Sequence[str]] = None,
@@ -1605,10 +1972,15 @@ def gene_list_variants(
     :param synonymous: Keep synonymous variants.
     :param other: Keep all other consequences.
     :param lof_hc: Keep only LOFTEE high-confidence pLoF variants in the genes.
-    :param mane_select_only: With lof_hc, require HC in the MANE Select transcript.
+    :param mane_select_only: Only Ensembl MANE Select transcripts give the
+        consequence category and the LOFTEE calls; with no category and no lof_hc, keep the variants
+        with any consequence in one.
+    :param canonical_only: The same, with Ensembl canonical transcripts.
     :param max_af: Keep variants with adj AF <= max_af.
     :param pass_only: Keep only variants that pass QC. Default is True.
     :param data_type: "exomes" or "genomes" (the joint table has no VEP).
+    :param vep_version: "105" (VEP 105, GENCODE v39: the toolbox's default) or
+        "115" (VEP 115, GENCODE v49), for the consequences, LOFTEE, and the gene models.
     :param columns: Columns to show, by ID (see columns.describe_columns), besides
         gene_symbols. Default: adj AC, AN, AF, homozygote count, filters, and most
         severe consequence.
@@ -1622,8 +1994,7 @@ def gene_list_variants(
     """
     genes = _check_list(genes, check_gene, "genes", MAX_GENES)
     data_type = _check_data_type(data_type, ("exomes", "genomes"))
-    if mane_select_only and not lof_hc:
-        raise ValueError("mane_select_only applies to lof_hc")
+    vep = _check_vep(mane_select_only, canonical_only, vep_version)
     max_af = _check_max_af(max_af)
     version = release_version(data_type)
     categories = {
@@ -1633,22 +2004,27 @@ def gene_list_variants(
         "other": other,
     }
     chosen = [c for c, on in categories.items() if on]
+    latest = ["use_latest=True"] if vep.use_latest else []
     locate = _Part(
         code=_call(
             "ht",
             "filter_by_gene_symbols",
-            ["genes", f'data_type="{data_type}"', f'version="{version}"'],
+            ["genes", *latest, f'data_type="{data_type}"', f'version="{version}"'],
         ),
         steps=[
-            f"filter_by_gene_symbols(genes) reads the gnomAD v{version} {data_type} "
-            "sites table and keeps, for each listed gene, the variants in its GENCODE "
-            "interval that lie in or within 75 bp of its coding exons (else UTR, else "
-            "exons), as the browser gene pages do; gene_symbols names the listed "
-            "genes each variant is in."
+            "filter_by_gene_symbols(genes"
+            + (", use_latest=True" if vep.use_latest else "")
+            + f") reads the gnomAD v{version} {data_type} sites table and keeps, for "
+            "each listed gene, the variants in its GENCODE"
+            + (" v49" if vep.use_latest else "")
+            + " interval that lie in or within 75 bp of its coding exons (else UTR, "
+            "else exons), as the browser gene pages do; gene_symbols names the "
+            "listed genes each variant is in."
         ],
         applied=[
             f"Genes: in or within 75 bp of the CDS (else UTR, else exons) of one of "
-            f"the {len(genes):,} listed genes."
+            f"the {len(genes):,} listed genes"
+            + (", in GENCODE v49." if vep.use_latest else ".")
         ],
         functions=["filter_by_gene_symbols"],
     )
@@ -1658,7 +2034,7 @@ def gene_list_variants(
             "genes",
             "an Ensembl transcript of a listed gene",
             "a listed gene",
-            mane_select_only,
+            vep,
             version,
         )
         if lof_hc
@@ -1668,13 +2044,19 @@ def gene_list_variants(
         [
             locate,
             _consequence_filter(
-                chosen, pass_only, data_type, "genes", "the listed genes"
+                chosen,
+                pass_only,
+                data_type,
+                "genes",
+                "the listed genes",
+                vep,
+                any_consequence=bool(vep.transcript) and not lof_hc,
             ),
             loftee,
             _max_af_filter(max_af, data_type),
             (
                 _counts_plot(
-                    "gene_symbols", f"Variants per gene ({data_type} v{version})"
+                    "gene_symbols", f"Variants per gene ({data_type} v{version})", vep
                 )
                 if plot
                 else _Part()
@@ -1686,11 +2068,13 @@ def gene_list_variants(
         columns,
         "The result has one row per variant with gene_symbols (the listed genes it "
         "is in), its adj AC, AN, AF, homozygote count, filters, and most severe "
-        "consequence; n_rows is the count.",
+        "consequence" + (" (VEP 115)" if vep.use_latest else "") + "; n_rows is the "
+        "count.",
         group_by,
         aggregates,
         loftee_trimmed=lof_hc,
         listed="gene_symbols",
+        vep=vep,
     )
     lines = _imports(body.functions, hail=True) + [
         "",
@@ -1705,7 +2089,7 @@ def gene_list_variants(
             "genes": genes,
             "categories": chosen,
             "lof_hc": lof_hc,
-            "mane_select_only": mane_select_only,
+            **vep.query(),
             "max_af": max_af,
             "pass_only": pass_only,
             "data_type": data_type,
@@ -1723,6 +2107,7 @@ def gene_list_variants(
             "lower-case letters (e.g. C1orf112) are not found; a listed gene with no "
             "rows is either not found or has no variants passing the filters.",
             _overlap_caveat("gene_symbols", "two listed genes", shape),
+            *_vep_caveats(vep),
             *out_caveats,
         ],
     )
@@ -1734,9 +2119,12 @@ def region_list_variants(
     missense: bool = False,
     synonymous: bool = False,
     other: bool = False,
+    mane_select_only: bool = False,
+    canonical_only: bool = False,
     max_af: Optional[float] = None,
     pass_only: bool = True,
     data_type: str = "exomes",
+    vep_version: Union[str, int] = "105",
     columns: Optional[Sequence[str]] = None,
     group_by: Optional[Union[str, Sequence[str]]] = None,
     aggregates: Optional[Sequence[str]] = None,
@@ -1750,9 +2138,15 @@ def region_list_variants(
     :param missense: Keep missense / inframe indel variants.
     :param synonymous: Keep synonymous variants.
     :param other: Keep all other consequences.
+    :param mane_select_only: Only Ensembl MANE Select transcripts give the
+        consequence category; with no category, keep the variants
+        with any consequence in one.
+    :param canonical_only: The same, with Ensembl canonical transcripts.
     :param max_af: Keep variants with adj AF <= max_af.
     :param pass_only: Keep only variants that pass QC. Default is True.
     :param data_type: "exomes" or "genomes" (the joint table has no VEP).
+    :param vep_version: "105" (VEP 105, GENCODE v39: the toolbox's default) or
+        "115" (VEP 115, GENCODE v49), for the consequences.
     :param columns: Columns to show, by ID (see columns.describe_columns).
     :param group_by: Column ID(s) to group the variants by and count them;
         "regions" counts per listed region. Not with columns.
@@ -1770,6 +2164,7 @@ def region_list_variants(
             f"{MAX_REGIONS_BP:,} bp here"
         )
     data_type = _check_data_type(data_type, ("exomes", "genomes"))
+    vep = _check_vep(mane_select_only, canonical_only, vep_version)
     max_af = _check_max_af(max_af)
     version = release_version(data_type)
     categories = {
@@ -1801,10 +2196,18 @@ def region_list_variants(
     body = _join(
         [
             locate,
-            _consequence_filter(chosen, pass_only, data_type),
+            _consequence_filter(
+                chosen,
+                pass_only,
+                data_type,
+                vep=vep,
+                any_consequence=bool(vep.transcript),
+            ),
             _max_af_filter(max_af, data_type),
             (
-                _counts_plot("regions", f"Variants per region ({data_type} v{version})")
+                _counts_plot(
+                    "regions", f"Variants per region ({data_type} v{version})", vep
+                )
                 if plot
                 else _Part()
             ),
@@ -1815,10 +2218,12 @@ def region_list_variants(
         columns,
         "The result has one row per variant with regions (the listed regions it is "
         "in), its adj AC, AN, AF, homozygote count, filters, and most severe "
-        "consequence; n_rows is the count.",
+        "consequence" + (" (VEP 115)" if vep.use_latest else "") + "; n_rows is the "
+        "count.",
         group_by,
         aggregates,
         listed="regions",
+        vep=vep,
     )
     lines = _imports(body.functions, hail=True) + [
         "",
@@ -1832,6 +2237,7 @@ def region_list_variants(
         query={
             "regions": listed,
             "categories": chosen,
+            **vep.query(),
             "max_af": max_af,
             "pass_only": pass_only,
             "data_type": data_type,
@@ -1848,6 +2254,7 @@ def region_list_variants(
             _overlap_caveat("regions", "overlapping regions", shape),
             "Exome calls are sparse outside the capture targets; check AN (or the "
             "Coverage questions) before reading a missing variant as absent.",
+            *_vep_caveats(vep),
             *out_caveats,
         ],
     )
@@ -2205,17 +2612,28 @@ def freq_bin_counts(
     )
 
 
+PEXT_EXAMPLE = "1-55039870-G-A"
+
+
 def variant_pext(variant: str, tissues: bool = True, plot: bool = False) -> Recipe:
     """
     Build the toolbox code for a variant's annotation-level pext score.
 
-    :param variant: GRCh38 variant ID, e.g. "1-55051215-G-GA".
+    :param variant: GRCh38 SNV ID, e.g. "1-55039870-G-A" (pext has no indels).
     :param tissues: Whether to add the pext score of each GTEx tissue.
     :param plot: Whether to add a figure of the score in each GTEx tissue
         (plot_pext_by_tissue).
     :return: Recipe.
+    :raises ValueError: If the variant is not an SNV.
     """
     variant_id = normalize_variant(variant)
+    _, _, ref, alt = variant_id.split("-")
+    if len(ref) != 1 or len(alt) != 1:
+        raise ValueError(
+            f"pext scores single-nucleotide variants only, and {variant.strip()!r} "
+            "is an indel (the annotation-level table has no indels). Try "
+            f"{PEXT_EXAMPLE}, a stop-gain in PCSK9."
+        )
     pext = VARIANT_DATA[release_version("exomes")]["dataset_versions"]["pext"]
     functions = ["get_pext_for_variant"] + (["plot_pext_by_tissue"] if plot else [])
     lines = [
@@ -2267,9 +2685,9 @@ def variant_pext(variant: str, tissues: bool = True, plot: bool = False) -> Reci
         "pext is from GTEx expression; a low score suggests the variant hits "
         "exons little used in the tissues measured, which may not include the "
         "tissue relevant to a disease.",
-        "The annotation-level table scores possible single-nucleotide variants "
-        "in coding genes; indels such as frameshifts have no row, so they "
-        "return 0 rows.",
+        "The annotation-level table scores the possible single-nucleotide "
+        "variants in the coding exons of genes; an SNV outside them has no row, so "
+        "it returns 0 rows.",
     ]
     if plot:
         caveats.append(
@@ -3022,11 +3440,19 @@ def _summary_variant_list(recipe: Recipe, result: Any) -> Dict[str, Any]:
     """Summarize a gene's or region's variant list: the count and its filters."""
     q = recipe.query
     cats = [CATEGORY_NAMES[c] for c in q["categories"]]
-    bits = [", ".join(cats) if cats else "all consequences"]
+    only = (
+        " in MANE Select"
+        if q.get("mane_select_only")
+        else " in canonical" if q.get("canonical_only") else ""
+    )
+    if cats:
+        bits = [", ".join(cats) + only]
+    else:
+        bits = [f"any consequence{only}" if only else "all consequences"]
     if q.get("lof_hc"):
-        bits.append(
-            "LOFTEE HC" + (" in MANE Select" if q.get("mane_select_only") else "")
-        )
+        bits.append("LOFTEE HC" + only)
+    if q.get("vep_version") == "115":
+        bits.append("VEP 115")
     bits.append("PASS" if q["pass_only"] else "PASS or failing QC")
     if q["max_af"] is not None:
         bits.append(f"adj AF ≤ {q['max_af']}")
@@ -3474,7 +3900,11 @@ def _summary_variant_pext(recipe: Recipe, result: Any) -> Dict[str, Any]:
         zero = sum(1 for v in tissues.values() if v == 0)
         detail.append(f"highest in {top} ({_fixed(tissues[top])})")
         detail.append(f"0 in {zero} of {len(tissues)} tissues")
-    others = f" ({len(rows)} genes; the first is shown)" if len(rows) > 1 else ""
+    others = (
+        f" ({len(rows)} rows, one per gene and annotation; the first is shown)"
+        if len(rows) > 1
+        else ""
+    )
     return {
         "text": (
             f"pext {_fixed(row.get('exp_prop_mean'))} (mean over GTEx tissues) "

@@ -868,3 +868,78 @@ def test_forget_session_clears_a_dead_gateway(monkeypatch) -> None:
     assert session.SparkContext._active_spark_context is None
     assert session.SparkContext._gateway is None and session.SparkContext._jvm is None
     assert not session._INITIALIZED and not session.session_alive()
+
+
+def _age(path, seconds: float) -> None:
+    """Make a file, or a directory and everything in it, last change `seconds` ago."""
+    t = time.time() - seconds
+    for root, dirs, names in os.walk(path):
+        for n in dirs + names:
+            os.utime(os.path.join(root, n), (t, t))
+    os.utime(path, (t, t))
+
+
+def test_cache_usage_and_clear(monkeypatch, tmp_path) -> None:
+    """Clearing deletes saved answers and old Hail files, and keeps the rest."""
+    monkeypatch.setenv("GNOMAD_TOOLBOX_CACHE_DIR", str(tmp_path))
+    files = [
+        "outputs/a.json",
+        "outputs/b.json",
+        "outputs/c.tmp",  # An output being written.
+        "hail-tmp/persist_TableOld/rows/part-0",
+        "hail-tmp/persist_TableNew/rows/part-0",
+        "hail-tmp/aggregate_intermediates/old",
+        "hail-tmp/aggregate_intermediates/new",
+        "constraint/4.1.2.genes.ht/metadata.json.gz",
+        "hail.log",
+    ]
+    for name in files:
+        (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / name).write_bytes(b"x" * 10)
+    old = 2 * runner.KEEP_TMP_S
+    _age(tmp_path / "hail-tmp" / "persist_TableOld", old)
+    _age(tmp_path / "hail-tmp" / "aggregate_intermediates" / "old", old)
+
+    usage = runner.cache_usage()
+    assert usage["dir"] == str(tmp_path)
+    assert {p: usage[p]["files"] for p in ("answers", "hail_tmp", "kept")} == {
+        "answers": 2,
+        "hail_tmp": 4,
+        "kept": 3,
+    }
+    assert all(usage[p]["bytes"] >= 20 for p in ("answers", "hail_tmp", "kept"))
+
+    with runner._RUN_LOCK:
+        busy = runner.clear_cache()
+    assert busy == {
+        "ok": False,
+        "error": "A question is running. Clear the cache once it has finished.",
+    }
+    assert runner.cache_usage() == usage
+
+    out = runner.clear_cache()
+    assert out["ok"]
+    assert out["answers"]["files"] == 2 and out["hail_tmp"]["files"] == 2
+    assert out["kept_tmp"]["files"] == 2
+    left = sorted(
+        p.relative_to(tmp_path).as_posix() for p in tmp_path.rglob("*") if p.is_file()
+    )
+    assert left == [
+        "constraint/4.1.2.genes.ht/metadata.json.gz",
+        "hail-tmp/aggregate_intermediates/new",
+        "hail-tmp/persist_TableNew/rows/part-0",
+        "hail.log",
+        "outputs/c.tmp",
+    ]
+
+
+def test_run_after_clearing_the_cache(monkeypatch, tmp_path) -> None:
+    """Code whose saved output clear_cache deleted runs again."""
+    monkeypatch.setenv("GNOMAD_TOOLBOX_CACHE_DIR", str(tmp_path))
+    monkeypatch.setattr(runner, "init_hail", lambda: None)
+    first = run_code("result = 1")
+    assert first["ok"] and first["cache"] == "miss"
+    assert run_code("result = 1")["cache"].startswith("hit")
+    assert runner.clear_cache()["answers"]["files"] == 1
+    again = run_code("result = 1")
+    assert again["ok"] and again["cache"] == "miss" and again["result"] == 1

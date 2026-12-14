@@ -25,7 +25,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 from urllib.parse import parse_qs, urlparse
 
-from gnomad_toolbox.assistant.columns import describe_columns
+from gnomad_toolbox.assistant.columns import describe_columns, describe_variant_columns
 from gnomad_toolbox.assistant.examples import notebook_examples
 from gnomad_toolbox.assistant.functions import function_docs, public_functions
 from gnomad_toolbox.assistant.recipes import (
@@ -51,7 +51,13 @@ from gnomad_toolbox.assistant.recipes import (
     release_versions,
     variant_pext,
 )
-from gnomad_toolbox.assistant.runner import cancel, progress, run_code
+from gnomad_toolbox.assistant.runner import (
+    cache_usage,
+    cancel,
+    clear_cache,
+    progress,
+    run_code,
+)
 
 PAGE_PATH = os.path.join(os.path.dirname(__file__), "data", "ui.html")
 # The page can show the gnomAD browser in a frame; answers never come from it.
@@ -193,6 +199,25 @@ def _items(payload: Dict[str, Any], key: str, kind: str) -> List[str]:
     return value
 
 
+def _transcript_options(payload: Dict[str, Any]) -> Dict[str, Any]:
+    """
+    Read which transcripts give consequences, and the VEP version, of a variant list.
+
+    :param payload: Request JSON (``mane_select_only`` and ``canonical_only`` flags,
+        and ``vep_version``: "105", the default, or "115").
+    :return: Keyword arguments of the variant list recipes.
+    :raises ValueError: If vep_version is not a string or a number.
+    """
+    vep_version = payload.get("vep_version", "105")
+    if isinstance(vep_version, bool) or not isinstance(vep_version, (str, int)):
+        raise ValueError("vep_version must be '105' or '115'")
+    return {
+        "mane_select_only": _flag(payload, "mane_select_only"),
+        "canonical_only": _flag(payload, "canonical_only"),
+        "vep_version": vep_version,
+    }
+
+
 def _recipe_response(build: Callable[[], Any], payload: Dict[str, Any]):
     """
     Build a recipe and run it, or return only its code and explanation.
@@ -225,6 +250,7 @@ def _variant(payload: Dict[str, Any]) -> Dict[str, Any]:
             ancestry=_flag(payload, "ancestry"),
             transcripts=_flag(payload, "transcripts"),
             plot=_flag(payload, "plot"),
+            columns=_columns(payload),
         ),
         payload,
     )
@@ -245,7 +271,7 @@ def _gene(payload: Dict[str, Any]) -> Dict[str, Any]:
             synonymous=_flag(payload, "synonymous"),
             other=_flag(payload, "other"),
             lof_hc=_flag(payload, "lof_hc"),
-            mane_select_only=_flag(payload, "mane_select_only"),
+            **_transcript_options(payload),
             max_af=_max_af(payload),
             pass_only=_flag(payload, "pass_only", True),
             data_type=_data_type(payload),
@@ -289,6 +315,7 @@ def _variant_list(payload: Dict[str, Any]) -> Dict[str, Any]:
             ancestry=_flag(payload, "ancestry"),
             transcripts=_flag(payload, "transcripts"),
             plot=_flag(payload, "plot"),
+            columns=_columns(payload),
         ),
         payload,
     )
@@ -309,7 +336,7 @@ def _gene_list(payload: Dict[str, Any]) -> Dict[str, Any]:
             synonymous=_flag(payload, "synonymous"),
             other=_flag(payload, "other"),
             lof_hc=_flag(payload, "lof_hc"),
-            mane_select_only=_flag(payload, "mane_select_only"),
+            **_transcript_options(payload),
             max_af=_max_af(payload),
             pass_only=_flag(payload, "pass_only", True),
             data_type=_data_type(payload),
@@ -336,6 +363,7 @@ def _region_list(payload: Dict[str, Any]) -> Dict[str, Any]:
             missense=_flag(payload, "missense"),
             synonymous=_flag(payload, "synonymous"),
             other=_flag(payload, "other"),
+            **_transcript_options(payload),
             max_af=_max_af(payload),
             pass_only=_flag(payload, "pass_only", True),
             data_type=_data_type(payload),
@@ -393,20 +421,23 @@ def _data_type(payload: Dict[str, Any]) -> str:
     return data_type
 
 
-def _data_types(payload: Dict[str, Any], default: Sequence[str]) -> List[str]:
+def _data_types(
+    payload: Dict[str, Any], default: Sequence[str], key: str = "data_types"
+) -> List[str]:
     """
     Read a list of data types.
 
     :param payload: Request JSON.
     :param default: Value when the field is missing.
+    :param key: Field name.
     :return: Data types.
     :raises ValueError: If it is not a list of names.
     """
-    data_types = payload.get("data_types", list(default))
+    data_types = payload.get(key, list(default))
     if not isinstance(data_types, list) or not all(
         isinstance(d, str) for d in data_types
     ):
-        raise ValueError("data_types must be a list of names")
+        raise ValueError(f"{key} must be a list of names")
     return data_types
 
 
@@ -440,6 +471,7 @@ def _region(payload: Dict[str, Any]) -> Dict[str, Any]:
             missense=_flag(payload, "missense"),
             synonymous=_flag(payload, "synonymous"),
             other=_flag(payload, "other"),
+            **_transcript_options(payload),
             max_af=_max_af(payload),
             pass_only=_flag(payload, "pass_only", True),
             data_type=_data_type(payload),
@@ -680,9 +712,12 @@ def _table_columns(payload: Dict[str, Any]) -> Dict[str, Any]:
     """
     List the columns of a release table, for the column picker.
 
-    :param payload: Request JSON (``table``: exomes, genomes, joint, or constraint).
-    :return: See columns.describe_columns.
+    :param payload: Request JSON: ``table`` (exomes, genomes, joint, or constraint),
+        or ``tables`` (those a variant lookup reads: the columns it can add).
+    :return: See columns.describe_columns and columns.describe_variant_columns.
     """
+    if "tables" in payload:
+        return describe_variant_columns(_data_types(payload, [], "tables"))
     return describe_columns(str(payload.get("table", "")))
 
 
@@ -714,6 +749,40 @@ def _function_docs(payload: Dict[str, Any]) -> Dict[str, Any]:
     if not isinstance(code, str):
         raise ValueError("code must be a string")
     return {"functions": function_docs(code)}
+
+
+def _shown_dir(path: str) -> str:
+    """
+    Shorten a path in the home directory to start with ~.
+
+    :param path: Absolute path.
+    :return: The path, e.g. "~/.cache/gnomad-toolbox".
+    """
+    home = os.path.expanduser("~")
+    if path == home or path.startswith(home + os.sep):
+        return "~" + path[len(home) :]
+    return path
+
+
+def _cache(payload: Dict[str, Any]) -> Dict[str, Any]:
+    """
+    Measure the cache, for the page's Options.
+
+    :param payload: Request JSON (unused).
+    :return: See runner.cache_usage; 'dir' starts with ~ when in the home directory.
+    """
+    usage = cache_usage()
+    return {**usage, "dir": _shown_dir(usage["dir"])}
+
+
+def _clear_cache(payload: Dict[str, Any]) -> Dict[str, Any]:
+    """
+    Clear the cache, from the page's Options.
+
+    :param payload: Request JSON (unused).
+    :return: See runner.clear_cache, with 'usage': the cache afterwards (see _cache).
+    """
+    return {**clear_cache(), "usage": _cache(payload)}
 
 
 def _progress(payload: Dict[str, Any]) -> Dict[str, Any]:
@@ -756,6 +825,8 @@ ROUTES = {
     "/api/columns": _table_columns,
     "/api/read_list": _read_list,
     "/api/function_docs": _function_docs,
+    "/api/cache": _cache,
+    "/api/clear_cache": _clear_cache,
     "/api/progress": _progress,
     "/api/cancel": _cancel,
 }

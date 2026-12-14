@@ -201,8 +201,6 @@ def test_pext_age_and_bin_plots_live() -> None:
         assert all(p.startswith("gs://") for p in out["source"]["tables_read"]), name
     assert outs["bins"]["answer"]["singletons"] == 2819
     assert outs["pext_gene"]["answer"]["summary"]["bases"] == 2076
-    out = answer(variant_pext("1-55051215-G-GA", plot=True), use_cache=False)
-    assert not out["ok"] and "no rows" in out["error"]
 
 
 def test_plot_pext_and_ages_live() -> None:

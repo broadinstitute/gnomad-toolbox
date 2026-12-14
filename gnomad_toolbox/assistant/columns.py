@@ -61,6 +61,42 @@ DEFAULT_COLUMNS = {
         "constraint_flags",
     ],
 }
+# Tables a variant lookup reads, and the columns its answer always shows (besides
+# every region_flags field), which the column picker does not offer again.
+VARIANT_TABLES = ("exomes", "genomes", "joint")
+VARIANT_SHOWN = {
+    "exomes": (
+        "freq[adj]",
+        "filters",
+        "rsid",
+        "vep.most_severe_consequence",
+        "grpmax.gnomad.AF",
+        "grpmax.gnomad.gen_anc",
+        "fafmax.gnomad.faf95_max",
+        "fafmax.gnomad.faf95_max_gen_anc",
+    ),
+    "genomes": (
+        "freq[adj]",
+        "filters",
+        "rsid",
+        "vep.most_severe_consequence",
+        "grpmax.AF",
+        "grpmax.gen_anc",
+        "fafmax.faf95_max",
+        "fafmax.faf95_max_gen_anc",
+    ),
+    "joint": (
+        "joint.freq[adj]",
+        "exomes.filters",
+        "genomes.filters",
+        "joint.grpmax.AF",
+        "joint.grpmax.gen_anc",
+        "joint.fafmax.faf95_max",
+        "joint.fafmax.faf95_max_gen_anc",
+        "freq_comparison_stats.cochran_mantel_haenszel_test.p_value",
+        "freq_comparison_stats.stat_union.p_value",
+    ),
+}
 # Arrays with one struct per sample group, read through an index dict in the globals.
 INDEXED = {"freq": "freq_index_dict", "faf": "faf_index_dict"}
 # Order of the fields of a frequency entry in answers, as the browser lists them.
@@ -995,6 +1031,153 @@ def check_columns(table: str, ids: Sequence[str]) -> List[str]:
     return ids
 
 
+def _variant_tables(tables: Sequence[str]) -> Tuple[str, ...]:
+    """
+    Validate the tables of a variant lookup.
+
+    :param tables: Any of "exomes", "genomes", "joint".
+    :return: The tables, in the lookup's order.
+    :raises ValueError: If none is a variant table.
+    """
+    if isinstance(tables, str) or not all(isinstance(t, str) for t in tables):
+        raise ValueError("tables must be a list of table names")
+    chosen = tuple(t for t in VARIANT_TABLES if t in set(tables))
+    if not chosen:
+        raise ValueError(f"Choose at least one of {', '.join(VARIANT_TABLES)}")
+    return chosen
+
+
+@functools.lru_cache(maxsize=None)
+def _variant_columns(
+    tables: Tuple[str, ...],
+) -> Dict[str, Tuple[Column, Tuple[str, ...]]]:
+    """
+    Map the IDs of the columns a variant lookup can add to each column and its tables.
+
+    :param tables: Valid variant tables (see _variant_tables).
+    :return: Dict of column ID to the column (from the first table that has it) and
+        the tables that have it, in the first table's column order, then the next
+        table's other columns.
+    """
+    out: Dict[str, Tuple[Column, Tuple[str, ...]]] = {}
+    for table in tables:
+        shown = set(VARIANT_SHOWN[table])
+        for c in table_columns(table):
+            if c.id in shown or c.id.startswith("region_flags."):
+                continue
+            column, found = out.get(c.id, (c, ()))
+            out[c.id] = (column, found + (table,))
+    return out
+
+
+def variant_column_tables(
+    tables: Sequence[str], ids: Sequence[str]
+) -> Dict[str, Tuple[str, ...]]:
+    """
+    Name the tables that have each chosen column of a variant lookup.
+
+    :param tables: Tables the lookup reads.
+    :param ids: Valid column IDs (see check_variant_columns).
+    :return: Dict of column ID to tables.
+    """
+    known = _variant_columns(_variant_tables(tables))
+    return {i: known[i][1] for i in ids}
+
+
+def check_variant_columns(tables: Sequence[str], ids: Sequence[str]) -> List[str]:
+    """
+    Validate the columns chosen to add to a variant lookup's answer.
+
+    The answer always shows the adj frequencies, filters, grpmax, FAF, region flags,
+    most severe consequence, and rsID; these columns come after them, in each table
+    that has them.
+
+    :param tables: Tables the lookup reads.
+    :param ids: Column IDs, in the order to show them; none for no extra columns.
+    :return: The IDs, without repeats.
+    :raises ValueError: If an ID is not a column the lookup can add from any of the
+        tables, or there are more than MAX_COLUMNS.
+    """
+    known = _variant_columns(_variant_tables(tables))
+    if isinstance(ids, str) or not all(isinstance(i, str) for i in ids):
+        raise ValueError("columns must be a list of column IDs")
+    ids = list(dict.fromkeys(i.strip() for i in ids))
+    if len(ids) > MAX_COLUMNS:
+        raise ValueError(f"Choose at most {MAX_COLUMNS} columns")
+    for i in ids:
+        if i in known:
+            continue
+        table = next((t for t in VARIANT_TABLES if i in _by_id(t)), None)
+        if table and table in tables:
+            raise ValueError(
+                f"{i!r} is shown already: a variant's answer always has its adj "
+                "frequencies, filters, grpmax, FAF, region flags, most severe "
+                "consequence, and rsID"
+            )
+        raise ValueError(
+            f"{i!r} is not a column of the {_tables_words(tables)} table"
+            f"{'s' if len(_variant_tables(tables)) > 1 else ''}; list them with "
+            "list_table_columns (or the column picker)"
+        )
+    return ids
+
+
+def _tables_words(tables: Sequence[str]) -> str:
+    """Name tables in words, e.g. "exomes, genomes, or joint"."""
+    chosen = _variant_tables(tables)
+    if len(chosen) == 1:
+        return chosen[0]
+    return f"{', '.join(chosen[:-1])}{',' if len(chosen) > 2 else ''} or {chosen[-1]}"
+
+
+def describe_variant_columns(
+    tables: Sequence[str], search: Optional[str] = None
+) -> Dict[str, Any]:
+    """
+    Describe the columns a variant lookup can add, over the tables it reads.
+
+    :param tables: Any of "exomes", "genomes", "joint".
+    :param search: Keep only columns whose ID, names, or description contain every
+        word of this (case-insensitive).
+    :return: Dict as describe_columns gives (with no defaults, groupable columns, or
+        aggregations), with 'table' "variant", 'tables' and their 'versions', and
+        each column's 'tables': those of the chosen tables that have it.
+    """
+    chosen = _variant_tables(tables)
+    words = (search or "").lower().split()
+    columns = [
+        (c, found)
+        for c, found in _variant_columns(chosen).values()
+        if all(w in " ".join([c.id, *c.names, c.description]).lower() for w in words)
+    ]
+    schemas = table_schemas()
+    return {
+        "table": "variant",
+        "tables": list(chosen),
+        "versions": {t: schemas[t]["version"] for t in chosen},
+        "key": ["locus", "alleles"],
+        "defaults": [],
+        "categories": sorted(
+            dict.fromkeys(c.category for c, _ in columns),
+            key=lambda name: (CATEGORY_ORDER + [name]).index(name),
+        ),
+        "aggregations": {},
+        "columns": [
+            {
+                "id": c.id,
+                "names": list(c.names),
+                "type": c.type,
+                "category": c.category,
+                "description": c.description,
+                "groupable": False,
+                "aggregate": [],
+                "tables": list(found),
+            }
+            for c, found in columns
+        ],
+    }
+
+
 def check_group_by(
     table: str,
     ids: Union[str, Sequence[str]],
@@ -1121,13 +1304,26 @@ def call_lines(head: str, args: Sequence[str], indent: int = 0) -> List[str]:
     # One argument too long for its own line stays whole (black has nothing to split).
     if not multiline and (len(inner) <= LINE_LENGTH or len(args) == 1):
         return [f"{pad}{head}(", inner, f"{pad})"]
-    lines = [f"{pad}{head}("]
+    return [f"{pad}{head}(", *arg_lines(args, indent), f"{pad})"]
+
+
+def arg_lines(args: Sequence[str], indent: int = 0) -> List[str]:
+    """
+    Render the arguments of a call exploded one per line, as black wraps them.
+
+    :param args: Argument source strings (an argument may span lines).
+    :param indent: Indent of the call's first line, in spaces.
+    :return: Code lines, each argument 4 spaces in from the call and followed by a
+        comma.
+    """
+    pad = " " * indent
+    lines: List[str] = []
     for a in args:
         if "\n" not in a and len(f"{pad}    {a},") > LINE_LENGTH:
             a = _split_last_call(a)
         lines += [f"{pad}    {line}" for line in a.split("\n")]
         lines[-1] += ","
-    return lines + [f"{pad})"]
+    return lines
 
 
 def _entry_lines(c: Column) -> List[str]:
@@ -1165,7 +1361,10 @@ def _array_arg(name: str, path: str, subfields: Sequence[str]) -> str:
 
 
 def select_lines(
-    table: str, ids: Sequence[str], extra: Sequence[str] = ()
+    table: str,
+    ids: Sequence[str],
+    extra: Sequence[str] = (),
+    after: Sequence[str] = (),
 ) -> Tuple[List[str], List[str]]:
     """
     Render the code that keeps the chosen columns as ``result``.
@@ -1173,7 +1372,32 @@ def select_lines(
     :param table: Table name.
     :param ids: Valid column IDs (see check_columns), in order.
     :param extra: Arguments to select first, e.g. ["gene_symbols=ht.gene_symbols"].
+    :param after: Arguments to select last, e.g.
+        ["most_severe_consequence=ht.vep115.most_severe_consequence"].
     :return: Code lines and the answer's field names.
+    """
+    lines, args = select_args(table, ids, extra, after)
+    names = [a.split("=")[0] for a in args]
+    return lines + call_lines("result = ht.select", args), names
+
+
+def select_args(
+    table: str,
+    ids: Sequence[str],
+    extra: Sequence[str] = (),
+    after: Sequence[str] = (),
+) -> Tuple[List[str], List[str]]:
+    """
+    Render the arguments of a select that keeps the chosen columns.
+
+    :param table: Table name.
+    :param ids: Valid column IDs, in order.
+    :param extra: Arguments to select first.
+    :param after: Arguments to select last.
+    :return: Code lines holding the indexed entries the arguments read (e.g.
+        'afr = ht.freq[ht.freq_index_dict["afr_adj"]]'), and the arguments; the
+        fields of one array of structs share one argument.
+    :raises ValueError: If two arguments would have the same name.
     """
     known = _by_id(table)
     columns = [known[i] for i in ids]
@@ -1194,12 +1418,12 @@ def select_lines(
     args = [
         _array_arg(a, paths[a], arrays[a]) if a in arrays and "=" not in a else a
         for a in args
-    ]
+    ] + list(after)
     names = [a.split("=")[0] for a in args]
     if len(set(names)) != len(names):
         repeated = sorted({n for n in names if names.count(n) > 1})
         raise ValueError(f"Two columns would both be named {repeated[0]!r}")
-    return lines + call_lines("result = ht.select", args), names
+    return lines, args
 
 
 def _aggregate_args(table: str, specs: Sequence[str]) -> Tuple[List[str], List[str]]:

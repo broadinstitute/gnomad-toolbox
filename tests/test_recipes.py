@@ -18,6 +18,7 @@ import gnomad_toolbox.filtering.pext as filtering_pext
 import gnomad_toolbox.filtering.variant as filtering_variant
 import gnomad_toolbox.filtering.vep as filtering_vep
 import gnomad_toolbox.load_data as load_data
+import gnomad_toolbox.plotting as plotting
 from evals.hail_grade import (
     _from_json,
     _stand_in_hail,
@@ -30,7 +31,11 @@ from evals.hail_grade import (
     release_table,
 )
 from gnomad_toolbox.analysis.general import get_variant_count_by_freq_bin
-from gnomad_toolbox.assistant.columns import DEFAULT_COLUMNS
+from gnomad_toolbox.assistant.columns import (
+    DEFAULT_COLUMNS,
+    MAX_COLUMNS,
+    describe_variant_columns,
+)
 from gnomad_toolbox.assistant.functions import public_functions, toolbox_calls
 from gnomad_toolbox.assistant.recipes import RECIPES as ALL_RECIPES
 from gnomad_toolbox.assistant.recipes import (
@@ -83,6 +88,24 @@ RECIPES = {
     "gene_plof": lambda: gene_variants("PCSK9", plof=True, lof_hc=True, max_af=0.001),
     "gene_mane": lambda: gene_variants(
         "PCSK9", plof=True, lof_hc=True, mane_select_only=True
+    ),
+    "gene_mane_any": lambda: gene_variants("PCSK9", mane_select_only=True),
+    "gene_vep115": lambda: gene_variants(
+        "PCSK9",
+        plof=True,
+        missense=True,
+        lof_hc=True,
+        canonical_only=True,
+        vep_version="115",
+    ),
+    "gene_vep115_plot": lambda: gene_variants(
+        "PCSK9",
+        plof=True,
+        missense=True,
+        lof_hc=True,
+        canonical_only=True,
+        vep_version="115",
+        plot=True,
     ),
     "gene_genomes": lambda: gene_variants(
         "PCSK9", missense=True, synonymous=True, pass_only=False, data_type="genomes"
@@ -168,6 +191,26 @@ RECIPES = {
         data_types=["exomes"],
         transcripts=True,
     ),
+    "variant_columns": lambda: lookup_variant(
+        "1-55051215-G-GA",
+        columns=[
+            "in_silico_predictors.cadd.phred",
+            "freq[nfe_adj]",
+            "joint.freq[nfe_adj]",
+            "vep.transcript_consequences.impact",
+        ],
+    ),
+    "variant_list_columns": lambda: lookup_variants(
+        ["1-55051215-G-GA", "X-31241164-C-T"],
+        data_types=["genomes", "joint"],
+        transcripts=True,
+        columns=[
+            "vep.transcript_consequences.hgvsp",
+            "vep115.transcript_consequences.impact",
+            "in_silico_predictors.revel_max",
+            "freq_comparison_stats.contingency_table_test.p_value",
+        ],
+    ),
     "gene_list": lambda: gene_list_variants(
         ["PCSK9", "LDLR", "APOB"], plof=True, lof_hc=True, max_af=0.001
     ),
@@ -200,6 +243,27 @@ RECIPES = {
         pass_only=False,
         data_type="genomes",
         group_by="regions",
+    ),
+    "region_list_vep115": lambda: region_list_variants(
+        ["1-55039447-55064852", "19-11089462-11133820"],
+        canonical_only=True,
+        vep_version=115,
+    ),
+    "region_list_vep115_plot": lambda: region_list_variants(
+        ["1-55039447-55064852", "19-11089462-11133820"],
+        canonical_only=True,
+        vep_version=115,
+        plot=True,
+    ),
+    "region_vep115": lambda: region_variants(
+        "1-55039447-55064852", missense=True, mane_select_only=True, vep_version="115"
+    ),
+    "gene_list_vep115": lambda: gene_list_variants(
+        ["PCSK9", "LDLR"],
+        lof_hc=True,
+        mane_select_only=True,
+        vep_version="115",
+        columns=["freq[adj]", "vep115.transcript_consequences.lof"],
     ),
     "region_list_totals": lambda: region_list_variants(
         ["1-55039447-55064852", "19-11089462-11133820"],
@@ -548,7 +612,9 @@ def stand_in_toolbox(monkeypatch):
     monkeypatch.setattr(
         filtering_variant,
         "filter_by_gene_symbol",
-        lambda gene, exon_padding_bp=75, **kw: _get_dataset(dataset="variant", **kw),
+        lambda gene, exon_padding_bp=75, use_latest=False, **kw: _get_dataset(
+            dataset="variant", **kw
+        ),
     )
 
     def gencode_features(genes, **kw):
@@ -633,9 +699,13 @@ def run_on_stand_in(code: str, table: str) -> dict:
         "variant_list",
         "variant_list_joint",
         "variant_list_long",
+        "variant_columns",
+        "variant_list_columns",
         "gene_list",
         "gene_list_mane",
         "region_list",
+        "gene_list_vep115",
+        "region_list_vep115",
     ],
 )
 def test_recipe_field_paths_exist(stand_in_toolbox, name) -> None:
@@ -651,7 +721,14 @@ def test_recipe_field_paths_exist(stand_in_toolbox, name) -> None:
 
 def test_gene_variants_on_genomes_and_without_filters(stand_in_toolbox) -> None:
     """The genomes and no-category variants of gene_variants also build."""
-    for name in ("gene_genomes", "gene_all", "gene_mane"):
+    for name in (
+        "gene_genomes",
+        "gene_all",
+        "gene_mane",
+        "gene_mane_any",
+        "gene_vep115",
+        "region_vep115",
+    ):
         recipe = RECIPES[name]()
         run_on_stand_in(recipe.code, recipe.query["data_type"])
 
@@ -883,7 +960,8 @@ def test_possible_allele_number(
     "kwargs,error",
     [
         ({"data_type": "joint"}, "exomes' or 'genomes"),
-        ({"mane_select_only": True}, "applies to lof_hc"),
+        ({"mane_select_only": True, "canonical_only": True}, "not both"),
+        ({"vep_version": "110"}, "'105' .* or '115'"),
         ({"max_af": 2}, "between 0 and 1"),
     ],
 )
@@ -905,6 +983,54 @@ def test_gene_variants_filter_text() -> None:
     assert "No frequency filter." in loose.filters_not_applied
     passing = gene_variants("PCSK9")
     assert "ht = ht.filter(hl.len(ht.filters) == 0)" in passing.code
+
+
+def test_transcripts_and_vep_version_text() -> None:
+    """The transcripts and VEP version reach every call that reads VEP, and the text."""
+    mane = gene_variants("PCSK9", mane_select_only=True)
+    assert "other=True" in mane.code and "mane_select_only=True" in mane.code
+    assert "Transcripts: a consequence in PCSK9's MANE Select transcript." in (
+        mane.filters_applied
+    )
+    assert any("can be more severe" in c for c in mane.caveats)
+    assert mane.query["mane_select_only"] and mane.query["vep_version"] == "105"
+    # With lof_hc and no category, LOFTEE alone takes the transcript.
+    hc = gene_variants("PCSK9", lof_hc=True, mane_select_only=True)
+    assert "filter_by_consequence_category" not in hc.code
+    assert "LOFTEE: HC in an Ensembl transcript of the gene (MANE Select)." in (
+        hc.filters_applied
+    )
+    latest = RECIPES["gene_vep115_plot"]()
+    for call in (
+        "filter_by_gene_symbol(",
+        "filter_by_consequence_category(",
+        "filter_to_high_confidence_loftee(",
+        "plot_variants(",
+    ):
+        start = latest.code.index(call)
+        assert "use_latest=True" in latest.code[start : latest.code.index(")", start)]
+    assert latest.code.count("canonical_only=True") == 3
+    assert "most_severe_consequence=ht.vep115.most_severe_consequence" in latest.code
+    assert "vep.most_severe_consequence" not in latest.code
+    assert any("in GENCODE v49" in f for f in latest.filters_applied)
+    assert any("VEP 115 (GENCODE v49) is newer" in c for c in latest.caveats)
+    assert latest.query["vep_version"] == "115"
+    # Neither option: the calls are as before.
+    plain = gene_variants("PCSK9", plof=True, lof_hc=True, plot=True)
+    assert "use_latest" not in plain.code and "_only=True" not in plain.code
+    region = region_variants("1-100-200")
+    assert "filter_by_consequence_category" not in region.code
+    listed = RECIPES["gene_list_vep115"]()
+    assert "filter_by_gene_symbols(genes, use_latest=True, " in listed.code
+    assert any(
+        c.startswith("vep115_transcript_consequences keeps only")
+        and "MANE Select" in c
+        for c in listed.caveats
+    )
+    regions = RECIPES["region_list_vep115_plot"]()
+    assert "groups=regions,\n    canonical_only=True,\n    use_latest=True," in (
+        regions.code
+    )
 
 
 def test_lookup_variant_shows_transcripts_once() -> None:
@@ -1014,6 +1140,12 @@ def test_variant_list_summary() -> None:
     assert gene["text"] == (
         "2 variants in PCSK9 (exomes v4.1.1): pLoF; LOFTEE HC; PASS; adj AF ≤ 0.001."
     )
+    mane = summarize(RECIPES["gene_vep115"](), _table({}))
+    assert mane["text"].endswith(
+        ": pLoF, missense/inframe in canonical; LOFTEE HC in canonical; VEP 115; PASS."
+    )
+    mane = summarize(gene_variants("PCSK9", mane_select_only=True), _table({}))
+    assert "any consequence in MANE Select; PASS." in mane["text"]
     region = summarize(
         region_variants("1-55039447-55064852", pass_only=False), _table({})
     )
@@ -1204,6 +1336,19 @@ def test_age_and_pext_summaries() -> None:
     pext = summarize(variant_pext("1-55039870-G-A"), _table(pext_row))
     assert pext["value"] == "0.50"
     assert "highest in Liver (0.80)" in pext["detail"] and "0 in 1 of 2" in pext["detail"]
+    # One row per gene and annotation: the same stop-gain is HC on some transcripts
+    # and LC on others.
+    low = {**pext_row, "lof": "LC", "exp_prop_mean": 0.00001}
+    pext = summarize(variant_pext("1-55039870-G-A"), _table(pext_row, low))
+    assert "(2 rows, one per gene and annotation; the first is shown)" in pext["text"]
+
+
+@pytest.mark.parametrize("variant", ["1-55051215-G-GA", "chr1:55051215:GA:G"])
+def test_variant_pext_refuses_indels(variant) -> None:
+    """An indel is refused before anything is read, since pext has SNVs only."""
+    with pytest.raises(ValueError, match=f"'{variant}' is an indel") as e:
+        variant_pext(variant)
+    assert "Try 1-55039870-G-A" in str(e.value)
 
 
 def test_region_summaries() -> None:
@@ -1268,8 +1413,14 @@ def test_summary_of_an_unexpected_shape_is_none() -> None:
             r"limited to 100 genes here \(1,001 given\)",
         ),
         (
-            lambda: gene_list_variants(["PCSK9"], mane_select_only=True),
-            "applies to lof_hc",
+            lambda: gene_list_variants(
+                ["PCSK9"], mane_select_only=True, canonical_only=True
+            ),
+            "not both",
+        ),
+        (
+            lambda: region_list_variants(["1-100-200"], vep_version="VEP 114"),
+            "vep_version must be",
         ),
         (
             lambda: gene_list_variants(["PCSK9"], data_type="joint"),
@@ -1967,6 +2118,218 @@ def test_consequence_category_in_a_gene(
     row["alleles"] = ["A", "T"]
     rows = evaluate_table(ht._tir, row, release_globals("exomes"))[0]
     assert len(rows) == int(kept)
+
+
+TRANSCRIPTS = [
+    {
+        "gene_symbol": "GENEA",
+        "transcript_id": "ENST00000000001",
+        "mane_select": "NM_000001.1",
+        "canonical": 1,
+        "consequence_terms": ["missense_variant"],
+    },
+    {
+        "gene_symbol": "GENEA",
+        "transcript_id": "ENST00000000002",
+        "consequence_terms": ["stop_gained"],
+    },
+    {
+        "gene_symbol": "GENEA",
+        "transcript_id": "NM_000003.1",
+        "canonical": 1,
+        "consequence_terms": ["frameshift_variant"],
+    },
+    {
+        "gene_symbol": "GENEB",
+        "transcript_id": "ENST00000000004",
+        "canonical": 1,
+        "consequence_terms": ["synonymous_variant"],
+    },
+]
+
+
+def _csq_row(root: str = "vep", other_root: str = "vep115") -> dict:
+    """
+    Build an exomes row with TRANSCRIPTS in one VEP version and none in the other.
+
+    :param root: VEP field with the transcripts ("vep" or "vep115").
+    :param other_root: The other VEP field, with only a stop_gained most severe
+        consequence.
+    :return: Row in GENEA's stand-in span.
+    """
+    row = build_row(
+        "exomes",
+        {
+            f"{root}.transcript_consequences": TRANSCRIPTS,
+            f"{root}.most_severe_consequence": "stop_gained",
+            f"{other_root}.transcript_consequences": [],
+            f"{other_root}.most_severe_consequence": "intergenic_variant",
+        },
+    )
+    row["locus"] = hl.Locus("chr1", 100_500, "GRCh38")
+    row["alleles"] = ["A", "T"]
+    return row
+
+
+@pytest.mark.parametrize(
+    "gene,options,categories,kept",
+    [
+        (None, {}, {"plof": True}, True),
+        (None, {"mane_select_only": True}, {"plof": True}, False),
+        (None, {"mane_select_only": True}, {"missense": True}, True),
+        # RefSeq canonical transcripts do not count.
+        (None, {"canonical_only": True}, {"plof": True}, False),
+        (None, {"canonical_only": True}, {"missense": True}, True),
+        ("GENEB", {"canonical_only": True}, {"synonymous": True}, True),
+        ("GENEB", {"canonical_only": True}, {"missense": True}, False),
+        ("GENEA", {}, {"plof": True}, True),
+        ("GENEA", {"mane_select_only": True}, {"plof": True}, False),
+        ("GENEA", {"mane_select_only": True}, {"other": True}, False),
+        # GENEB has no MANE Select transcript: no consequence at all.
+        (
+            "GENEB",
+            {"mane_select_only": True},
+            {"plof": True, "missense": True, "synonymous": True, "other": True},
+            False,
+        ),
+    ],
+)
+@pytest.mark.parametrize("root", ["vep", "vep115"])
+def test_consequence_category_transcripts(
+    stand_in_toolbox, root, gene, options, categories, kept
+) -> None:
+    """MANE Select or canonical: only those Ensembl transcripts give the category."""
+    latest = root == "vep115"
+    with _stand_in_hail("exomes", []):
+        ht = filtering_vep.filter_by_consequence_category(
+            **categories,
+            **options,
+            gene_symbol=gene,
+            use_latest=latest,
+            data_type="exomes",
+            version="4.1.1",
+        )
+    row = _csq_row(root, "vep" if latest else "vep115")
+    rows = evaluate_table(ht._tir, row, release_globals("exomes"))[0]
+    assert len(rows) == int(kept)
+
+
+def test_use_latest_reads_vep115_and_gencode_v49(stand_in_toolbox, monkeypatch) -> None:
+    """use_latest reads the vep115 field and finds genes in GENCODE v49."""
+    versions = []
+    features = filtering_vep.get_gencode_features
+
+    def gencode_features(genes, **kw):
+        versions.append(kw.get("version"))
+        return features(genes, **kw)
+
+    monkeypatch.setattr(filtering_vep, "get_gencode_features", gencode_features)
+    monkeypatch.setattr(filtering_variant, "get_gencode_features", gencode_features)
+    with _stand_in_hail("exomes", []):
+        for latest in (False, True):
+            ht = filtering_vep.filter_by_consequence_category(
+                plof=True,
+                gene_symbol="GENEA",
+                use_latest=latest,
+                data_type="exomes",
+                version="4.1.1",
+            )
+            # Only the VEP version filtered on has the stop_gained transcript.
+            for root, other, kept in (("vep", "vep115", 1), ("vep115", "vep", 0)):
+                if latest:
+                    kept = 1 - kept
+                rows = evaluate_table(
+                    ht._tir, _csq_row(root, other), release_globals("exomes")
+                )[0]
+                assert len(rows) == kept
+            filtering_variant.filter_by_gene_symbols(
+                ["GENEA"], use_latest=latest, data_type="exomes", version="4.1.1"
+            )
+    assert versions == ["v39", "v39", "v49", "v49"]
+
+
+def test_use_latest_needs_vep115(stand_in_toolbox) -> None:
+    """A table without vep115 says use_latest needs it."""
+    with _stand_in_hail("exomes", []):
+        ht = _get_dataset(dataset="variant", data_type="exomes", version="4.1.1")
+        for function, args in (
+            (filtering_vep.filter_by_consequence_category, {"plof": True}),
+            (filtering_vep.filter_to_high_confidence_loftee, {}),
+        ):
+            with pytest.raises(ValueError, match="use_latest=True reads VEP 115"):
+                function(**args, use_latest=True, ht=ht.drop("vep115"))
+
+
+@pytest.mark.parametrize("latest", [False, True])
+def test_loftee_reads_the_chosen_vep(stand_in_toolbox, latest) -> None:
+    """filter_to_high_confidence_loftee reads and trims the VEP version chosen."""
+    with _stand_in_hail("exomes", []):
+        ht = filtering_vep.filter_to_high_confidence_loftee(
+            gene_symbol="GENEA",
+            mane_select_only=True,
+            use_latest=latest,
+            data_type="exomes",
+            version="4.1.1",
+        )
+    hc = [
+        {**TRANSCRIPTS[0], "lof": "HC", "biotype": "protein_coding"},
+        {**TRANSCRIPTS[1], "lof": "HC", "biotype": "protein_coding"},
+    ]
+    root, other = ("vep115", "vep") if latest else ("vep", "vep115")
+    row = build_row(
+        "exomes",
+        {f"{root}.transcript_consequences": hc, f"{other}.transcript_consequences": []},
+    )
+    row["locus"] = hl.Locus("chr1", 100_500, "GRCh38")
+    row["alleles"] = ["A", "T"]
+    rows = evaluate_table(ht._tir, row, release_globals("exomes"))[0]
+    assert [c["transcript_id"] for c in rows[0][root]["transcript_consequences"]] == [
+        "ENST00000000001"
+    ]
+    row = build_row(
+        "exomes",
+        {f"{other}.transcript_consequences": hc, f"{root}.transcript_consequences": []},
+    )
+    row["locus"] = hl.Locus("chr1", 100_500, "GRCh38")
+    row["alleles"] = ["A", "T"]
+    assert evaluate_table(ht._tir, row, release_globals("exomes"))[0] == []
+
+
+@pytest.mark.parametrize(
+    "options,category",
+    [
+        ({}, "plof"),
+        ({"use_latest": True}, "other"),
+        ({"mane_select_only": True}, "missense"),
+        ({"canonical_only": True, "use_latest": True}, "other"),
+    ],
+)
+def test_plots_categorize_as_the_filters_do(
+    stand_in_toolbox, monkeypatch, options, category
+) -> None:
+    """plot_variants and plot_variant_counts take the filters' transcripts and VEP."""
+    seen = {}
+
+    def collect(ht, max_rows, what, function):
+        seen["rows"] = evaluate_table(ht._tir, row, release_globals("exomes"))[0]
+        return []
+
+    def aggregate(ht, expr, **kw):
+        seen["aggregate"] = expr
+        raise RuntimeError("aggregated")
+
+    monkeypatch.setattr(plotting, "_collect", collect)
+    monkeypatch.setattr(hl.Table, "aggregate", aggregate)
+    row = _csq_row()
+    with _stand_in_hail("exomes", []):
+        ht = _get_dataset(dataset="variant", data_type="exomes", version="4.1.1")
+        with pytest.raises(ValueError, match="no rows to plot"):
+            plotting.plot_variants(ht, region="chr1:100000-101000", **options)
+        assert seen["rows"][0]["category"] == category
+        with pytest.raises(RuntimeError, match="aggregated"):
+            plotting.plot_variant_counts(
+                ht.annotate(regions=["chr1:100000-101000"]), by="regions", **options
+            )
 
 
 def test_gene_names_and_ranges(stand_in_reads, monkeypatch) -> None:
@@ -2909,3 +3272,94 @@ def test_annotate_pext_plan(stand_in_pext, monkeypatch) -> None:
     out = filtering_pext.annotate_pext(ht, "pcsk9")
     assert out.pext.dtype == hl.tfloat64 and out.pext_level.dtype == hl.tstr
     assert list(out.key) == ["locus", "alleles"]
+
+
+def test_variant_columns_text() -> None:
+    """Chosen columns come after the usual fields, in each table that has them."""
+    recipe = RECIPES["variant_columns"]()
+    assert recipe.query["columns"] == [
+        "in_silico_predictors.cadd.phred",
+        "freq[nfe_adj]",
+        "joint.freq[nfe_adj]",
+        "vep.transcript_consequences.impact",
+    ]
+    exomes, genomes, joint = recipe.code.split("\n# ")[1:]
+    assert 'nfe = ht.freq[ht.freq_index_dict["nfe_adj"]]\nexomes = ht.select(' in exomes
+    assert (
+        "    rsid=ht.rsid,\n    cadd_phred=ht.in_silico_predictors.cadd.phred,\n"
+        "    AC_nfe=nfe.AC,"
+    ) in exomes
+    assert 'tc.select("impact")' in exomes and "transcript_consequences" not in genomes
+    assert "AC_nfe=nfe.AC" in genomes and "cadd_phred" not in joint
+    assert (
+        'joint_nfe = ht.joint.freq[ht.joint_globals.freq_index_dict["nfe_adj"]]'
+    ) in joint
+    assert "joint_AC_nfe=joint_nfe.AC," in joint
+    assert recipe.steps[-1].startswith(
+        "ht.select also keeps the chosen columns, after the usual ones, in each table "
+        "that has them: from exomes, cadd_phred (in_silico_predictors.cadd.phred); "
+    )
+    assert recipe.steps[-1].endswith(
+        "and from joint, joint_AC_nfe, joint_AN_nfe, joint_AF_nfe, "
+        "joint_homozygote_count_nfe (joint.freq[nfe_adj])."
+    )
+    assert (
+        "Each table shows only the chosen columns it has: "
+        "in_silico_predictors.cadd.phred, freq[nfe_adj] only in exomes and genomes; "
+        "joint.freq[nfe_adj] only in joint."
+    ) in recipe.caveats
+    assert (
+        "Per-transcript VEP fields are shown once, from exomes: exomes and genomes "
+        "have the same VEP annotations."
+    ) in recipe.caveats
+    plain = lookup_variant("1-55051215-G-GA", columns=[])
+    assert plain.query["columns"] is None
+    assert not any("chosen columns" in s for s in plain.steps + plain.caveats)
+
+
+def test_variant_list_columns_join_the_transcripts() -> None:
+    """Per-transcript columns join the transcripts option's fields, once."""
+    recipe = RECIPES["variant_list_columns"]()
+    genomes, joint = recipe.code.split("\n# ")[1:]
+    assert genomes.count('"hgvsp"') == 1 and '"hgvsp",\n' in genomes
+    assert 'lambda vtc: vtc.select("impact")' in genomes
+    assert "revel_max=ht.in_silico_predictors.revel_max," in genomes
+    assert (
+        "freq_comparison_stats_contingency_table_test="
+        "ht.freq_comparison_stats.contingency_table_test.map("
+    ) in joint
+    assert 'fcsctt.select("p_value")' in joint
+    assert "revel_max" not in joint and "vep" not in joint
+
+
+@pytest.mark.parametrize(
+    "data_types,columns,error",
+    [
+        (["exomes"], ["filters"], "'filters' is shown already"),
+        (["exomes"], ["joint.freq[nfe_adj]"], "not a column of the exomes table"),
+        (["exomes"], "cadd", "list of column IDs"),
+    ],
+)
+def test_variant_columns_rejects(data_types, columns, error) -> None:
+    """Both lookups refuse columns they show already or cannot read."""
+    for recipe, subject in (
+        (lookup_variant, "1-55051215-G-GA"),
+        (lookup_variants, ["1-55051215-G-GA"]),
+    ):
+        with pytest.raises(ValueError, match=error):
+            recipe(subject, data_types=data_types, columns=columns)
+
+
+@pytest.mark.parametrize("table", ["exomes", "genomes", "joint"])
+def test_every_variant_column_builds(stand_in_toolbox, table) -> None:
+    """Every column a variant lookup can add builds after the usual fields."""
+    ids = [c["id"] for c in describe_variant_columns([table])["columns"]]
+
+    def row(columns):
+        recipe = lookup_variant("1-55051215-G-GA", data_types=[table], columns=columns)
+        return list(run_on_stand_in(recipe.code, table)["result"][table].row)
+
+    usual = row(None)
+    for at in range(0, len(ids), MAX_COLUMNS):
+        fields = row(ids[at : at + MAX_COLUMNS])
+        assert fields[: len(usual)] == usual and len(fields) > len(usual)

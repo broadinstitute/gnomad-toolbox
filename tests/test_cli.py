@@ -105,8 +105,33 @@ def test_bad_input_is_a_usage_error(no_hail) -> None:
     """Invalid variants and genes fail before any code is built."""
     out = invoke("variant", "rs527413419")
     assert out.exit_code == 2 and "not a variant ID" in out.output
-    out = invoke("gene", "PCSK9", "--mane-select-only")
-    assert out.exit_code == 2 and "applies to lof_hc" in out.output
+    out = invoke("gene", "PCSK9", "--mane-select-only", "--canonical-only")
+    assert out.exit_code == 2 and "not both" in out.output
+    out = invoke("region", "1-55039447-55064852", "--vep", "110")
+    assert out.exit_code == 2 and "'110' is not one of" in out.output
+
+
+def test_transcripts_and_vep_version(no_hail) -> None:
+    """--mane-select-only, --canonical-only, and --vep reach the toolbox calls."""
+    out = invoke(
+        "gene", "PCSK9", "--plof", "--lof-hc", "--mane-select-only", "--vep", "115",
+        "--code-only",
+    )
+    assert out.exit_code == 0, out.output
+    assert 'ht = filter_by_gene_symbol(\n    "PCSK9", use_latest=True,' in out.output
+    assert "mane_select_only=True,\n    use_latest=True," in out.output
+    assert (
+        'gene_symbol="PCSK9", mane_select_only=True, use_latest=True, '
+        'version="4.1.1", ht=ht'
+    ) in out.output
+    assert "most_severe_consequence=ht.vep115.most_severe_consequence" in out.output
+    out = invoke(
+        "region", "1-55039447-55064852", "2-1000-2000", "--canonical-only",
+        "--code-only",
+    )
+    assert out.exit_code == 0, out.output
+    assert "other=True,\n    canonical_only=True," in out.output
+    assert "groups=regions" not in out.output
 
 
 def test_answer_is_printed_with_code_and_source(monkeypatch) -> None:
@@ -411,3 +436,18 @@ def test_list_errors_are_usage_errors(no_hail) -> None:
     assert out.exit_code == 2 and "Give a gene, or --file" in out.output
     out = invoke("region", "1-100-200", "PCSK9")
     assert out.exit_code == 2 and "1 of 2 entries are not valid" in out.output
+
+
+def test_variant_columns(no_hail) -> None:
+    """--column adds columns to a variant lookup, in each table that has them."""
+    out = invoke(
+        "variant", "1-55051215-G-GA", "X-31241164-C-T", "--data-type", "genomes",
+        "--column", "in_silico_predictors.cadd.phred", "--column", "freq[ami_adj]",
+        "--code-only",
+    )
+    assert out.exit_code == 0, out.output
+    assert "    cadd_phred=ht.in_silico_predictors.cadd.phred,\n    AC_ami=ami.AC," in (
+        out.output
+    )
+    out = invoke("variant", "1-55051215-G-GA", "--column", "filters", "--code-only")
+    assert out.exit_code == 2 and "shown already" in out.output

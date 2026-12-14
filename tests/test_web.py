@@ -93,7 +93,13 @@ def test_recipe_browser_pages(no_hail) -> None:
         ("/api/variant", {"variant": "nope"}, "not a variant ID"),
         ("/api/variant", {"variant": "1-1-A-T", "data_types": "exomes"}, "list"),
         ("/api/variant", {"variant": "1-1-A-T", "ancestry": "yes"}, "true or false"),
-        ("/api/gene", {"gene": "PCSK9", "mane_select_only": True}, "lof_hc"),
+        (
+            "/api/gene",
+            {"gene": "PCSK9", "mane_select_only": True, "canonical_only": True},
+            "not both",
+        ),
+        ("/api/region", {"region": "1-1-2000", "vep_version": "110"}, "'115'"),
+        ("/api/gene_list", {"genes": ["PCSK9"], "vep_version": [115]}, "'115'"),
         ("/api/gene", {"gene": "PCSK9", "data_type": "joint"}, "exomes or genomes"),
         ("/api/gene", {"gene": "PCSK9", "max_af": 2}, "between 0 and 1"),
         ("/api/gene", {"gene": "PCSK9", "max_af": "0.1"}, "number"),
@@ -139,6 +145,19 @@ def test_recipe_browser_pages(no_hail) -> None:
         ),
         ("/api/constraint", {"gene": "PCSK9", "columns": ["filters"]}, "not a column"),
         ("/api/columns", {"table": "nope"}, "table must be one of"),
+        ("/api/columns", {"tables": "exomes"}, "tables must be a list of names"),
+        ("/api/columns", {"tables": []}, "Choose at least one of exomes"),
+        ("/api/variant", {"variant": "1-1-A-T", "columns": "cadd"}, "list of column"),
+        ("/api/variant", {"variant": "1-1-A-T", "columns": ["filters"]}, "shown already"),
+        (
+            "/api/variant_list",
+            {
+                "variants": ["1-1-A-T"],
+                "data_types": ["exomes"],
+                "columns": ["joint.freq[adj]"],
+            },
+            "not a column of the exomes table",
+        ),
         ("/api/run", {"code": "  "}, "result"),
         ("/api/run", {"code": 1}, "result"),
         ("/api/variant_list", {"variants": [1, 2]}, "list of strings"),
@@ -175,6 +194,22 @@ def test_function_docs_for_the_code(no_hail) -> None:
     assert f["name"] == "get_single_variant"
     assert f["import"] == code.split("\n")[0]
     assert "Get a single variant" in f["docstring"]
+
+
+def test_cache_routes(no_hail, monkeypatch, tmp_path) -> None:
+    """Options measure the cache, from ~ when it is in the home directory, and clear it."""
+    monkeypatch.setenv("HOME", str(tmp_path))
+    cache = tmp_path / ".cache" / "gnomad-toolbox"
+    monkeypatch.setenv("GNOMAD_TOOLBOX_CACHE_DIR", str(cache))
+    (cache / "outputs").mkdir(parents=True)
+    (cache / "outputs" / "a.json").write_text("{}")
+    status, data = web.handle_api("/api/cache", {})
+    assert status == 200 and data["dir"] == "~/.cache/gnomad-toolbox"
+    assert data["answers"]["files"] == 1 and data["hail_tmp"]["files"] == 0
+    status, data = web.handle_api("/api/clear_cache", {})
+    assert status == 200 and data["ok"] and data["answers"]["files"] == 1
+    assert data["usage"]["answers"] == {"bytes": 0, "files": 0}
+    assert data["usage"]["dir"] == "~/.cache/gnomad-toolbox"
 
 
 def test_columns_catalog_and_choices(no_hail) -> None:
@@ -220,6 +255,31 @@ def test_columns_catalog_and_choices(no_hail) -> None:
         "/api/gene", {"gene": "PCSK9", "aggregates": [], "code_only": True}
     )
     assert status == 200 and "aggregate" not in data["code"]
+
+
+@pytest.mark.parametrize(
+    "path,payload",
+    [
+        ("/api/gene", {"gene": "PCSK9"}),
+        ("/api/region", {"region": "1-100-200"}),
+        ("/api/gene_list", {"genes": ["PCSK9", "LDLR"]}),
+        ("/api/region_list", {"regions": ["1-100-200"]}),
+    ],
+)
+def test_transcripts_and_vep_version(no_hail, path, payload) -> None:
+    """The variant lists take the transcripts and VEP version the page sends."""
+    status, data = web.handle_api(
+        path,
+        {**payload, "canonical_only": True, "vep_version": "115", "code_only": True},
+    )
+    assert status == 200, data
+    assert "canonical_only=True" in data["code"]
+    assert "ht.vep115.most_severe_consequence" in data["code"]
+    assert data["query"]["vep_version"] == "115"
+    assert data["query"]["canonical_only"] is True
+    status, data = web.handle_api(path, {**payload, "code_only": True})
+    assert "use_latest" not in data["code"] and "canonical_only" not in data["code"]
+    assert data["query"]["vep_version"] == "105"
 
 
 def test_progress_and_cancel_endpoints(no_hail) -> None:
@@ -564,3 +624,23 @@ def test_container_ui_files() -> None:
     # the browser opens a private redirect file rather than the token URL.
     assert f"-e {web.TOKEN_ENV} " in text and f'-e {web.TOKEN_ENV}="' not in text
     assert 'open "$page"' in text and 'open "$url"' not in text
+
+
+def test_variant_columns(no_hail) -> None:
+    """The variant picker lists what a lookup can add, and the choices reach the code."""
+    status, data = web.handle_api("/api/columns", {"tables": ["joint", "exomes"]})
+    assert status == 200
+    assert data["table"] == "variant" and data["tables"] == ["exomes", "joint"]
+    assert data["defaults"] == [] and "freq[adj]" not in {c["id"] for c in data["columns"]}
+    chosen = ["in_silico_predictors.cadd.phred", "joint.freq[nfe_adj]"]
+    for path, subject in (
+        ("/api/variant", {"variant": "1-55051215-G-GA"}),
+        ("/api/variant_list", {"variants": ["1-55051215-G-GA", "X-31241164-C-T"]}),
+    ):
+        status, data = web.handle_api(
+            path, {**subject, "columns": chosen, "code_only": True}
+        )
+        assert status == 200, data
+        assert data["query"]["columns"] == chosen
+        assert "cadd_phred=ht.in_silico_predictors.cadd.phred" in data["code"]
+        assert "joint_AC_nfe=joint_nfe.AC" in data["code"]

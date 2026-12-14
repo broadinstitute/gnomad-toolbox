@@ -27,6 +27,8 @@ import io
 import json
 import math
 import os
+import shutil
+import stat
 import sys
 import tempfile
 import threading
@@ -44,7 +46,12 @@ from gnomad_toolbox.assistant.functions import (
     public_functions,
     toolbox_calls,
 )
-from gnomad_toolbox.assistant.session import init_hail, session_alive, spark_context
+from gnomad_toolbox.assistant.session import (
+    HAIL_TMP,
+    init_hail,
+    session_alive,
+    spark_context,
+)
 from gnomad_toolbox.load_data import cache_dir
 from gnomad_toolbox.plotting import figure_bytes
 
@@ -121,6 +128,14 @@ FORBIDDEN_ATTR_WORDS = (
     "imsave",
 )
 CACHE_VERSION = 1
+# Directory of the cached outputs, under the cache directory.
+OUTPUTS = "outputs"
+# clear_cache keeps Hail's temporary files changed within this many seconds: another
+# process sharing the cache directory (the MCP server, a CLI run) may be using them.
+KEEP_TMP_S = 3600
+# Directories in Hail's temporary directory that runs share; clear_cache deletes
+# their entries, not them.
+SHARED_TMP_DIRS = ("aggregate_intermediates",)
 # Image formats a figure can be returned in.
 FIGURE_FORMATS = ("png", "svg", "pdf")
 # Tables with keyed rows of at most this many scalar fields are counted and read in
@@ -711,7 +726,7 @@ def _cache_path(code: str, limit: int, figure_format: str = "png") -> str:
         sort_keys=True,
     )
     digest = hashlib.sha256(key.encode()).hexdigest()
-    return os.path.join(cache_dir(), "outputs", f"{digest}.json")
+    return os.path.join(cache_dir(), OUTPUTS, f"{digest}.json")
 
 
 def figure_record(value: Any, figure_format: str) -> Optional[Dict[str, str]]:
@@ -766,10 +781,14 @@ def run_code(
     out["toolbox_functions"] = notes_for(toolbox_calls(code))
 
     path = _cache_path(code, limit, figure_format)
-    if use_cache and os.path.exists(path):
-        with open(path, encoding="utf-8") as f:
-            cached = json.load(f)
-        return {**out, **cached, "cache": f"hit (stored {cached['ran_at']})"}
+    if use_cache:
+        try:
+            with open(path, encoding="utf-8") as f:
+                cached = json.load(f)
+        except FileNotFoundError:  # Not stored, or just deleted by clear_cache.
+            pass
+        else:
+            return {**out, **cached, "cache": f"hit (stored {cached['ran_at']})"}
 
     paths: List[str] = []
     namespace: Dict[str, Any] = {"__name__": "__toolbox_run__", "hl": hl}
@@ -1098,6 +1117,149 @@ def _write_atomic(path: str, record: Dict[str, Any]) -> None:
     with os.fdopen(fd, "w", encoding="utf-8") as f:
         json.dump(record, f)
     os.replace(tmp, path)
+
+
+def _disk_use(path: str) -> Tuple[int, int, float]:
+    """
+    Measure a file, or a directory and everything in it.
+
+    :param path: File or directory.
+    :return: Bytes it takes on disk, its number of files, and when it last changed
+        (the latest change of it or anything in it).
+    """
+    paths = [path]
+    if os.path.isdir(path) and not os.path.islink(path):
+        for root, dirs, names in os.walk(path):
+            paths += [os.path.join(root, n) for n in dirs + names]
+    size = files = 0
+    latest = 0.0
+    for p in paths:
+        try:
+            st = os.lstat(p)
+        except FileNotFoundError:  # Deleted meanwhile, e.g. by a run.
+            continue
+        latest = max(latest, st.st_mtime)
+        if not stat.S_ISDIR(st.st_mode):
+            size += getattr(st, "st_blocks", 0) * 512 or st.st_size
+            files += 1
+    return size, files, latest
+
+
+def _answer_files() -> List[str]:
+    """
+    List the outputs run_code stored.
+
+    :return: Their paths.
+    """
+    root = os.path.join(cache_dir(), OUTPUTS)
+    if not os.path.isdir(root):
+        return []
+    return [os.path.join(root, n) for n in os.listdir(root) if n.endswith(".json")]
+
+
+def _tmp_entries() -> List[str]:
+    """
+    List the entries of Hail's temporary directory, each deleted whole or kept whole.
+
+    :return: Paths: each entry, with a shared directory's entries in place of it.
+    """
+    root = os.path.join(cache_dir(), HAIL_TMP)
+    if not os.path.isdir(root):
+        return []
+    entries = []
+    for name in os.listdir(root):
+        path = os.path.join(root, name)
+        if name in SHARED_TMP_DIRS and os.path.isdir(path):
+            entries += [os.path.join(path, n) for n in os.listdir(path)]
+        else:
+            entries.append(path)
+    return entries
+
+
+def _total(measured: List[Tuple[str, Tuple[int, int, float]]]) -> Dict[str, int]:
+    """
+    Add up measured paths.
+
+    :param measured: Paths with their _disk_use.
+    :return: Dict with 'bytes' and 'files'.
+    """
+    return {
+        "bytes": sum(use[0] for _, use in measured),
+        "files": sum(use[1] for _, use in measured),
+    }
+
+
+def cache_usage() -> Dict[str, Any]:
+    """
+    Measure what the cache directory holds.
+
+    :return: Dict with 'dir', and the 'bytes' on disk and 'files' of each of
+        'answers' (the outputs run_code stored, which answer an identical run at
+        once), 'hail_tmp' (Hail's temporary files), and 'kept' (the rest, which
+        clear_cache keeps: local copies of reference tables and Hail's log).
+    """
+    root = cache_dir()
+    answers = set(_answer_files())
+    parts: Dict[str, List[Tuple[str, Tuple[int, int, float]]]] = {
+        "answers": [],
+        "hail_tmp": [],
+        "kept": [],
+    }
+    for name in os.listdir(root):
+        path = os.path.join(root, name)
+        inside = [path]
+        if name == OUTPUTS and os.path.isdir(path):
+            inside = [os.path.join(path, n) for n in os.listdir(path)]
+        for p in inside:
+            part = (
+                "answers"
+                if p in answers
+                else "hail_tmp" if name == HAIL_TMP else "kept"
+            )
+            parts[part].append((p, _disk_use(p)))
+    return {"dir": root, **{part: _total(m) for part, m in parts.items()}}
+
+
+def clear_cache() -> Dict[str, Any]:
+    """
+    Delete the outputs run_code stored and Hail's leftover temporary files.
+
+    Local copies of reference tables and Hail's log are kept: the copies never change
+    and save reading the bucket again, and the log explains failures. Hail's
+    temporary files changed in the last KEEP_TMP_S seconds are kept too, as another
+    process sharing the cache directory may be using them. Nothing is deleted while
+    a run in this process holds the session.
+
+    :return: Dict with 'ok'; then 'answers' and 'hail_tmp', the 'bytes' and 'files'
+        deleted, and 'kept_tmp', those of the temporary files kept; or 'error', if a
+        run holds the session.
+    """
+    if not _RUN_LOCK.acquire(blocking=False):
+        return {
+            "ok": False,
+            "error": "A question is running. Clear the cache once it has finished.",
+        }
+    try:
+        cutoff = time.time() - KEEP_TMP_S
+        old, recent = [], []
+        for path in _tmp_entries():
+            use = _disk_use(path)
+            (recent if use[2] > cutoff else old).append((path, use))
+        answers = [(p, _disk_use(p)) for p in _answer_files()]
+        for path, _ in answers + old:
+            if os.path.isdir(path) and not os.path.islink(path):
+                shutil.rmtree(path, ignore_errors=True)
+            else:
+                with contextlib.suppress(FileNotFoundError):
+                    os.remove(path)
+        return {
+            "ok": True,
+            "answers": _total(answers),
+            "hail_tmp": _total(old),
+            "kept_tmp": _total(recent),
+        }
+    finally:
+        _RUN_LOCK.release()
 
 
 def run_code_from_file(

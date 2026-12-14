@@ -23,6 +23,7 @@ from gnomad_toolbox.assistant.environment import (
     spark_home,
 )
 from gnomad_toolbox.assistant.runner import run_code
+from gnomad_toolbox.assistant.session import HAIL_LOG
 from gnomad_toolbox.load_data import cache_dir
 
 # A small file of the exomes release table, read over HTTPS like the connector does.
@@ -161,7 +162,7 @@ def live_check() -> Check:
             "Live read",
             FAIL,
             out["error"],
-            f"see the Hail log, {os.path.join(cache_dir(), 'hail.log')}",
+            f"see the Hail log, {os.path.join(cache_dir(), HAIL_LOG)}",
         )
     return Check(
         "Live read",

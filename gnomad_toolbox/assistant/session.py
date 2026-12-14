@@ -27,6 +27,9 @@ LOCAL_SPARK_CONF = {
     "spark.driver.bindAddress": "127.0.0.1",
     "spark.driver.host": "127.0.0.1",
 }
+# Hail's temporary directory and log, under the cache directory.
+HAIL_TMP = "hail-tmp"
+HAIL_LOG = "hail.log"
 
 
 def driver_memory(environ: Optional[Mapping[str, str]] = None) -> str:
@@ -107,9 +110,9 @@ def init_hail(master: str = "local[*]") -> None:
             **LOCAL_SPARK_CONF,
             "spark.driver.memory": driver_memory(),
         },
-        tmp_dir=os.path.join(root, "hail-tmp"),
-        local_tmpdir=os.path.join(root, "hail-tmp"),
-        log=os.path.join(root, "hail.log"),
+        tmp_dir=os.path.join(root, HAIL_TMP),
+        local_tmpdir=os.path.join(root, HAIL_TMP),
+        log=os.path.join(root, HAIL_LOG),
         idempotent=True,
     )
     _INITIALIZED = True

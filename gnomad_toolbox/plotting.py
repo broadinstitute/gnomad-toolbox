@@ -23,7 +23,6 @@ import numpy as np
 import pandas as pd
 from gnomad.sample_qc.ancestry import GEN_ANC_NAMES
 from gnomad.utils.reference_genome import get_reference_genome
-from gnomad.utils.vep import get_most_severe_consequence_expr
 from matplotlib import rc_context
 from matplotlib.axes import Axes
 from matplotlib.figure import Figure
@@ -38,7 +37,11 @@ from gnomad_toolbox.filtering.vep import (
     MISSENSE_CSQS,
     PLOF_CSQS,
     SYNONYMOUS_CSQS,
+    _gencode_version,
     _gene_names_and_ranges,
+    _in_genes,
+    _most_severe_consequence,
+    _vep_root,
 )
 from gnomad_toolbox.load_data import (
     RESOURCES_BY_BUILD,
@@ -1040,7 +1043,13 @@ def _category_of(most_severe: hl.StringExpression) -> hl.StringExpression:
     )
 
 
-def _consequence_category(ht: hl.Table, gene: Optional[str]) -> hl.StringExpression:
+def _consequence_category(
+    ht: hl.Table,
+    gene: Optional[str],
+    root: str = "vep",
+    mane_select_only: bool = False,
+    canonical_only: bool = False,
+) -> hl.StringExpression:
     """
     Give each variant the consequence category of filter_by_consequence_category.
 
@@ -1048,19 +1057,21 @@ def _consequence_category(ht: hl.Table, gene: Optional[str]) -> hl.StringExpress
     :param gene: Optional gene symbol: use the most severe consequence in its
         transcripts, as the browser gene page does. Default is None (the most severe
         consequence in any transcript).
+    :param root: VEP annotations to read: "vep" (VEP 105) or "vep115" (VEP 115).
+    :param mane_select_only: Whether only Ensembl MANE Select transcripts count.
+    :param canonical_only: Whether only Ensembl canonical transcripts count.
     :return: "plof", "missense", "synonymous", or "other".
     """
-    if gene is None:
-        most_severe = ht.vep.most_severe_consequence
-    else:
-        names, _ = _gene_names_and_ranges(ht, [gene])
-        in_gene = hl.literal(set(names), dtype=hl.tset(hl.tstr))
-        most_severe = get_most_severe_consequence_expr(
-            ht.vep.transcript_consequences.filter(
-                lambda c: in_gene.contains(c.gene_symbol)
-            ).flatmap(lambda c: c.consequence_terms)
+    in_gene = None
+    if gene is not None:
+        names, _ = _gene_names_and_ranges(
+            ht, [gene], gencode_version=_gencode_version(ht, root == "vep115")
         )
-    return _category_of(most_severe)
+        in_gene = _in_genes(names)
+
+    return _category_of(
+        _most_severe_consequence(ht[root], in_gene, mane_select_only, canonical_only)
+    )
 
 
 class _Track:
@@ -1127,7 +1138,10 @@ class _Track:
 
 
 def _gene_model(
-    locus: hl.Expression, gene: str, exon_padding_bp: int
+    locus: hl.Expression,
+    gene: str,
+    exon_padding_bp: int,
+    gencode_version: Optional[str] = None,
 ) -> Tuple[
     str, Dict[str, List[Tuple[int, int]]], Dict[str, List[Tuple[str, int, int]]]
 ]:
@@ -1139,14 +1153,19 @@ def _gene_model(
     cache after the first read.
 
     :param locus: Locus or interval field of the Table drawn; its reference genome
-        picks the GENCODE version.
+        picks the default GENCODE version.
     :param gene: Gene symbol, in any case.
     :param exon_padding_bp: Number of base pairs to pad the features.
+    :param gencode_version: Optional GENCODE version, e.g. "v49" (paired with VEP
+        115). Default is the build's default.
     :return: The gene's GENCODE symbol, its ranges by contig, and its boxes by contig
         (feature, first, last).
     """
     build = get_reference_genome(locus).name
-    version = RESOURCES_BY_BUILD[build].reference_data.gencode.default_version
+    version = (
+        gencode_version
+        or RESOURCES_BY_BUILD[build].reference_data.gencode.default_version
+    )
     features = get_gencode_features(gene, version=version)
     regions = _gene_regions(features, exon_padding_bp)
     if not regions:
@@ -1314,6 +1333,9 @@ def plot_variants(
     exon_padding_bp: int = 75,
     title: Optional[str] = None,
     max_rows: int = 100_000,
+    mane_select_only: bool = False,
+    canonical_only: bool = False,
+    use_latest: bool = False,
 ) -> Figure:
     """
     Plot variants along a gene or region by allele frequency and consequence.
@@ -1327,7 +1349,8 @@ def plot_variants(
     page), and the gene's exons are drawn below. With `region`, the axis is the
     region to scale, and the category is the most severe consequence in any
     transcript. Variants with AF 0 (no high-quality carrier) are counted in a note,
-    not drawn.
+    not drawn. Give the same `mane_select_only`, `canonical_only`, and `use_latest`
+    as filter_by_consequence_category, so the categories drawn are those filtered.
 
     Example::
 
@@ -1346,18 +1369,26 @@ def plot_variants(
         filter_by_gene_symbol. Default is 75.
     :param title: Optional title. Default is the gene or region.
     :param max_rows: Most variants to draw. Default is 100,000.
+    :param mane_select_only: Whether only Ensembl MANE Select transcripts give the
+        category. Default is False.
+    :param canonical_only: Whether only Ensembl canonical transcripts give the
+        category. Default is False.
+    :param use_latest: If True, read VEP 115 (`vep115`) and draw the gene from
+        GENCODE v49, instead of VEP 105 (`vep`) and GENCODE v39. Default is False.
     :return: Figure.
     """
     function = "plot_variants"
     if gene and region:
         raise ValueError("Give plot_variants a gene or a region, not both.")
-    _require_fields(ht, function, ["vep"])
+    vep_root = _vep_root(ht, function, use_latest)
     span = _parse_region(region, ht.locus) if region else None
     root, meta, _ = _frequency_fields(ht, function)
     rows = _collect(
         ht.select(
             AF=root.freq[meta.freq_index_dict["adj"]].AF,
-            category=_consequence_category(ht, gene),
+            category=_consequence_category(
+                ht, gene, vep_root, mane_select_only, canonical_only
+            ),
         ),
         max_rows,
         "variants",
@@ -1373,7 +1404,11 @@ def plot_variants(
             "category": [r.category for r in rows],
         }
     )
-    model = _gene_model(ht.locus, gene, exon_padding_bp) if gene else None
+    model = (
+        _gene_model(ht.locus, gene, exon_padding_bp, _gencode_version(ht, use_latest))
+        if gene
+        else None
+    )
     return _draw_variants(data, model, exon_padding_bp, title, span)
 
 
@@ -1471,6 +1506,9 @@ def plot_variant_counts(
     groups: Optional[Sequence[str]] = None,
     title: Optional[str] = None,
     max_groups: int = MAX_GROUPS,
+    mane_select_only: bool = False,
+    canonical_only: bool = False,
+    use_latest: bool = False,
 ) -> Figure:
     """
     Plot how many variants each of several genes or regions has, by consequence.
@@ -1480,7 +1518,9 @@ def plot_variant_counts(
     pass, without collecting them. Each gene or region is a bar split by consequence
     category, longest first: for genes, the most severe consequence in that gene's
     transcripts (as on the browser gene page); otherwise in any transcript. A
-    variant in two of them counts in both bars, and a note says how many do.
+    variant in two of them counts in both bars, and a note says how many do. Give
+    the same `mane_select_only`, `canonical_only`, and `use_latest` as
+    filter_by_consequence_category, so the categories counted are those filtered.
 
     Example::
 
@@ -1496,10 +1536,16 @@ def plot_variant_counts(
         no variants get an empty bar. Default is None (those the variants are in).
     :param title: Optional title. Default is "Variants per gene" (or region).
     :param max_groups: Most bars to draw. Default is 100.
+    :param mane_select_only: Whether only Ensembl MANE Select transcripts give the
+        category. Default is False.
+    :param canonical_only: Whether only Ensembl canonical transcripts give the
+        category. Default is False.
+    :param use_latest: If True, read VEP 115 (`vep115`) instead of VEP 105 (`vep`).
+        Default is False.
     :return: Figure.
     """
     function = "plot_variant_counts"
-    _require_fields(ht, function, ["vep", by])
+    root = _vep_root(ht, function, use_latest, [by])
     field = ht[by]
     if field.dtype == hl.tstr:
         values = hl.or_else(hl.array([field]), hl.empty_array(hl.tstr))
@@ -1513,13 +1559,10 @@ def plot_variant_counts(
     values = values.filter(hl.is_defined)
 
     def category(group: hl.StringExpression) -> hl.StringExpression:
-        if by != "gene_symbols":
-            return _category_of(ht.vep.most_severe_consequence)
+        in_gene = (lambda c: c.gene_symbol == group) if by == "gene_symbols" else None
         return _category_of(
-            get_most_severe_consequence_expr(
-                ht.vep.transcript_consequences.filter(
-                    lambda c: c.gene_symbol == group
-                ).flatmap(lambda c: c.consequence_terms)
+            _most_severe_consequence(
+                ht[root], in_gene, mane_select_only, canonical_only
             )
         )
 
