@@ -11,8 +11,8 @@
     --ink: #16191d; --ink-2: #4c5764; --rule: #d9dfe6; --field: #737f8c;
     --head: #13396b; --head-text: #ffffff; --head-2: #b8c8dd; --head-line: #46679a;
     --heading: #13396b; --band: #edf2f9;
-    --qbar: #7d8fa4;
-    --base-a: #11783f; --base-c: #2160c4; --base-g: #16191d; --base-t: #c42f29;
+    --qbar: #78899e;
+    --base-a: #11783f; --base-c: #3d34a8; --base-g: #16191d; --base-t: #c42f29;
     --pass: #11783f; --fail: #c42f29; --stale: #8a5300; --caution: #8a3a8f; --bad-soft: #fbeceb;
     --link: #2160c4; --focus: #2160c4;
     --action: #2160c4; --action-text: #ffffff; --action-hover: #1a4f9f;
@@ -146,16 +146,21 @@
     background: transparent; border: 0; color: var(--ink); font: inherit; padding: 9px 8px; cursor: pointer;
   }
   .hopen:hover { background: var(--tint); }
-  .hmeta { font-size: var(--t-xs); color: var(--ink-2); overflow-wrap: anywhere; }
+  .hmeta { display: flex; min-width: 0; font-size: var(--t-xs); color: var(--ink-2); white-space: nowrap; }
+  .hmeta .hwhat { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .hmeta .hwhen { flex: none; }
+  .hmeta .hwhen::before { content: "\00a0·\00a0"; }
   .hmeta .hstate { color: var(--ink); }
-  /* The separator ends a line, never starts one. */
-  .hmeta > span:not(:last-child)::after { content: "\00a0·"; color: var(--ink-2); }
   .htitle { display: block; font: 600 var(--t-s)/1.35 var(--mono); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .htitle .hlist { display: block; font-weight: 400; font-size: var(--t-xs); color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; }
   .hitem.failed .hstate, .hmeta .hfail { color: var(--fail); }
   .hitem.pending .htitle { color: var(--ink-2); }
   .histfilter { display: flex; align-items: center; gap: 6px; margin: 0 0 8px; font-size: var(--t-s); color: var(--ink-2); }
   .histfilter[hidden], .undo[hidden] { display: none; }
+  .undoslot { display: flex; align-items: center; border-top: 1px solid var(--rule); }
+  .undoslot .undo { flex: 1; min-width: 0; margin: 4px 0; display: flex; align-items: baseline; gap: 4px; }
+  .undoslot .undomsg { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .undoslot .undo > button { flex: none; white-space: nowrap; }
   .undo {
     margin: 0 0 8px; padding: 8px 10px; font-size: var(--t-s); background: var(--stock);
     border: 1px solid var(--ink); border-radius: 4px; overflow-wrap: anywhere;
@@ -214,7 +219,9 @@
   textarea.code::selection { background: var(--code-select); color: #ffffff; }
   input[aria-invalid="true"], textarea[aria-invalid="true"] { border-color: var(--fail); box-shadow: inset 0 0 0 1px var(--fail); }
   .fielderr { flex-basis: 100%; margin: 6px 0 0; font-size: var(--t-s); color: var(--fail); }
-  .row > .fielderr { margin-top: -4px; }
+  .row > .fielderr { order: 99; margin-top: -4px; }
+  .row.stacked { row-gap: 6px; }
+  .row.stacked > .hint:first-child { flex-basis: 100%; }
   .buttons { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 16px; align-items: flex-start; }
   .buttons button, .exbuttons button, .waiting button {
     font: inherit; font-size: var(--t-m); border-radius: 4px; padding: 9px 20px; cursor: pointer;
@@ -228,7 +235,8 @@
   /* Run options: a quiet "Options" disclosure at the end of the button row; its summary
      names any option that differs from the default. */
   .runopts { margin-top: 16px; font-size: var(--t-s); color: var(--ink-2); text-align: right; }
-  .buttons .runopts { margin: 5px 0 0 auto; }
+  .buttons .runopts { margin: 5px 0 0 6px; text-align: left; }
+  .buttons .optbody { justify-content: flex-start; }
   .runopts > summary { display: inline-flex; align-items: center; padding: 6px 2px; }
   .runopts > summary:hover { color: var(--ink); }
   .runopts .optstate { color: var(--ink); white-space: pre; }
@@ -282,7 +290,11 @@
   .chip svg { width: 9px; height: 9px; flex: none; color: var(--ink-2); }
   .colfields { border: 0; margin: 0; padding: 0; min-width: 0; }
   .colfields:disabled .collist { opacity: 0.45; }
-  .collist { max-height: 440px; overflow: auto; border-top: 1px solid var(--rule); }
+  .collist { border-top: 1px solid var(--rule); }
+  form:has(> .colpick[open]) > .buttons {
+    position: sticky; bottom: var(--below, 0px); z-index: 3; margin-top: 4px; padding: 12px 0;
+    background: var(--stock); border-top: 1px solid var(--rule);
+  }
   .colcat { border-bottom: 1px solid var(--rule); }
   .colcat[hidden] { display: none; }
   .colcat > summary {
@@ -335,7 +347,7 @@
     display: block; width: auto; height: auto; max-width: 100%; max-height: 80vh;
     border: 1px solid var(--rule); border-radius: 6px; background: #ffffff;
   }
-  .plot.full img { max-height: none; }
+  .plot.full img, .plot.tall img { max-height: none; }
   .plotbox { max-width: 100%; }
   .plot figcaption { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-top: 6px; font-size: var(--t-s); color: var(--ink-2); }
   .plot .fullsize { font: inherit; color: var(--link); background: none; border: 0; padding: 0; cursor: pointer; text-decoration: underline; text-underline-offset: 0.18em; }
@@ -356,10 +368,12 @@
   .clabel { font-size: var(--t-xl); color: var(--ink-2); }
   .cnum { font-size: var(--t-call); line-height: 1.05; font-weight: 600; letter-spacing: -0.02em; white-space: nowrap; }
   .ctext { margin: 6px 0 4px; font-size: var(--t-l); text-wrap: pretty; }
-  .cnum sup, .ctext sup, .cdetail sup { font-size: 0.55em; line-height: 0; vertical-align: 0.8em; letter-spacing: 0; }
+  .cnum sup, .ctext sup, .cdetail sup { line-height: 0; letter-spacing: 0; }
+  .cnum sup { font-size: var(--t-xl); vertical-align: 1em; }
+  .ctext sup, .cdetail sup { font-size: var(--t-xs); vertical-align: 0.45em; }
   .cdetail { margin: 0; font-size: var(--t-s); color: var(--ink-2); }
   .ramp { display: flex; align-items: center; gap: 8px; margin-top: 10px; font-size: var(--t-xs); color: var(--ink-2); }
-  .ramp .scale { position: relative; width: 200px; height: 6px; background: var(--panel); border: 1px solid var(--rule); }
+  .ramp .scale { position: relative; width: 200px; height: 6px; background: var(--panel); border: 1px solid var(--field); }
   .ramp .fill { position: absolute; inset: 0 auto 0 0; background: linear-gradient(90deg, var(--tint), var(--qbar)); }
   .ramp .mark { position: absolute; top: -5px; width: 2px; height: 14px; background: var(--ink); }
   .ramp { margin-bottom: 14px; }
@@ -403,7 +417,7 @@
   .quality small { display: block; font-size: var(--t-xs); color: var(--ink-2); }
   .quality b { font-weight: 600; font-size: var(--t-m); }
   .quality li.pass b { color: var(--pass); }
-  .quality li.fail b, .quality li.risky b { color: var(--fail); }
+  .quality li.fail b { color: var(--fail); }
   .quality small.cov { margin-top: 2px; }
   .quality small.cov.low { display: flex; align-items: center; gap: 6px; color: var(--caution); font-weight: 600; }
   .quality small.cov.low::before {
@@ -473,6 +487,19 @@
 
   /* Tables: figures in strict columns. */
   .tablebox { overflow: auto; max-height: 560px; margin-top: 8px; border: 1px solid var(--rule); }
+  /* A table wider than its box: a shadow on each side that has more columns (covered
+     where the table ends), and a line above the box counting the columns to the right. */
+  .tablebox {
+    background:
+      linear-gradient(to right, var(--stock) 40%, rgb(255 255 255 / 0)) left / 32px 100% no-repeat local,
+      linear-gradient(to left, var(--stock) 40%, rgb(255 255 255 / 0)) right / 32px 100% no-repeat local,
+      linear-gradient(to right, rgb(22 25 29 / 0.16), rgb(22 25 29 / 0)) left / 12px 100% no-repeat scroll,
+      linear-gradient(to left, rgb(22 25 29 / 0.16), rgb(22 25 29 / 0)) right / 12px 100% no-repeat scroll,
+      var(--stock);
+  }
+  .morecols { margin: 8px 0 0; font-size: var(--t-s); text-align: right; }
+  .morecols + .tablebox { margin-top: 4px; }
+  .morecols[hidden] { display: none; }
   .tablebox.record { max-height: none; width: fit-content; max-width: 100%; }
   .tablebox.narrow { width: fit-content; max-width: 100%; }
   tr.total th, tr.total td { border-top: 2px solid var(--ink); font-weight: 600; }
@@ -515,7 +542,8 @@
   tbody th code { font-size: var(--t-xs); color: var(--ink-2); margin-left: 8px; }
   /* QC in a table is coloured only when some row fails. Then each row's filters cell
      starts with a pass or fail mark, and failing filters are red. */
-  td.qc { white-space: nowrap; }
+  td.qc, .qcpart { white-space: nowrap; }
+  .record td.qc { white-space: normal; }
   td.qc.fail { color: var(--fail); }
   .qmark { display: inline-block; width: 4px; height: 14px; margin-right: 8px; vertical-align: -2px; background: var(--qbar); }
   .qmark.pass { background: var(--pass); }
@@ -532,6 +560,7 @@
   .count { font-size: var(--t-s); color: var(--ink-2); margin: 16px 0 0; }
   .tablehead { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px 16px; margin: 16px 0 0; }
   .tablehead .count { margin: 0; }
+  .fitted { width: fit-content; max-width: 100%; }
   .tablebuttons { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; margin-left: auto; }
   .dlstatus { font-size: var(--t-xs); color: var(--ink-2); }
   .dlstatus.fail { color: var(--fail); }
@@ -619,7 +648,7 @@
   .exempty { margin: 24px 0 0; }
   #examples-list { display: flex; flex-direction: column; gap: 32px; margin-top: 28px; }
   #examples-list > [hidden] { display: none; }
-  .nbtitle { font-size: var(--t-l); margin: 0 0 2px; scroll-margin-top: 16px; }
+  .nbtitle { font-size: var(--t-l); margin: 0 0 2px; scroll-margin-top: 16px; color: var(--heading); }
   .examples { list-style: none; padding: 0; margin: 0; }
   .example { border-top: 1px solid var(--rule); padding: 8px 0; margin: 0; }
   /* The example run last, found again on coming back to the list. */
@@ -676,10 +705,10 @@
   }
   #gb iframe { flex: 1; width: 100%; border: 0; border-top: 1px solid var(--rule); background: #fff; }
   #gb.dragging iframe { pointer-events: none; }
-  body.gb-docked { padding-bottom: var(--gb-height); }
+  body.gb-docked { padding-bottom: var(--gb-height); --below: var(--gb-height); }
   body.gb-docked #history { height: calc(100vh - var(--gb-height)); }
   body.gb-min #history { height: calc(100vh - var(--gb-bar, 56px)); }
-  body.gb-min { padding-bottom: var(--gb-bar, 56px); }
+  body.gb-min { padding-bottom: var(--gb-bar, 56px); --below: var(--gb-bar, 56px); }
   /* From 1280px the docked browser sits beside the page, full height, resized from its
      left edge; below 1920px History moves under the answer to leave the answer room. */
   @media (min-width: 1280px) {
@@ -691,7 +720,7 @@
     #gb:not(.min):not(.full) .gbgrip {
       position: absolute; top: 0; bottom: 0; left: -6px; z-index: 1; width: 9px; height: auto; margin: 0; cursor: ew-resize;
     }
-    body.gb-docked { padding-bottom: 0; padding-right: var(--gb-width); }
+    body.gb-docked { padding-bottom: 0; padding-right: var(--gb-width); --below: 0px; }
     body.gb-docked #history { height: 100vh; }
   }
   @media (min-width: 1280px) and (max-width: 1919px) {
@@ -726,6 +755,7 @@
   }
   @media (max-width: 560px) {
     .cnum { font-size: var(--t-call-s); }
+    .cnum sup { vertical-align: 0.65em; }
     .callband { padding: 16px 16px 2px; }
     .brand { padding-right: 150px; }
     .brand p { display: none; }
@@ -764,7 +794,7 @@
   @media (max-width: 560px), (max-height: 500px) and (max-width: 1279px) {
     #gb:not(.min) { top: 0; height: auto; border-top: 0; box-shadow: none; }
     #gb .gbgrip, #gb-full, #gb:not(.min) #gb-min, #gb.min #gb-tab { display: none; }
-    body.gb-docked { padding-bottom: 0; }
+    body.gb-docked { padding-bottom: 0; --below: 0px; }
     .gbbar { flex-wrap: nowrap; gap: 8px; padding: 8px 12px 8px 16px; }
     #gb:not(.min) .gbbar { border-bottom: 2px solid var(--ink); }
     .gbname { flex-basis: 0; }
@@ -795,12 +825,12 @@
     .colrows label { min-height: 44px; align-content: center; padding-top: 8px; padding-bottom: 8px; }
     .chip { min-height: 44px; padding: 0 10px 0 12px; }
     .histjump, .backline .linkish, .alsolinks .linkish, .exindex .linkish, td > a.gblink, .term,
-    .figsave a, .figsave .linkish { position: relative; }
+    .figsave a, .figsave .linkish, .morecols .linkish { position: relative; }
     .exindex ol { row-gap: 20px; }
     .exfind input[type=search] { width: 100%; }
     .fndoc > summary { padding: 12px 0; }
     .histjump::after, .backline .linkish::after, .alsolinks .linkish::after, .exindex .linkish::after, .term::after,
-    .figsave a::after, .figsave .linkish::after {
+    .figsave a::after, .figsave .linkish::after, .morecols .linkish::after {
       content: ""; position: absolute; inset: -12px -4px;
     }
     td > a.gblink::after { content: ""; position: absolute; inset: -6px -8px; }
@@ -948,6 +978,7 @@
       </div>
       <div class="row">
         <label><input type="checkbox" name="lof_hc" checked> <span><button type="button" class="term" data-term="loftee">LOFTEE</button> high-confidence pLoF in this gene</span></label>
+        <span class="hint hcnote" aria-live="polite"></span>
         <label><input type="checkbox" name="include_failing"> <span>include variants that fail <button type="button" class="term" data-term="qc">QC</button></span></label>
       </div>
       <div class="row" role="group" aria-label="Also show">
@@ -1085,6 +1116,7 @@ APOB</textarea></label>
       </div>
       <div class="row">
         <label><input type="checkbox" name="lof_hc" checked> <span><button type="button" class="term" data-term="loftee">LOFTEE</button> high-confidence pLoF in a listed gene</span></label>
+        <span class="hint hcnote" aria-live="polite"></span>
         <label><input type="checkbox" name="include_failing"> <span>include variants that fail <button type="button" class="term" data-term="qc">QC</button></span></label>
       </div>
       <div class="row" role="group" aria-label="Also show">
@@ -1403,18 +1435,18 @@ result = ht.select(AF=ht.freq[ht.freq_index_dict["adj"]].AF, filters=ht.filters)
   <section class="cachebox" aria-labelledby="cache-title">
     <div class="histhead">
       <h2 id="cache-title">Cache</h2>
-      <button type="button" id="cache-clear" class="histclear" aria-label="Clear the cache" disabled>Clear</button>
+      <button type="button" id="cache-clear" class="histclear" disabled>Clear cache</button>
     </div>
     <p class="hint" id="cache-size">Measuring the cache on this computer.</p>
     <details class="more">
-      <summary><svg class="icon" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 4.5 6 8l3.5-3.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>What Clear deletes</summary>
+      <summary><svg class="icon" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 4.5 6 8l3.5-3.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>What Clear cache deletes</summary>
       <p class="hint" id="cache-note"></p>
     </details>
     <p class="cachedone" id="cache-done" role="status" aria-live="polite"></p>
   </section>
   <div class="histhead">
     <h2>History</h2>
-    <button type="button" id="clear" class="histclear">Clear</button>
+    <button type="button" id="clear" class="histclear">Clear history</button>
   </div>
   <div class="histbuttons">
     <button type="button" id="copy-all">Copy all code</button>
@@ -1487,6 +1519,21 @@ function el(tag, attrs, ...children) {
 const results = {};
 // Questions whose answers are a row or two (the Rows option does nothing for them).
 const NO_ROWS = new Set(["age", "constraint", "freq_bins"]);
+// A variant's lookup is a row per table, unless it also shows its genetic ancestry groups
+// or transcripts.
+function rowsMatter(kind) {
+  if (NO_ROWS.has(kind)) return false;
+  if (kind !== "variant") return true;
+  const f = document.getElementById("form-variant").elements;
+  return f.ancestry.checked || f.transcripts.checked;
+}
+function syncRows(kind) {
+  document.querySelector(".runopts .rowsopt").hidden = !rowsMatter(kind);
+  optsState();
+}
+for (const type of ["change", "filled"]) {
+  document.getElementById("form-variant").addEventListener(type, () => syncRows("variant"));
+}
 function optsState() {
   const limit = document.getElementById("limit");
   const bits = [];
@@ -1509,16 +1556,16 @@ function plural(n, one, many = `${one}s`) {
 // The cache on the server, in the side bar: saved answers and Hail's temporary files,
 // which its Clear deletes, and what it keeps. Clearing History leaves it alone.
 function showCache(c) {
-  const all = c.answers.bytes + c.hail_tmp.bytes + c.kept.bytes;
-  document.getElementById("cache-size").textContent = `${formatBytes(all)} on this computer, with ` +
-    (c.answers.files ? `${plural(c.answers.files, "saved answer")}: a question asked again is answered ` +
-      `from ${c.answers.files === 1 ? "it" : "them"} at once.`
-      : "no saved answers: each answer is saved, so a question asked again is answered at once.");
-  document.getElementById("cache-note").textContent = `The saved answers (${formatBytes(c.answers.bytes)}) ` +
-    `and Hail's temporary files (${formatBytes(c.hail_tmp.bytes)}). It keeps copies of reference ` +
-    `tables and Hail's log (${formatBytes(c.kept.bytes)}), all in ${c.dir}. ` +
-    `Clearing History leaves the cache as it is.`;
-  document.getElementById("cache-clear").disabled = !(c.answers.files || c.hail_tmp.files);
+  const clearable = c.answers.bytes + c.hail_tmp.bytes;
+  document.getElementById("cache-size").textContent = c.answers.files
+    ? `${plural(c.answers.files, "saved answer")} (${formatBytes(clearable)}): a question asked again ` +
+      "comes back from the cache at once."
+    : "No saved answers yet: each answer is saved, so a question asked again comes back at once.";
+  document.getElementById("cache-note").textContent = `Clear cache deletes the saved answers ` +
+    `(${formatBytes(c.answers.bytes)}) and Hail's temporary files (${formatBytes(c.hail_tmp.bytes)}). ` +
+    `It keeps the copies of reference tables and Hail's log (${formatBytes(c.kept.bytes)}), all in ` +
+    `${c.dir}. Clear history leaves the cache as it is.`;
+  if (!cacheTimer) document.getElementById("cache-clear").disabled = !(c.answers.files || c.hail_tmp.files);
 }
 async function measureCache() {
   try {
@@ -1526,11 +1573,33 @@ async function measureCache() {
     if (res.ok) showCache(await res.json());
   } catch (err) { /* The server is gone; the last numbers stay. */ }
 }
+// Clear cache waits 8 s with an Undo, as removing from History does: the saved answers
+// make the starters instant in a demo, and one misclick would lose them.
+let cacheTimer = null;
 measureCache();
-document.getElementById("cache-clear").addEventListener("click", async () => {
+document.getElementById("cache-clear").addEventListener("click", () => {
   const button = document.getElementById("cache-clear");
   const done = document.getElementById("cache-done");
   button.disabled = true;
+  const undo = el("button", { type: "button", class: "histclear" }, "Undo");
+  undo.addEventListener("click", () => {
+    clearTimeout(cacheTimer);
+    cacheTimer = null;
+    done.textContent = "The cache is kept.";
+    button.disabled = false;
+    button.focus();
+    measureCache();
+  });
+  done.replaceChildren("Clearing the saved answers in 8 s. ", undo);
+  undo.focus();
+  cacheTimer = setTimeout(() => {
+    cacheTimer = null;
+    clearCacheNow();
+  }, 8000);
+});
+async function clearCacheNow() {
+  const button = document.getElementById("cache-clear");
+  const done = document.getElementById("cache-done");
   done.textContent = "Clearing the cache";
   try {
     const res = await post("/api/clear_cache", {});
@@ -1549,7 +1618,7 @@ document.getElementById("cache-clear").addEventListener("click", async () => {
     done.textContent = `Could not clear the cache: ${err.message || err}.`;
     measureCache();
   }
-});
+}
 // Names from the menus, e.g. "Variants › In a region".
 const KIND_NAMES = Object.fromEntries([...document.querySelectorAll("[data-tab]")].map(item => {
   const menu = item.closest(".menu");
@@ -1675,8 +1744,7 @@ function selectTab(kind, push = true) {
   const row = document.querySelector(`form[data-kind="${kind}"] .buttons`);
   if (row) row.append(runopts);
   else document.getElementById("status").before(runopts);
-  runopts.querySelector(".rowsopt").hidden = NO_ROWS.has(kind);
-  optsState();
+  syncRows(kind);
   showResult(kind);
   // History outlines the entry whose answer is on screen, or none.
   const shown = results[kind];
@@ -1808,6 +1876,11 @@ function payloadFor(form, codeOnly) {
       p[name] = input.value.trim();
     }
   }
+  // One question however its variant or gene is written ("chr1:55051215 G>GA", "pcsk9"):
+  // one History entry, and the heading and "Also for" line in the tables' form.
+  if (typeof p.variant === "string") p.variant = variantId(p.variant) || p.variant.trim();
+  if (typeof p.gene === "string") p.gene = geneCase(p.gene);
+  if (typeof p.where === "string" && !REGION_RE.test(p.where.trim())) p.where = geneCase(p.where);
   if ("include_failing" in p) {
     p.pass_only = !p.include_failing;
     delete p.include_failing;
@@ -2362,7 +2435,7 @@ function buildPicker(state) {
     refresh();
     pickerChanged(state);
   });
-  const clear = smallButton("Clear", () => {
+  const clear = smallButton(adds ? "Remove added columns" : "Remove all columns", () => {
     state.chosen = adds ? null : [];
     state.note = adds ? "" : "Choose at least one column.";
     refresh();
@@ -2563,19 +2636,56 @@ document.addEventListener("keydown", (event) => {
 // With no consequence ticked, every consequence is kept (in the chosen transcripts):
 // say so where the boxes are.
 const TRANSCRIPT_NAMES = { mane_select: "MANE Select", canonical: "canonical" };
+// LOFTEE HC keeps only high-confidence pLoF variants, so with any other consequence
+// asked for (or none ticked: all of them) it would drop those: it is unticked and
+// disabled then, with a note, and ticked again when pLoF is the only one again.
+const CONSEQUENCE_WORDS = { missense: "missense / inframe", synonymous: "synonymous", other: "other" };
 for (const note of document.querySelectorAll(".consall")) {
   const form = note.closest("form");
   const boxes = ["plof", "missense", "synonymous", "other"].map(n => form.elements[n]);
   const radios = [...form.querySelectorAll("input[name=transcript_set]")];
+  const hc = form.elements.lof_hc;
+  const hcNote = form.querySelector(".hcnote");
   const show = () => {
     const set = radios.find(r => r.checked);
     const only = set && TRANSCRIPT_NAMES[set.value];
     note.textContent = boxes.some(b => b.checked) ? ""
       : `None ticked: all consequences${only ? ` in a ${only} transcript` : ""}`;
+    if (!hc) return;
+    const others = boxes.filter(b => b.checked && b.name !== "plof").map(b => CONSEQUENCE_WORDS[b.name]);
+    const conflict = others.length > 0 || !boxes.some(b => b.checked);
+    if (conflict && !hc.disabled) {
+      hc.dataset.was = hc.checked ? "1" : "";
+      hc.checked = false;
+      hc.disabled = true;
+    } else if (!conflict && hc.disabled) {
+      hc.disabled = false;
+      hc.checked = hc.dataset.was === "1";
+      delete hc.dataset.was;
+    }
+    hcNote.textContent = !conflict ? ""
+      : others.length ? `Off while ${others.join(" and ")} ${others.length > 1 ? "are" : "is"} ticked: it keeps pLoF variants only.`
+      : "Off with no consequence ticked: it keeps pLoF variants only.";
   };
   for (const input of [...boxes, ...radios]) input.addEventListener("change", show);
-  form.addEventListener("filled", show);
+  // A filled form (History, a starter) brings its own LOFTEE choice.
+  form.addEventListener("filled", () => {
+    if (hc) {
+      hc.disabled = false;
+      delete hc.dataset.was;
+    }
+    show();
+  });
   show();
+}
+// A label whose term button comes before its field would label the button: point
+// every label with a term button at its own field.
+let fieldIds = 0;
+for (const label of document.querySelectorAll("label")) {
+  const control = label.querySelector("input, select, textarea");
+  if (!control || !label.querySelector("button.term")) continue;
+  control.id = control.id || `field-${++fieldIds}`;
+  label.htmlFor = control.id;
 }
 // Cmd+Enter (Ctrl+Enter off a Mac) asks from any field; say so where it matters most.
 const MAC = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
@@ -2714,6 +2824,8 @@ function waitEstimate(kind, payload) {
     guess = `A variant takes 10-20 s per table: about ${10 * n}-${20 * n} s for ${tables}.`;
   } else if (kind === "pext") {
     guess = "A variant takes 10-20 s.";
+  } else if (kind === "constraint") {
+    guess = "A gene's constraint takes about 5 s.";
   } else if (kind === "variant_list") {
     const count = String(payload.variants || "").split(/\r?\n/).filter(l => l.trim() && !l.startsWith("#")).length;
     const s = 15 * Math.max(1, Math.ceil(count / 100)) * n;
@@ -2735,7 +2847,7 @@ async function ask(kind, payload, codeOnly) {
   busy = true;
   const before = results[kind];
   const previous = before && before.classList.contains("answer") && !before.classList.contains("cancelled") ? before : null;
-  const buttons = document.querySelectorAll("form button, button.exrun, button.also");
+  const buttons = document.querySelectorAll("form button:not(.term), button.exrun, button.also");
   buttons.forEach(b => b.disabled = true);
   const status = document.getElementById("status");
   const started = Date.now();
@@ -2878,7 +2990,7 @@ async function ask(kind, payload, codeOnly) {
     }
     else if (codeOnly) status.textContent = "Code ready.";
     else if (moved) status.textContent = "Answer ready, for the question as you asked it: you changed the form while it ran.";
-    else status.textContent = `Answer ready.${data.summary ? ` ${data.summary.text}` : ""}`;
+    else status.textContent = `${notFound(data) ? "Not found." : "Answer ready."}${data.summary ? ` ${data.summary.text}` : ""}`;
   } catch (err) {
     if (err.name === "AbortError") {
       renderCancelled(kind, payload, seconds(), false, previous);
@@ -3002,6 +3114,10 @@ window.addEventListener("storage", (event) => {
 function succeeded(e) {
   return e.status === 200 && Boolean(e.data) && e.data.ok !== false;
 }
+// An answer whose variant or gene is not in the tables read.
+function notFound(data) {
+  return Boolean(data && data.summary && data.summary.value === "Not found");
+}
 // Keep a new answer. One question has one entry: a run that fails keeps the last
 // answer that worked (noting the failure), and code only after an answer keeps the
 // answer, which has the code. Returns the entry History keeps.
@@ -3052,6 +3168,21 @@ function pruneFigures() {
     return req;
   });
 }
+// Your code, titled by the first function it calls and that call's first argument,
+// e.g. get_single_variant("1-55051215-G-GA", …); else its first line.
+const PLAIN_CALLS = new Set(["print", "len", "str", "int", "float", "dict", "list", "set", "sum", "max", "min",
+  "sorted", "range", "round", "tuple", "abs", "any", "all", "zip", "enumerate"]);
+function codeTitle(code) {
+  const body = String(code).split("\n").filter(s => s.trim() && !/^\s*(#|from\s|import\s)/.test(s)).join("\n");
+  const call = /(?:^|[^.\w])([A-Za-z_]\w*)\(([^()\n]*)/g;
+  for (let m = call.exec(body); m; m = call.exec(body)) {
+    if (PLAIN_CALLS.has(m[1])) continue;
+    const [first, ...rest] = m[2].split(",");
+    const title = `${m[1]}(${first.trim()}${rest.length ? ", \u2026" : ""})`;
+    return title.length > 70 ? `${title.slice(0, 67)}...` : title;
+  }
+  return firstCodeLine(code);
+}
 function firstCodeLine(code) {
   const line = code.split("\n").map(s => s.trim())
     .find(s => s && !s.startsWith("#") && !/^(from|import)\s/.test(s)) || "code";
@@ -3073,7 +3204,7 @@ function describe(e) {
   const names = { plof: "pLoF", missense: "missense", synonymous: "synonymous", other: "other" };
   const cats = Object.keys(names).filter(c => p[c]).map(c => names[c]);
   const consequences = cats.length ? cats.join(", ") : "all consequences";
-  const af = p.max_af !== null && p.max_af !== undefined ? `AF <= ${p.max_af}` : null;
+  const af = p.max_af !== null && p.max_af !== undefined ? `AF \u2264 ${p.max_af}` : null;
   const failing = p.pass_only === false ? "incl. failing QC" : null;
   const only = p.mane_select_only ? "MANE Select" : p.canonical_only ? "canonical" : null;
   const vep = String(p.vep_version) === "115" ? "VEP 115" : null;
@@ -3118,7 +3249,7 @@ function describe(e) {
   }
   const ex = EXAMPLE_BY_CODE.get(String(p.code).trimEnd());
   if (ex) return { kind: "Example", title: ex.title, detail: `${ex.notebookTitle} · ${ex.section}` };
-  return { title: firstCodeLine(p.code), detail: "" };
+  return { title: codeTitle(p.code), detail: "" };
 }
 // A list question's title: how many, and the first two, e.g. "3 genes: PCSK9, LDLR, …".
 // The answer's query has the list as read; a failed question has only the text sent.
@@ -3148,6 +3279,7 @@ function sameQuestion(a, b) {
 function outcome(e) {
   if (e.status !== 200 || e.data.ok === false) return "failed";
   if (e.codeOnly) return "code only";
+  if (notFound(e.data)) return "not found";
   const src = e.data.source || e.data;
   if ((src.cache || "").startsWith("hit")) return "cached";
   return src.runtime_s !== undefined && src.runtime_s !== null ? `${src.runtime_s}\u00a0s` : "";
@@ -3155,7 +3287,19 @@ function outcome(e) {
 function when(t) {
   const d = new Date(t);
   const time = d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-  return d.toDateString() === new Date().toDateString() ? time : `${d.toLocaleDateString()} ${time}`;
+  // An earlier day is short ("Dec 11"), so a History line keeps room for what was asked.
+  const now = new Date();
+  if (d.toDateString() === now.toDateString()) return time;
+  const day = d.toLocaleDateString([], d.getFullYear() === now.getFullYear()
+    ? { month: "short", day: "numeric" } : { month: "short", day: "numeric", year: "numeric" });
+  return `${day} ${time}`;
+}
+// A History entry's second line: the tool and its options, cut to fit (the tooltip
+// has them all), then the time and outcome, always shown.
+function historyMeta(name, detail, ...state) {
+  const what = [name, detail].filter(Boolean).join(" · ");
+  return el("span", { class: "hmeta" }, el("span", { class: "hwhat", title: what }, what),
+    el("span", { class: "hwhen" }, ...state));
 }
 function refreshHistory() {
   const hideFailed = document.getElementById("hide-failed").checked;
@@ -3165,9 +3309,7 @@ function refreshHistory() {
     const { kind, title, detail } = describe(pending);
     const name = kind || KIND_NAMES[pending.kind].split(" › ").pop();
     const open = el("button", { type: "button", class: "hopen", title: "Show the question running" },
-      historyTitle(pending.kind, title),
-      el("span", { class: "hmeta" }, [name, ...(detail ? detail.split(" · ") : [])].filter(Boolean)
-        .flatMap(bit => [el("span", {}, bit), " "]), el("span", { class: "hstate" }, "running…")));
+      historyTitle(pending.kind, title), historyMeta(name, detail, el("span", { class: "hstate" }, "running…")));
     open.addEventListener("click", () => selectTab(pending ? pending.kind : current));
     running = el("li", { class: "hitem pending" }, open);
   }
@@ -3177,11 +3319,9 @@ function refreshHistory() {
     if (hideFailed && result === "failed") return null;
     const name = kind || KIND_NAMES[e.kind].split(" › ").pop();
     const open = el("button", { type: "button", class: "hopen", title: "Show this answer again" },
-      historyTitle(e.kind, title),
-      el("span", { class: "hmeta" }, [name, ...(detail ? detail.split(" · ") : []), when(e.time)].filter(Boolean)
-        .flatMap(bit => [el("span", {}, bit), " "]),
-        result ? el("span", { class: "hstate" }, result) : null, e.failed ? " " : null,
-        e.failed ? el("span", { class: "hfail" }, `rerun failed ${when(e.failed.time)}`) : null));
+      historyTitle(e.kind, title), historyMeta(name, detail, when(e.time),
+        result ? [" · ", el("span", { class: "hstate" }, result)] : null,
+        e.failed ? [" · ", el("span", { class: "hfail" }, `rerun failed ${when(e.failed.time)}`)] : null));
     if (e.id === activeId) open.setAttribute("aria-current", "true");
     open.addEventListener("click", () => openEntry(e));
     const remove = el("button", { type: "button", class: "hdel", title: "Remove", "aria-label": `Remove ${title}, ${name}, ${when(e.time)}` });
@@ -3225,22 +3365,26 @@ function openEntry(e) {
 // closes without an undo.
 let undoTimer = null;
 let undoGone = null;
+let undoSlot = null;
 function closeUndo(undone) {
   clearTimeout(undoTimer);
   document.getElementById("hist-undo").hidden = true;
+  if (undoSlot) undoSlot.remove();
+  undoSlot = null;
   const gone = undoGone;
   undoGone = null;
   if (gone && !undone) gone();
 }
-function showUndo(message, restore, gone = null) {
+function showUndo(message, restore, gone = null, slot = null) {
   closeUndo(false);
-  const undo = document.getElementById("hist-undo");
+  const undo = slot ? slot.querySelector(".undo") : document.getElementById("hist-undo");
+  undoSlot = slot;
   const again = el("button", { type: "button", class: "histclear" }, "Undo");
   again.addEventListener("click", () => {
     closeUndo(true);
     restore();
   });
-  undo.replaceChildren(message, again);
+  undo.replaceChildren(el("span", { class: "undomsg", title: message.trim() }, message), again);
   undo.hidden = false;
   undoGone = gone;
   undoTimer = setTimeout(() => {
@@ -3250,10 +3394,18 @@ function showUndo(message, restore, gone = null) {
 }
 function removeEntry(e, title, button) {
   const at = entries.findIndex(x => x.id === e.id);
-  const row = [...document.querySelectorAll("#hist-list li")].indexOf(button.closest("li"));
+  const item = button.closest("li");
+  const row = [...document.querySelectorAll("#hist-list li")].indexOf(item);
+  const height = item.offsetHeight;
   updateHistory(list => list.filter(x => x.id !== e.id));
-  const again = showUndo(`Removed ${title}. `, () =>
-    updateHistory(list => list.some(x => x.id === e.id) ? list : [...list.slice(0, at), e, ...list.slice(at)]));
+  const slot = el("li", { class: "undoslot" }, el("p", { class: "undo", role: "status" }));
+  slot.style.minHeight = `${height}px`;
+  const list = document.getElementById("hist-list");
+  list.insertBefore(slot, list.children[row] || null);
+  const cut = String(title).replace(/(?:\.{3}|…)$/, "…");
+  const again = showUndo(`Removed ${cut}${cut.endsWith("…") ? "" : "."} `, () =>
+    updateHistory(list => list.some(x => x.id === e.id) ? list : [...list.slice(0, at), e, ...list.slice(at)]),
+    null, slot);
   // Focus moves to the entry that took its place, or the one above it.
   const rows = document.querySelectorAll("#hist-list .hopen");
   (rows[row] || rows[row - 1] || again).focus();
@@ -3318,6 +3470,11 @@ function browserLink(path, text) {
     rel: "noopener noreferrer",
     title: "Show in the gnomAD browser panel (Cmd- or Ctrl-click for a new tab)" }, text);
 }
+// A gene symbol in the case of the gnomAD tables, as the server writes it: upper
+// case, except "orf" in open reading frames (C1orf112).
+function geneCase(s) {
+  return String(s).trim().toUpperCase().replace(/(C\d+|CX|CY)ORF(\d+)/g, "$1orf$2");
+}
 function variantId(s) {
   const m = VARIANT_RE.exec(String(s).trim());
   if (!m) return null;
@@ -3371,16 +3528,12 @@ function unfound(kind, data, page) {
   return items.some(item => pageId(item) === id);
 }
 const MAX_LINKS = 6;
-let browserNoted = false;
 function browserLinks(pages) {
   if (!pages.length) return null;
   const links = pages.slice(0, MAX_LINKS).flatMap((pg, i) => [i ? ", " : "", browserLink(pg.path, pg.label)]);
   if (pages.length > MAX_LINKS) links.push(` and ${(pages.length - MAX_LINKS).toLocaleString("en-US")} more`);
-  const note = "The browser shows its latest v4 release, so its numbers can differ from the tables read here.";
-  const first = !browserNoted;
-  browserNoted = true;
-  return el("p", { class: "links", title: first ? null : note }, "Open in the gnomAD browser: ", ...links,
-    first ? el("span", { class: "hint" }, ` (${note.replace(/\.$/, "").replace(/^T/, "t")})`) : null);
+  return el("p", { class: "links" }, "Open in the gnomAD browser: ", ...links,
+    el("span", { class: "hint" }, " (its latest v4 release, so its numbers can differ from the tables read here)"));
 }
 
 // Formatting.
@@ -3532,9 +3685,17 @@ function keysOf(rows) {
   for (const r of rows) for (const k of Object.keys(r)) if (!keys.includes(k)) keys.push(k);
   return keys;
 }
-function emptyNote() {
-  return el("p", { class: "hint" }, "No rows matched. No row is not the same as AF = 0: " +
-    "check the filters, the build, the variant ID, and whether the site is covered.");
+function emptyNote(kind) {
+  const text = VARIANT_KINDS.includes(kind) || kind === "variant_list"
+    ? "No row in this table. No row is not AF = 0: the site may not be called here. Check the " +
+      "variant ID (GRCh38) and the allele number at the site."
+    : ["constraint", "constraint_list", "constraint_plofs"].includes(kind)
+      ? "No row: the constraint table has no transcript for this gene symbol."
+      : ["gene", "region", "gene_list", "region_list", "freq_bins"].includes(kind)
+        ? "No variants matched. Ticking more consequences, raising the maximum AF, or including " +
+          "variants that fail QC can find some."
+        : "No rows matched. No row is not the same as AF = 0: check the filters and the build (GRCh38).";
+  return el("p", { class: "hint" }, text);
 }
 // The most rows of a table the page asks for (the Rows shown box's maximum).
 const MAX_ROWS = Number(document.getElementById("limit").max) || 1000;
@@ -3736,7 +3897,42 @@ const scrollers = new ResizeObserver(boxes => boxes.forEach(({ target }) => {
   } else {
     for (const a of ["tabindex", "role", "aria-label"]) target.removeAttribute(a);
   }
+  if (target.classList.contains("tablebox")) moreColumns(target);
 }));
+// A table wider than its box says how many columns are out of sight to its right, with a
+// button that scrolls to them; at the far end, the button goes back to the first column.
+function moreColumns(box) {
+  let cue = box.previousElementSibling;
+  if (!cue || !cue.classList.contains("morecols")) {
+    if (box.scrollWidth <= box.clientWidth + 1) return;
+    const button = el("button", { type: "button", class: "linkish" });
+    button.addEventListener("click", () => {
+      const back = button.dataset.back === "1";
+      box.scrollTo({ left: back ? 0 : box.scrollLeft + 0.8 * box.clientWidth, behavior: reducedMotion ? "auto" : "smooth" });
+    });
+    cue = el("p", { class: "morecols" }, button);
+    box.before(cue);
+    box.addEventListener("scroll", () => moreColumns(box), { passive: true });
+  }
+  const edge = box.getBoundingClientRect().left + box.clientLeft + box.clientWidth;
+  const head = box.querySelector("thead tr:last-child");
+  const n = head ? [...head.children].filter(th => th.getBoundingClientRect().right > edge + 2).length : 0;
+  const back = n === 0 && box.scrollLeft > 2;
+  const button = cue.firstChild;
+  cue.hidden = n === 0 && !back;
+  button.dataset.back = back ? "1" : "";
+  button.textContent = back ? "\u2190 Back to the first column" : `${n} more column${n === 1 ? "" : "s"} \u2192`;
+}
+// An option group (Also show, Consequences) whose options wrap onto a second line puts
+// its name on a line of its own, above them all, so no line of options reads as unnamed.
+const groupRows = new ResizeObserver(rows => rows.forEach(({ target: row }) => {
+  row.classList.remove("stacked");
+  const mid = node => node.offsetTop + node.offsetHeight / 2;
+  const opts = [...row.children].filter(c => c.tagName === "LABEL");
+  const first = row.firstElementChild;
+  row.classList.toggle("stacked", opts.some(o => Math.abs(mid(o) - mid(first)) > 8));
+}));
+for (const row of document.querySelectorAll(".row[role=group], .row[role=radiogroup]")) groupRows.observe(row);
 function watchScrollers(root) {
   for (const box of root.querySelectorAll(".tablebox, pre.code")) scrollers.observe(box);
 }
@@ -3855,7 +4051,7 @@ function binsView(bins, ctx = {}) {
   const share = n => (total ? `${(100 * n / total).toFixed(1)}%` : "—");
   const download = downloadButton(ctx, bins, node => tsvText(node.map(b => ({
     bin: b.bin, label: b.label, variants: b.count, share: total ? b.count / total : null }))));
-  return el("div", {}, downloadHead(download), el("div", { class: "tablebox narrow" }, el("table", {},
+  return el("div", { class: "fitted" }, downloadHead(download), el("div", { class: "tablebox narrow" }, el("table", {},
     el("thead", {}, el("tr", {}, el("th", {}, "Bin (adj AC and AF)"), el("th", { class: "num" }, "Variants"),
       el("th", { class: "num" }, "Share"))),
     el("tbody", {}, bins.map(b => el("tr", {}, el("th", { scope: "row", title: b.bin }, b.label),
@@ -3882,7 +4078,7 @@ function ageView(ans, named, ctx = {}) {
   const names = parts.flatMap(([k]) => [`${k}_het`, `${k}_hom`]);
   const download = downloadButton(ctx, labels, node => tsvText(node.map((label, i) =>
     ({ age: label, ...Object.fromEntries(names.map((n, j) => [n, cols[j][i]])) }))));
-  return el("div", {}, downloadHead(download), el("div", { class: "tablebox narrow" }, el("table", {},
+  return el("div", { class: "fitted" }, downloadHead(download), el("div", { class: "tablebox narrow" }, el("table", {},
     el("thead", {},
       el("tr", {}, el("th", { rowspan: 2 }, "Age (years)"),
         parts.map(([k]) => el("th", { colspan: 2, class: "grp" }, named(k)))),
@@ -3898,9 +4094,9 @@ function rowLabel(r, i) {
   return Array.isArray(r.alleles) ? displayId(r.locus, r.alleles) : r.locus;
 }
 function tableView(t, ctx = {}) {
-  if (t.n_rows === 0) return emptyNote();
+  if (t.n_rows === 0) return emptyNote(ctx.kind);
   if (t.rows.length === 1) {
-    return el("div", {}, downloadHead(tableDownload(t, ctx)),
+    return el("div", { class: "fitted" }, downloadHead(tableDownload(t, ctx)),
       verticalTable(["Value"], [t.rows[0]], "tablebox record", keyFieldsFor(ctx)), truncNote(t));
   }
   // A few rows with many fields (e.g. ht.head(5) of a release table) read better as columns.
@@ -3931,7 +4127,7 @@ function answerView(ans, ctx = {}) {
         const download = downloadButton(ctx, ans, node => tsvText(parts.map(([k]) => [k, node[k]])
           .filter(([, v]) => isTable(v) && v.rows.length)
           .flatMap(([k, v]) => v.rows.map(r => ({ data_type: k, ...r })))), most, 1);
-        return el("div", {}, downloadHead(download), verticalTable(names, parts.map(([, v]) => v.rows[0]),
+        return el("div", { class: "fitted" }, downloadHead(download), verticalTable(names, parts.map(([, v]) => v.rows[0]),
           "tablebox record", keyFieldsFor(ctx), at >= 0 ? 0 : -1));
       }
       if (parts.length > 1 && parts.every(([k, v]) => ["exomes", "genomes", "joint"].includes(k) && v.rows.every(isVariantRow))) {
@@ -3947,7 +4143,7 @@ function answerView(ans, ctx = {}) {
     }
     // Values by name, e.g. totals over all the variants.
     if (parts.length) {
-      return el("div", {}, downloadHead(downloadButton(ctx, ans, node => tsvText([node]))),
+      return el("div", { class: "fitted" }, downloadHead(downloadButton(ctx, ans, node => tsvText([node]))),
         verticalTable(["Value"], [ans]));
     }
   }
@@ -4003,7 +4199,8 @@ function runYourselfView(code) {
     el("ol", { class: "setup" },
       el("li", {},
         el("p", {}, el("strong", {}, "Set up once. "), "Install Java 11 and this toolbox as the README's ",
-          "\u201cGetting started\u201d says (this prototype is not on PyPI yet). Then ",
+          el("a", { href: `/readme?token=${encodeURIComponent(TOKEN)}`, target: "_blank", rel: "noopener" },
+            "\u201cGetting started\u201d"), " says (this prototype is not on PyPI yet). Then ",
           el("code", {}, "gnomad-toolbox doctor"), " checks Java, the Cloud Storage connector, and access to ",
           "the bucket, and prints the fix for each problem. The Python environment this page runs in is ",
           "set up already.")),
@@ -4205,6 +4402,15 @@ function listQcItem(q, label) {
     el("b", {}, `${n(q.n_found)} found · ${shown}${n(q.n_pass)} PASS · `, el("span", { class: "failtext" }, `${n(q.n_fail)} fail QC`),
       q.n_low_coverage ? [" · ", el("span", { class: "cautiontext" }, `${n(q.n_low_coverage)} low coverage`)] : "")));
 }
+// A table's PASS line. A list's names its low-coverage count apart, in the caution
+// colour, as a caution and not a pass.
+function passValue(q) {
+  if (!q.n_low_coverage || typeof q.n_found !== "number") return q.filters;
+  const n = v => v.toLocaleString("en-US");
+  const shown = q.n_shown < q.n_found ? `of the ${n(q.n_shown)} shown, ` : "";
+  return [`${n(q.n_found)} found · ${shown}${n(q.n_pass)} PASS · `,
+    el("span", { class: "cautiontext" }, `${n(q.n_low_coverage)} low coverage`)];
+}
 function qualityView(data) {
   const s = data.summary || {};
   const items = [];
@@ -4216,7 +4422,7 @@ function qualityView(data) {
       continue;
     }
     const value = q.status === "fail" ? `Fails QC: ${q.filters}` :
-      q.status === "absent" ? "Not in this table" : q.filters;
+      q.status === "absent" ? "Not in this table" : passValue(q);
     items.push(qualityItem(q.status, label, value, coverageNote(q)));
   }
   // What was not filtered, named in the strip ("No PASS filter: ..." becomes "No PASS
@@ -4231,8 +4437,10 @@ function qualityView(data) {
       const target = below.closest("article").querySelector("#notapplied");
       if (target) target.scrollIntoView({ block: "start", behavior: reducedMotion ? "auto" : "smooth" });
     });
+    const named = notApplied.flatMap((f, i) => [i ? " · " : "",
+      failing && /PASS/.test(f) ? el("span", { class: "failtext" }, f) : f]);
     items.push(qualityItem(failing ? "notapplied risky" : "notapplied", el("span", {}, "Not applied (", below, ")"),
-      notApplied.join(" · ")));
+      named));
   }
   return items.length ? el("ul", { class: "quality", "aria-label": "Data and QC" }, items) : null;
 }
@@ -4330,12 +4538,34 @@ function showCodeLine(n) {
 }
 const DURING_RESULT = "The code ran; Hail raised this while computing `result`. Hail works lazily, so the " +
   "mistake can be on any line that builds `result`.";
+// The name and import a hint suggests for a name the code did not define, as a button
+// that puts them in Your code (it does not run it).
+function hintFix(data, kind) {
+  if (kind !== "run" || !data.hint) return null;
+  const wrong = /name '(\w+)' is not defined/.exec(data.error || "");
+  const right = /Did you mean `(\w+)`/.exec(data.hint);
+  const line = /`(from [\w.]+ import \w+)`/.exec(data.hint);
+  if (!wrong || (!right && !line)) return null;
+  const label = right ? `Use ${right[1]}${line ? " and import it" : ""}` : "Add the import";
+  const b = el("button", { type: "button", class: "linkish" }, `${label} in Your code`);
+  b.addEventListener("click", () => {
+    const box = document.getElementById("form-run").elements.code;
+    let code = box.value;
+    if (right) code = code.replace(new RegExp(`\\b${wrong[1]}\\b`, "g"), right[1]);
+    if (line && !code.includes(line[1])) code = `${line[1]}\n${code}`;
+    box.value = code;
+    box.dispatchEvent(new Event("input", { bubbles: true }));
+    box.focus();
+  });
+  return b;
+}
 function errorView(status, data, kind = "") {
   const { what, fix: known, detail } = plainError(status, data.error);
   const fix = known || data.hint || (data.during === "result" ? DURING_RESULT : "");
+  const apply = known ? null : hintFix(data, kind);
   return el("div", { class: "error" }, el("p", {}, el("strong", {}, "Failed. "), what),
     errorLine(data, kind),
-    fix ? el("p", {}, ...withCode(fix)) : null,
+    fix ? el("p", {}, ...withCode(fix), apply ? [" ", apply] : null) : null,
     detail && detail.replace(/^rejected: /, "") !== fix ? el("details", { class: "more" }, summaryEl("Technical detail"),
       el("pre", {}, detail)) : null);
 }
@@ -4372,6 +4602,18 @@ function alsoView(e) {
   });
   return el("p", { class: "links alsolinks" }, "Also for ",
     subject.type === "variant" ? variantTitle(subject.value) : subject.value, ": ", ...links);
+}
+// Gene symbols close to one that was not found (from the server), each asking the
+// same question again with it.
+function suggestView(kind, data) {
+  const near = (data && data.suggestions) || [];
+  if (!near.length || !INPUT_FIELDS[kind]) return null;
+  const buttons = near.flatMap((symbol, i) => {
+    const b = el("button", { type: "button", class: "linkish also" }, symbol);
+    b.addEventListener("click", () => askAbout(kind, symbol));
+    return [i ? " · " : "", b];
+  });
+  return el("p", { class: "links alsolinks" }, "Did you mean ", ...buttons, "?");
 }
 function askAbout(kind, value) {
   if (busy) return;
@@ -4422,9 +4664,14 @@ function renderEntry(e, saved = false) {
   if (failed) {
     art.append(errorView(status, data, kind));
     if (data.at_scale) art.append(atScaleView(data.at_scale));
+    const near = suggestView(kind, data);
+    if (near) art.append(near);
   }
   if (status !== 200) return art;
-  const pages = data.ok === false ? [] : browserPages(kind, payload, data).filter(pg => !unfound(kind, data, pg));
+  // Nothing to open or ask about for a variant or gene that is not there (pext's "not
+  // found" means only "not in pext", so its links stay).
+  const absent = notFound(data) && kind !== "pext";
+  const pages = data.ok === false || absent ? [] : browserPages(kind, payload, data).filter(pg => !unfound(kind, data, pg));
   // An open browser panel follows the answer on screen.
   if (kind === current) followBrowser(pages.length ? `${BROWSER}/${pages[0].path}?dataset=gnomad_r4` : null);
   const code = data.code ? codeView(data.code, failed ? "Code that failed" : codeOnly ? "Code" : "Code that ran",
@@ -4441,7 +4688,9 @@ function renderEntry(e, saved = false) {
   }
   const links = browserLinks(pages);
   if (links) art.append(links);
-  const also = failed ? null : alsoView(e);
+  const near = failed ? null : suggestView(kind, data);
+  if (near) art.append(near);
+  const also = failed || absent ? null : alsoView(e);
   if (also) art.append(also);
   // The table comes right under the quality strip; the strip already counts the filters.
   if (!codeOnly && data.ok) {
@@ -4553,12 +4802,17 @@ function figureSave(kind, code, shown) {
   });
   return [line, status];
 }
+// The figures' smallest labels are 10 pt; at this many CSS pixels per inch of figure
+// they are 11 px.
+const LEGIBLE_PX_PER_INCH = 11 * 72 / 10;
 function figureView(kind, data, id) {
   const fig = data.figure;
   if (!fig) return null;
   const box = el("figure", { class: "plot" });
-  // A tall figure is shown at most 80% of the window high, with a button for its full
-  // height; on a phone it keeps a legible width and scrolls sideways.
+  // A figure is shown at most 80% of the window high, with a button for its full height,
+  // unless that would shrink a tall one (pext's tissues) until its labels can't be read:
+  // narrower than a 10 pt label at 11 px. That one is shown at the column's width, and
+  // the page scrolls. On a phone a figure keeps a legible width and scrolls sideways.
   const draw = (f) => {
     const img = el("img", { src: figureSrc(f), alt: FIGURE_ALT[kind] || FIGURE_ALT.run });
     const full = el("button", { type: "button", class: "fullsize", "aria-pressed": "false" }, "Full height");
@@ -4569,7 +4823,12 @@ function figureView(kind, data, id) {
       full.textContent = on ? "Fit to the window" : "Full height";
     });
     const capped = () => {
-      full.hidden = !box.classList.contains("full") && img.getBoundingClientRect().height < 0.8 * innerHeight - 2;
+      if (!img.naturalWidth) return;
+      const inches = img.naturalWidth / (f.format === "svg" ? 96 : 200);
+      const fitted = img.naturalWidth * 0.8 * innerHeight / img.naturalHeight;
+      box.classList.toggle("tall", fitted < Math.min(LEGIBLE_PX_PER_INCH * inches, box.clientWidth));
+      full.hidden = box.classList.contains("tall") ||
+        (!box.classList.contains("full") && img.getBoundingClientRect().height < 0.8 * innerHeight - 2);
     };
     img.addEventListener("load", capped);
     addEventListener("resize", capped);
