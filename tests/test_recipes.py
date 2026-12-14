@@ -60,6 +60,7 @@ from gnomad_toolbox.assistant.recipes import (
     normalize_region,
     normalize_variant,
     read_list,
+    recipe_dict,
     region_allele_number,
     region_coverage,
     region_list_variants,
@@ -376,6 +377,28 @@ def test_check_gene_accepts() -> None:
     """Real symbols, including ones with dots and dashes, pass and are stripped."""
     for symbol in ("PCSK9", "C1orf112", "HLA-A", "AC000068.1"):
         assert check_gene(f" {symbol}\n") == symbol
+
+
+def test_check_gene_writes_the_tables_case() -> None:
+    """A symbol in any case is shown and asked for in the tables' case."""
+    assert check_gene("pcsk9") == "PCSK9"
+    assert check_gene("c1ORF112") == "C1orf112"
+    recipe = gene_constraint("pcsk9")
+    assert 'get_gene_constraint("PCSK9"' in recipe.code
+    assert "Gene symbol equals PCSK9." in recipe.filters_applied
+
+
+def test_empty_table_caveats_only_when_a_table_is_empty() -> None:
+    """Caveats about a table with no rows are kept only when one has none."""
+    recipe = lookup_variant("1-55051215-G-GA", data_types=["exomes", "genomes"])
+    note = recipe.if_empty[0]
+    assert note.startswith("0 rows for a data type") and note not in recipe.caveats
+    assert note in recipe_dict(recipe)["caveats"]
+    found = {"exomes": {"rows": [{}], "n_rows": 1}, "genomes": {"rows": [{}], "n_rows": 1}}
+    assert note not in recipe_dict(recipe, found)["caveats"]
+    found["genomes"] = {"rows": [], "n_rows": 0}
+    assert note in recipe_dict(recipe, found)["caveats"]
+    assert "if_empty" not in recipe_dict(recipe)
 
 
 def test_release_versions_come_from_load_data() -> None:
@@ -983,6 +1006,20 @@ def test_gene_variants_filter_text() -> None:
     assert "No frequency filter." in loose.filters_not_applied
     passing = gene_variants("PCSK9")
     assert "ht = ht.filter(hl.len(ht.filters) == 0)" in passing.code
+
+
+def test_loftee_caveat_names_what_it_removes() -> None:
+    """LOFTEE HC with another category (or none) says which variants it removes."""
+    assert not [c for c in gene_variants("PCSK9", plof=True, lof_hc=True).caveats
+                if "LOFTEE HC keeps" in c]
+    both = gene_variants("PCSK9", plof=True, missense=True, lof_hc=True)
+    assert ("LOFTEE HC keeps only high-confidence pLoF variants, so it removes the "
+            "missense/inframe variants asked for: ask without lof_hc to keep them."
+            ) in both.caveats
+    every = gene_list_variants(["PCSK9"], lof_hc=True)
+    assert any("removes all non-pLoF variants" in c for c in every.caveats)
+    assert not [c for c in gene_variants("PCSK9", missense=True).caveats
+                if "LOFTEE HC keeps" in c]
 
 
 def test_transcripts_and_vep_version_text() -> None:

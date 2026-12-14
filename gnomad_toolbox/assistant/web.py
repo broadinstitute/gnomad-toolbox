@@ -18,7 +18,6 @@ import re
 import secrets
 import tempfile
 import webbrowser
-from dataclasses import asdict
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -43,6 +42,7 @@ from gnomad_toolbox.assistant.recipes import (
     lookup_variant,
     lookup_variants,
     read_list,
+    recipe_dict,
     region_allele_number,
     region_coverage,
     region_list_variants,
@@ -58,9 +58,17 @@ from gnomad_toolbox.assistant.runner import (
     progress,
     redraw_figure,
     run_code,
+    similar_gene_symbols,
 )
 
 PAGE_PATH = os.path.join(os.path.dirname(__file__), "data", "ui.html")
+# The README's setup section, which the page links to; a source checkout has it, an
+# installed package does not.
+README_PATH = os.path.join(
+    os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
+    "README.md",
+)
+README_SECTION = "### Getting started"
 # The page can show the gnomAD browser in a frame; answers never come from it.
 BROWSER_URL = "https://gnomad.broadinstitute.org"
 TOKEN_ENV = "GNOMAD_TOOLBOX_UI_TOKEN"
@@ -232,11 +240,28 @@ def _recipe_response(build: Callable[[], Any], payload: Dict[str, Any]):
     recipe = build()
     pages = browser_pages(recipe.code)
     if _flag(payload, "code_only"):
-        return {**asdict(recipe), "browser_pages": pages}
+        return {**recipe_dict(recipe), "browser_pages": pages}
     out = answer(
         recipe, limit=_limit(payload), use_cache=not _flag(payload, "no_cache")
     )
+    gene = recipe.query.get("gene")
+    if isinstance(gene, str) and _gene_not_found(out):
+        out["suggestions"] = similar_gene_symbols(gene)
     return {**out, "browser_pages": pages}
+
+
+def _gene_not_found(out: Dict[str, Any]) -> bool:
+    """
+    Tell whether an answer found no gene by its symbol.
+
+    :param out: Answer dict.
+    :return: True if the summary says "Not found", or the error is that GENCODE has
+        no gene by that symbol.
+    """
+    summary = out.get("summary") or {}
+    return summary.get("value") == "Not found" or "No interval found for gene" in str(
+        out.get("error", "")
+    )
 
 
 def _variant(payload: Dict[str, Any]) -> Dict[str, Any]:
@@ -951,7 +976,7 @@ def make_handler(token: str, page: str, bind_host: str = "") -> type:
         def do_GET(self) -> None:  # noqa: N802 (http.server's method name)
             """Serve the page when the URL has the token."""
             url = urlparse(self.path)
-            if url.path != "/":
+            if url.path not in ("/", "/readme"):
                 self._json(HTTPStatus.NOT_FOUND, {"error": "not found"})
                 return
             given = parse_qs(url.query).get("token", [""])[0]
@@ -961,6 +986,18 @@ def make_handler(token: str, page: str, bind_host: str = "") -> type:
                     b"Open the URL that `gnomad-toolbox ui` printed (it has the token).",
                     "text/plain; charset=utf-8",
                 )
+                return
+            if url.path == "/readme":
+                section = readme_section()
+                if section is None:
+                    self._send(
+                        HTTPStatus.NOT_FOUND,
+                        b"This installation has no README.md; see "
+                        b"https://github.com/broadinstitute/gnomad-toolbox",
+                        "text/plain; charset=utf-8",
+                    )
+                    return
+                self._send(HTTPStatus.OK, section.encode(), "text/plain; charset=utf-8")
                 return
             nonce = secrets.token_urlsafe(16)
             html = page.replace("__TOKEN__", token).replace("__NONCE__", nonce)
@@ -995,6 +1032,38 @@ def make_handler(token: str, page: str, bind_host: str = "") -> type:
             print(line.translate(CONTROL_CHARS), flush=True)
 
     return Handler
+
+
+def readme_section(
+    path: str = README_PATH, heading: str = README_SECTION
+) -> Optional[str]:
+    """
+    Read one section of the README, for the page's setup link.
+
+    :param path: README file.
+    :param heading: The section's heading line, e.g. "### Getting started".
+    :return: The section, from its heading to the next heading of the same or a
+        higher level (lines in code blocks are not headings), or None if the README
+        or the section is missing.
+    """
+    try:
+        lines = Path(path).read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return None
+    if heading not in lines:
+        return None
+    start = lines.index(heading)
+    level = len(heading.split(" ")[0])
+    end, fenced = len(lines), False
+    for i in range(start + 1, len(lines)):
+        if lines[i].startswith("```"):
+            fenced = not fenced
+        marks = re.match(r"(#+) ", lines[i])
+        if not fenced and marks and len(marks.group(1)) <= level:
+            end = i
+            break
+
+    return "\n".join(lines[start:end]).rstrip() + "\n"
 
 
 def load_page() -> str:

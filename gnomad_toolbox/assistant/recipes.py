@@ -32,8 +32,9 @@ from gnomad_toolbox.assistant.columns import (
 from gnomad_toolbox.assistant.fields import load_release_globals
 from gnomad_toolbox.assistant.functions import public_functions
 from gnomad_toolbox.assistant.runner import run_code
+from gnomad_toolbox.filtering.constraint import _gene_symbol_case
 from gnomad_toolbox.load_data import CONSTRAINT_DATA, VARIANT_DATA
-from gnomad_toolbox.plotting import MAX_FOREST_ROWS, MAX_VARIANT_ROWS
+from gnomad_toolbox.plotting import MAX_FOREST_ROWS, MAX_VARIANT_ROWS, _tissue_name
 
 VARIANT_RE = re.compile(
     r"(?:chr)?([1-9]|1[0-9]|2[0-2]|X|Y|MT|M)"
@@ -134,6 +135,8 @@ class Recipe:
     :param filters_not_applied: Filters a reader might assume but the code does not
         apply.
     :param caveats: Things to keep in mind when reading the result.
+    :param if_empty: Caveats that apply only when a table of the result has no rows
+        (e.g. what a variant with no row means); see recipe_dict.
     """
 
     name: str
@@ -143,6 +146,46 @@ class Recipe:
     filters_applied: List[str] = field(default_factory=list)
     filters_not_applied: List[str] = field(default_factory=list)
     caveats: List[str] = field(default_factory=list)
+    if_empty: List[str] = field(default_factory=list)
+
+
+# The result of code that has not run (see recipe_dict).
+NOT_RUN = object()
+
+
+def _has_empty_table(value: Any) -> bool:
+    """
+    Tell whether a run's result has a Table with no rows.
+
+    :param value: Result of run_code: a Table (a dict with 'rows' and 'n_rows'), or
+        a dict of them, possibly nested.
+    :return: True if any Table in it has no rows.
+    """
+    if not isinstance(value, dict):
+        return False
+    if "rows" in value and "n_rows" in value:
+        return value["n_rows"] == 0
+
+    return any(_has_empty_table(v) for v in value.values())
+
+
+def recipe_dict(recipe: Recipe, result: Any = NOT_RUN) -> Dict[str, Any]:
+    """
+    Give a recipe as a dict, with the caveats that apply.
+
+    The caveats about a table with no rows (``if_empty``) are kept for code that has
+    not run, and after a run only if a table of its result has no rows.
+
+    :param recipe: Recipe.
+    :param result: The result of running its code, or NOT_RUN.
+    :return: The recipe's fields, without 'if_empty'.
+    """
+    out = asdict(recipe)
+    empty = out.pop("if_empty")
+    if result is NOT_RUN or _has_empty_table(result):
+        out["caveats"] = out["caveats"] + empty
+
+    return out
 
 
 def _constraint_version() -> str:
@@ -222,16 +265,19 @@ def normalize_variant(variant: str) -> str:
 
 def check_gene(gene: str) -> str:
     """
-    Validate a gene symbol.
+    Validate a gene symbol and write it in the case of the gnomAD tables.
 
-    :param gene: Gene symbol.
-    :return: The symbol, stripped.
+    The toolbox matches symbols in any case, so "pcsk9" is shown, and asked for, as
+    PCSK9 (and "c1ORF112" as C1orf112).
+
+    :param gene: Gene symbol in any case.
+    :return: The symbol, stripped, in the tables' case.
     :raises ValueError: If it does not look like a gene symbol.
     """
     gene = gene.strip()
     if not GENE_RE.fullmatch(gene):
         raise ValueError(f"{gene!r} is not a gene symbol")
-    return gene
+    return _gene_symbol_case(gene)
 
 
 def normalize_region(region: str) -> Tuple[str, int, int]:
@@ -1415,11 +1461,13 @@ def lookup_variant(
         caveats=[
             "Joint frequencies are gnomAD v4.1; exome and genome frequencies are "
             "v4.1.1.",
+            "Use faf95_grpmax, not AF, for ACMG BA1/BS1-style frequency filtering.",
+            *column_caveats,
+        ],
+        if_empty=[
             "0 rows for a data type means the variant is not in that table: not "
             "observed, not called there, a different build (v4 is GRCh38), or an "
             "unnormalized ID. Check AN for coverage.",
-            "Use faf95_grpmax, not AF, for ACMG BA1/BS1-style frequency filtering.",
-            *column_caveats,
         ],
     )
 
@@ -1468,6 +1516,28 @@ def _loftee_part(
         not_applied=["LOFTEE flags (e.g. SINGLE_EXON) do not exclude variants."],
         functions=["filter_to_high_confidence_loftee"],
     )
+
+
+def _loftee_caveats(chosen: List[str], lof_hc: bool) -> List[str]:
+    """
+    Say which asked-for variants the LOFTEE HC filter removes.
+
+    filter_to_high_confidence_loftee keeps only high-confidence pLoF variants, so
+    with another consequence category (or none, which keeps every consequence) it
+    removes every variant of those.
+
+    :param chosen: Consequence categories asked for, e.g. ["plof", "missense"].
+    :param lof_hc: Whether the LOFTEE HC filter is applied.
+    :return: Caveats, empty if pLoF is the only category or there is no HC filter.
+    """
+    others = [CATEGORY_NAMES[c] for c in chosen if c != "plof"]
+    if not lof_hc or (chosen and not others):
+        return []
+    what = f"the {_and(others)}" if others else "all non-pLoF"
+    return [
+        f"LOFTEE HC keeps only high-confidence pLoF variants, so it removes {what} "
+        "variants asked for: ask without lof_hc to keep them."
+    ]
 
 
 def _vep_caveats(vep: _Vep) -> List[str]:
@@ -1626,6 +1696,7 @@ def gene_variants(
             "UTR and intronic variants of coding genes are outside the gene list.",
             "These counts are not the constraint observed counts (rare PASS exome "
             "SNVs only; see gene_constraint).",
+            *_loftee_caveats(chosen, lof_hc),
             *_vep_caveats(vep),
             *out_caveats,
         ],
@@ -1811,7 +1882,7 @@ def gene_constraint(
             *out.steps,
         ],
         filters_applied=[
-            f"Gene symbol equals {gene} (exact, case-sensitive).",
+            f"Gene symbol equals {gene}.",
             "Ensembl MANE Select or canonical transcripts only.",
         ],
         filters_not_applied=["Other transcripts of the gene are not shown."],
@@ -1819,8 +1890,10 @@ def gene_constraint(
             "Constraint observed counts are rare (AF < 0.1%) PASS exome SNVs in the "
             "transcript (pLoF: LOFTEE HC); they do not match gene variant lists.",
             "Do not interpret constraint for transcripts with constraint_flags.",
+        ],
+        if_empty=[
             "0 rows: the symbol is not a GENCODE v39 gene symbol in the table (check "
-            "aliases and case).",
+            "aliases).",
         ],
     )
 
@@ -2103,10 +2176,10 @@ def gene_list_variants(
         caveats=[
             f"Only {data_type} (v{version}); the other data type is not checked. A "
             "variant can PASS in one data type and fail in the other.",
-            "Gene symbols are matched in upper case, so GENCODE symbols with "
-            "lower-case letters (e.g. C1orf112) are not found; a listed gene with no "
-            "rows is either not found or has no variants passing the filters.",
+            "A listed gene with no rows is either not a GENCODE gene symbol or has "
+            "no variants passing the filters.",
             _overlap_caveat("gene_symbols", "two listed genes", shape),
+            *_loftee_caveats(chosen, lof_hc),
             *_vep_caveats(vep),
             *out_caveats,
         ],
@@ -2321,8 +2394,7 @@ def gene_list_constraint(
             *out.steps,
         ],
         filters_applied=[
-            f"Gene symbol equals one of the {len(genes):,} listed (exact, "
-            "case-sensitive).",
+            f"Gene symbol equals one of the {len(genes):,} listed.",
             "Ensembl MANE Select or canonical transcripts only.",
         ],
         filters_not_applied=["Other transcripts of the genes are not shown."],
@@ -2497,8 +2569,8 @@ def age_distribution(
         caveats=[
             "Age is known for only some samples, so the carriers counted here are "
             "fewer than the allele count.",
-            "0 rows for a data type means the variant is not in that table.",
         ],
+        if_empty=["0 rows for a data type means the variant is not in that table."],
     )
 
 
@@ -2604,10 +2676,13 @@ def freq_bin_counts(
         + ["No consequence filter: every variant in the gene or region is counted."],
         caveats=[
             f"Only {data_type} (v{version}).",
-            "Bins are named by their edges, as AF percentages: '0.01% - 0.1%' is AF "
-            "from 0.01% up to (not including) 0.1%; 'doubletons - 0.01%' is AC above "
-            "2 and AF below 0.01%; the last bin, e.g. '>1.0%', is AF of at least the "
-            "last cutoff. Bins with no variants are left out.",
+            "Each bin is a range of adj AC or AF: 'AF 0.01% to below 0.1%' includes "
+            "0.01%; 'AC 3 or more and AF below 0.01%' comes after the doubletons; "
+            "the last bin, e.g. 'AF 1.0% or more', starts at the last cutoff. A "
+            "downloaded table also has each bin's toolbox name (e.g. '0.01% - "
+            "0.1%').",
+            "Bins with no variants are left out of the table"
+            + (", and drawn at 0 in the figure." if plot else "."),
         ],
     )
 
@@ -2685,9 +2760,6 @@ def variant_pext(variant: str, tissues: bool = True, plot: bool = False) -> Reci
         "pext is from GTEx expression; a low score suggests the variant hits "
         "exons little used in the tissues measured, which may not include the "
         "tissue relevant to a disease.",
-        "The annotation-level table scores the possible single-nucleotide "
-        "variants in the coding exons of genes; an SNV outside them has no row, so "
-        "it returns 0 rows.",
     ]
     if plot:
         caveats.append(
@@ -2704,6 +2776,11 @@ def variant_pext(variant: str, tissues: bool = True, plot: bool = False) -> Reci
             "No QC or frequency filter (pext is not about gnomAD calls)."
         ],
         caveats=caveats,
+        if_empty=[
+            "The annotation-level table scores the possible single-nucleotide "
+            "variants in the coding exons of genes; an SNV outside them has no "
+            "row, so it returns 0 rows."
+        ],
     )
 
 
@@ -3281,7 +3358,7 @@ def _summary_lookup_variant(recipe: Recipe, result: Any) -> Dict[str, Any]:
         tables = _and([_label(dt) for dt in q["data_types"]])
         return {
             "text": (
-                f"{variant_id} is not in {tables}. No row is not AF = 0: check the "
+                f"{_shown(variant_id)} is not in {tables}. No row is not AF = 0: check the "
                 "variant ID and the allele number at the site."
             ),
             "label": "Variant",
@@ -3782,7 +3859,7 @@ def _summary_age_distribution(recipe: Recipe, result: Any) -> Dict[str, Any]:
     tables = _and([_label(dt) for dt in q["data_types"]])
     if not counts:
         return {
-            "text": f"{q['variant']} is not in {tables}.",
+            "text": f"{_shown(q['variant'])} is not in {tables}.",
             "label": "Carriers with a known age",
             "value": "Not found",
             "detail": f"0 rows in {tables}",
@@ -3796,7 +3873,9 @@ def _summary_age_distribution(recipe: Recipe, result: Any) -> Dict[str, Any]:
     ]
     total = sum(het + hom for het, hom in counts.values())
     return {
-        "text": f"Carriers of {q['variant']} with a known age: {'; '.join(parts)}.",
+        "text": (
+            f"Carriers of {_shown(q['variant'])} with a known age: {'; '.join(parts)}."
+        ),
         "label": "Carriers with a known age",
         "value": format_number(total),
         "data": f"{tables}, adj genotypes",
@@ -3876,7 +3955,7 @@ def _summary_variant_pext(recipe: Recipe, result: Any) -> Dict[str, Any]:
     if not rows:
         return {
             "text": (
-                f"{q['variant']} has no row in pext {pext}: annotation-level pext "
+                f"{_shown(q['variant'])} has no row in pext {pext}: annotation-level pext "
                 "covers coding SNVs only."
             ),
             "label": "pext",
@@ -3898,7 +3977,7 @@ def _summary_variant_pext(recipe: Recipe, result: Any) -> Dict[str, Any]:
     if tissues:
         top = max(tissues, key=tissues.get)
         zero = sum(1 for v in tissues.values() if v == 0)
-        detail.append(f"highest in {top} ({_fixed(tissues[top])})")
+        detail.append(f"highest in {_tissue_name(top)} ({_fixed(tissues[top])})")
         detail.append(f"0 in {zero} of {len(tissues)} tissues")
     others = (
         f" ({len(rows)} rows, one per gene and annotation; the first is shown)"
@@ -3908,7 +3987,7 @@ def _summary_variant_pext(recipe: Recipe, result: Any) -> Dict[str, Any]:
     return {
         "text": (
             f"pext {_fixed(row.get('exp_prop_mean'))} (mean over GTEx tissues) "
-            f"for {q['variant']} in {row.get('gene_symbol')} ({consequence}), "
+            f"for {_shown(q['variant'])} in {row.get('gene_symbol')} ({consequence}), "
             f"pext {pext}{others}."
         ),
         "label": "pext",
@@ -4110,7 +4189,7 @@ def answer(
         use_cache=use_cache,
         figure_format=figure_format,
     )
-    out = asdict(recipe)
+    out = recipe_dict(recipe, run["result"] if run["ok"] else NOT_RUN)
     out["ok"] = run["ok"]
     if run["ok"]:
         out["answer"] = run["result"]

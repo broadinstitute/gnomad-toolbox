@@ -471,6 +471,24 @@ def test_page_needs_token_and_local_host(server) -> None:
     assert request(server, "GET", "/other")[0] == 404
 
 
+def test_readme_section(server, tmp_path) -> None:
+    """The setup link serves the README's section, with the token, to the next heading."""
+    assert request(server, "GET", "/readme")[0] == 403
+    status, res, body = request(server, "GET", f"/readme?token={TOKEN}")
+    assert status == 200 and res.getheader("Content-Type").startswith("text/plain")
+    assert body.decode().startswith("### Getting started\n")
+    readme = tmp_path / "README.md"
+    readme.write_text(
+        "# Top\n### Getting started\nInstall.\n```bash\n# a comment\n```\n"
+        "#### Detail\nMore.\n## Next\nNo.\n"
+    )
+    assert web.readme_section(str(readme)) == (
+        "### Getting started\nInstall.\n```bash\n# a comment\n```\n#### Detail\nMore.\n"
+    )
+    assert web.readme_section(str(tmp_path / "missing.md")) is None
+    assert web.readme_section(str(readme), "### Absent") is None
+
+
 def test_page_has_token_and_nonce(server) -> None:
     """The page gets the token and a fresh script nonce that matches the CSP."""
     status, res, body = request(server, "GET", f"/?token={TOKEN}")
@@ -669,3 +687,28 @@ def test_download_routes(monkeypatch) -> None:
     page = Path(web.PAGE_PATH).read_text()
     limit = re.search(r"const DOWNLOAD_MAX = (\d+);", page)
     assert limit and int(limit.group(1)) == web.MAX_DOWNLOAD_ROWS
+
+
+def test_gene_not_found_gets_suggestions(monkeypatch) -> None:
+    """A gene that is not found gets close symbols; a found one is not looked up."""
+    asked = []
+    monkeypatch.setattr(
+        web, "similar_gene_symbols", lambda gene: asked.append(gene) or ["PCSK9"]
+    )
+    monkeypatch.setattr(
+        web, "answer", lambda recipe, **k: {"ok": True, "summary": {"value": "Not found"}}
+    )
+    status, body = web.handle_api("/api/constraint", {"gene": "PCSK99"})
+    assert status == 200 and body["suggestions"] == ["PCSK9"] and asked == ["PCSK99"]
+    monkeypatch.setattr(
+        web,
+        "answer",
+        lambda recipe, **k: {"ok": False, "error": "No interval found for gene: X"},
+    )
+    status, body = web.handle_api("/api/gene", {"gene": "PCSK99", "plof": True})
+    assert body["suggestions"] == ["PCSK9"]
+    monkeypatch.setattr(
+        web, "answer", lambda recipe, **k: {"ok": True, "summary": {"value": "0.31"}}
+    )
+    status, body = web.handle_api("/api/constraint", {"gene": "PCSK9"})
+    assert "suggestions" not in body and asked == ["PCSK99", "PCSK99"]

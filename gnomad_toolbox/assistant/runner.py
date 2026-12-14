@@ -53,6 +53,7 @@ from gnomad_toolbox.assistant.session import (
     session_alive,
     spark_context,
 )
+from gnomad_toolbox.filtering.constraint import get_all_gene_constraint
 from gnomad_toolbox.load_data import cache_dir
 from gnomad_toolbox.plotting import figure_bytes
 
@@ -143,6 +144,12 @@ FIGURE_FORMATS = ("png", "svg", "pdf")
 # another format without running the code again.
 MAX_KEPT_FIGURES = 16
 _KEPT_FIGURES: "OrderedDict[str, Figure]" = OrderedDict()
+# The constraint Table's gene symbols, read once, for suggesting a symbol in place of
+# one that is not found.
+_GENE_SYMBOLS: List[str] = []
+# How alike two symbols must be to suggest one (difflib ratio; PCSK99 and PCSK9 are
+# 0.91).
+SIMILAR_SYMBOL_CUTOFF = 0.75
 # Tables with keyed rows of at most this many scalar fields are counted and read in
 # one pass. Wider rows (e.g. a whole release row, with VEP) are read in two: one pass
 # over every row would decode all their fields.
@@ -805,6 +812,36 @@ def redraw_figure(code: str, figure_format: str) -> Dict[str, Any]:
             "error": "The code does not assign a matplotlib Figure to `figure`.",
         }
     return {"ok": True, "figure": run["figure"], "redrawn": run["cache"]}
+
+
+def similar_gene_symbols(symbol: str, n: int = 5) -> List[str]:
+    """
+    Find the gene symbols closest in spelling to one that is not found.
+
+    The symbols are those of the constraint Table, from get_all_gene_constraint: the
+    first call in a process reads its local copy of the genes (about a second), or
+    the release Table once if that copy is not kept yet (about 30 seconds).
+
+    :param symbol: Gene symbol in any case, e.g. "PCSK99".
+    :param n: Most symbols to return. Default is 5.
+    :return: Symbols, closest first, e.g. ["PCSK9"]; [] if none is close enough or
+        the genes cannot be read.
+    """
+    if not _GENE_SYMBOLS:
+        with _RUN_LOCK:
+            if not _GENE_SYMBOLS:
+                try:
+                    init_hail()
+                    genes = get_all_gene_constraint().gene.collect()
+                except Exception:  # Suggestions are extra: a failure gives none.
+                    return []
+                _GENE_SYMBOLS[:] = sorted({g for g in genes if g})
+    by_upper = {g.upper(): g for g in _GENE_SYMBOLS}
+    asked = symbol.strip().upper()
+    matches = difflib.get_close_matches(
+        asked, list(by_upper), n=n + 1, cutoff=SIMILAR_SYMBOL_CUTOFF
+    )
+    return [by_upper[m] for m in matches if m != asked][:n]
 
 
 def run_code(

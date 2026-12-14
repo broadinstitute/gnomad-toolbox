@@ -686,6 +686,37 @@ def test_redraw_figure(monkeypatch, tmp_path) -> None:
         runner.redraw_figure(code(1), "jpg")
 
 
+def test_similar_gene_symbols(monkeypatch) -> None:
+    """A symbol not found gets the constraint Table's closest symbols, read once."""
+    reads = []
+
+    class _Gene:
+        @staticmethod
+        def collect():
+            reads.append(1)
+            return ["PCSK9", "PCSK1", "C1orf112", None, "LDLR"]
+
+    class _Genes:
+        gene = _Gene
+
+    monkeypatch.setattr(runner, "_GENE_SYMBOLS", [])
+    monkeypatch.setattr(runner, "init_hail", lambda: None)
+    monkeypatch.setattr(runner, "get_all_gene_constraint", lambda: _Genes)
+    assert runner.similar_gene_symbols("pcsk99") == ["PCSK9"]
+    assert runner.similar_gene_symbols("C1ORF11") == ["C1orf112"]
+    # The symbol itself is not suggested, and nothing close gives nothing.
+    assert runner.similar_gene_symbols("PCSK9") == ["PCSK1"]
+    assert runner.similar_gene_symbols("XYZ") == []
+    assert reads == [1]
+
+    def broken():
+        raise RuntimeError("no session")
+
+    monkeypatch.setattr(runner, "_GENE_SYMBOLS", [])
+    monkeypatch.setattr(runner, "get_all_gene_constraint", broken)
+    assert runner.similar_gene_symbols("PCSK99") == []
+
+
 def test_cluster_script_runs_the_code_unchanged() -> None:
     """The cluster script starts the cluster's session, runs the code, and saves."""
     code = OK_CODE.replace('version="4.1.1")', 'version="4.1.1")  # {code}')

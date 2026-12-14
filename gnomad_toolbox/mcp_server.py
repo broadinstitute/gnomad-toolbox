@@ -13,7 +13,6 @@ asked for a plot also returns the figure as a PNG image. Run with
 
 import inspect
 import json
-from dataclasses import asdict
 from typing import Any, Callable, Dict, List, Literal, Optional, Union
 
 from mcp.server.mcpserver import MCPServer
@@ -215,7 +214,11 @@ def _respond(build: Callable[[], recipes.Recipe], code_only: bool, limit: int):
         recipe = build()
     except ValueError as e:
         raise ToolError(str(e)) from e
-    out = asdict(recipe) if code_only else recipes.answer(recipe, limit=limit)
+    out = (
+        recipes.recipe_dict(recipe)
+        if code_only
+        else recipes.answer(recipe, limit=limit)
+    )
     return with_figure({**out, "present_as": PRESENT})
 
 

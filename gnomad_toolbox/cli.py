@@ -11,7 +11,6 @@ import base64
 import json
 import os
 import textwrap
-from dataclasses import asdict
 from typing import Any, Callable, Dict, List, Optional
 
 import click
@@ -39,6 +38,7 @@ from gnomad_toolbox.assistant.recipes import (
     lookup_variants,
     normalize_variant,
     read_list,
+    recipe_dict,
     region_coverage,
     region_list_variants,
     region_pext,
@@ -411,7 +411,7 @@ def emit(
     :return: None.
     """
     if code_only:
-        out = asdict(recipe)
+        out = recipe_dict(recipe)
     else:
         out = answer(
             recipe,
